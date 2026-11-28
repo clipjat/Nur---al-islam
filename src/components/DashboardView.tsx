@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Video,
 } from 'lucide-react';
 import {DAILY_HADITHS} from '../data/duasAndZikr';
 import {
@@ -32,6 +33,13 @@ import {
   getHijriDateBn,
   toBengaliDigits,
 } from '../utils/bengali';
+import {
+  getActiveAdsConfig,
+  getAdFreeRemainingMinutes,
+  isNativeAdMobAvailable,
+  subscribeToAdsConfig,
+  triggerRewardedAd,
+} from '../services/adMobService';
 import {AdBanner} from './AdBanner';
 
 interface DashboardViewProps {
@@ -78,6 +86,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const hijri = getHijriDateBn(now, city.timeZone);
   const banglaCal = getBengaliCalendarDate(now, city.timeZone);
+
+  const [rewardLoading, setRewardLoading] = React.useState(false);
+  const [rewardStatusMsg, setRewardStatusMsg] = React.useState<string | null>(null);
+  const [adFreeMins, setAdFreeMins] = React.useState<number>(() => getAdFreeRemainingMinutes());
+  const [adsEnabled, setAdsEnabled] = React.useState<boolean>(() => getActiveAdsConfig().enabled);
+  const nativeAdMob = isNativeAdMobAvailable();
+
+  React.useEffect(() => {
+    const sync = () => {
+      setAdsEnabled(getActiveAdsConfig().enabled);
+      setAdFreeMins(getAdFreeRemainingMinutes());
+    };
+    sync();
+    const unsub = subscribeToAdsConfig(sync);
+    const timer = window.setInterval(sync, 30000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const handleWatchRewardedAd = async () => {
+    setRewardLoading(true);
+    setRewardStatusMsg(null);
+    const res = await triggerRewardedAd();
+    setRewardLoading(false);
+    setAdFreeMins(getAdFreeRemainingMinutes());
+    setRewardStatusMsg(res.message);
+  };
 
   const completedAmals = Object.values(amalRecord).filter(Boolean).length;
   const totalAmals = AMAL_ITEMS.length;
@@ -488,6 +525,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed font-medium">
             “{dailyHadith.textBn}”
           </p>
+        </section>
+      )}
+
+      {/* Opt-in Rewarded Ad Card (Native AdMob Rewarded Video) */}
+      {adsEnabled && nativeAdMob && (
+        <section className="rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-gradient-to-r from-emerald-50/90 to-amber-50/60 dark:from-emerald-950/40 dark:to-[#121C19] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+              <Video className="w-4 h-4 shrink-0" />
+              <span>অ্যাড-ফ্রি রিডিং ও অ্যাপ সাপোর্ট</span>
+            </div>
+            <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+              {adFreeMins > 0
+                ? `বর্তমানে অ্যাড-ফ্রি মোড চালু আছে (আরও প্রায় ${toBengaliDigits(adFreeMins)} মিনিট বাকি)।`
+                : 'একটি ছোট ভিডিও বিজ্ঞাপন দেখে ১৫ মিনিটের জন্য বিরতিহীন অ্যাড-ফ্রি মোড চালু করুন।'}
+            </p>
+            {rewardStatusMsg && (
+              <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                {rewardStatusMsg}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={rewardLoading}
+            onClick={() => void handleWatchRewardedAd()}
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Video className="w-4 h-4" />
+            <span>{rewardLoading ? 'লোড হচ্ছে...' : 'ভিডিও বিজ্ঞাপন দেখুন'}</span>
+          </button>
         </section>
       )}
 

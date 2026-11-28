@@ -164,8 +164,8 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
   placements: {
     showAppOpenAd: true,
     appOpenOnColdStart: true,
-    appOpenOnResumeSeconds: 120,
-    appOpenCooldownMinutes: 15,
+    appOpenOnResumeSeconds: 45,
+    appOpenCooldownMinutes: 5,
     appOpenCloseDelaySeconds: 3,
 
     showBottomBanner: true,
@@ -173,8 +173,8 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
     showSidebarBanner: true,
 
     showInterstitial: true,
-    interstitialEveryTabSwitches: 4,
-    interstitialCooldownSeconds: 75,
+    interstitialEveryTabSwitches: 2,
+    interstitialCooldownSeconds: 30,
     interstitialCloseDelaySeconds: 4,
   },
 
@@ -284,7 +284,7 @@ export function sanitizeAdminAdOverrides(raw: unknown): AdminAdOverrides | null 
     ) {
       nextPlacements.interstitialEveryTabSwitches = Math.min(
         20,
-        Math.max(2, Math.round(pl.interstitialEveryTabSwitches))
+        Math.max(1, Math.round(pl.interstitialEveryTabSwitches))
       );
     }
     if (
@@ -293,7 +293,7 @@ export function sanitizeAdminAdOverrides(raw: unknown): AdminAdOverrides | null 
     ) {
       nextPlacements.interstitialCooldownSeconds = Math.min(
         600,
-        Math.max(15, Math.round(pl.interstitialCooldownSeconds))
+        Math.max(10, Math.round(pl.interstitialCooldownSeconds))
       );
     }
     cleaned.placements = nextPlacements;

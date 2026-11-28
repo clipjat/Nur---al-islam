@@ -16,7 +16,7 @@ interface CapacitorAdMobPlugin {
   prepareInterstitial?: (options: Record<string, unknown>) => Promise<void>;
   showInterstitial?: () => Promise<void>;
   prepareRewardVideoAd?: (options: Record<string, unknown>) => Promise<void>;
-  showRewardVideoAd?: () => Promise<void>;
+  showRewardVideoAd?: () => Promise<unknown>;
 }
 
 interface AndroidAdMobBridge {
@@ -66,18 +66,24 @@ export interface NativeAdMobDiagnostics {
   initialized: boolean;
   bannerRendered: boolean;
   interstitialPrepared: boolean;
+  rewardedPrepared: boolean;
   lastError: string | null;
 }
 
 const APP_OPEN_LAST_SHOWN_KEY = 'noor_admob_app_open_last_ts';
 const INTERSTITIAL_LAST_SHOWN_KEY = 'noor_admob_interstitial_last_ts';
+const AD_FREE_UNTIL_KEY = 'noor_admob_adfree_until_ts';
 export const ADS_CONFIG_UPDATED_EVENT = 'noor:ads-config-updated';
 
 let initialized = false;
 let nativeBannerRendered = false;
+let nativeBannerHiddenForModal = false;
+let modalSuppressionCount = 0;
 let interstitialPrepared = false;
+let rewardedPrepared = false;
 let lastNativeError: string | null = null;
 let cachedNativePromiseProxy: CapacitorAdMobPlugin | null = null;
+let listenersAttached = false;
 
 function isCapacitorNative(): boolean {
   if (typeof window === 'undefined') return false;
@@ -164,6 +170,40 @@ function formatAdError(err: unknown): string {
   }
 }
 
+export function isAdFreeRewardActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(AD_FREE_UNTIL_KEY);
+    if (!raw) return false;
+    return Number(raw) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function getAdFreeRemainingMinutes(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(AD_FREE_UNTIL_KEY);
+    if (!raw) return 0;
+    const diffMs = Number(raw) - Date.now();
+    return diffMs > 0 ? Math.ceil(diffMs / 60000) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function grantAdFreeRewardMinutes(minutes = 15): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(AD_FREE_UNTIL_KEY, String(Date.now() + minutes * 60 * 1000));
+  } catch {
+    // ignore
+  }
+  void refreshNativeBanner();
+  notifyAdsConfigUpdated();
+}
+
 export function getNativeAdMobDiagnostics(): NativeAdMobDiagnostics {
   return {
     isNative: isCapacitorNative() || Boolean(getAndroidBridge()),
@@ -171,6 +211,7 @@ export function getNativeAdMobDiagnostics(): NativeAdMobDiagnostics {
     initialized,
     bannerRendered: nativeBannerRendered,
     interstitialPrepared,
+    rewardedPrepared,
     lastError: lastNativeError,
   };
 }
@@ -232,12 +273,16 @@ export async function applyAdminAdOverrides(
           settings: sanitized,
         })
       );
+      localStorage.removeItem(APP_OPEN_LAST_SHOWN_KEY);
+      localStorage.removeItem(AD_FREE_UNTIL_KEY);
+      sessionStorage.removeItem(INTERSTITIAL_LAST_SHOWN_KEY);
     } catch {
       // ignore storage quota errors
     }
   }
   initialized = false;
   interstitialPrepared = false;
+  rewardedPrepared = false;
   lastNativeError = null;
   await initializePublisherAds();
   await refreshNativeBanner();
@@ -249,12 +294,16 @@ export async function resetAdminAdOverrides(): Promise<PublisherAdsConfig> {
   if (typeof window !== 'undefined') {
     try {
       localStorage.removeItem(ADMIN_AD_STORAGE_KEY);
+      localStorage.removeItem(APP_OPEN_LAST_SHOWN_KEY);
+      localStorage.removeItem(AD_FREE_UNTIL_KEY);
+      sessionStorage.removeItem(INTERSTITIAL_LAST_SHOWN_KEY);
     } catch {
       // ignore
     }
   }
   initialized = false;
   interstitialPrepared = false;
+  rewardedPrepared = false;
   lastNativeError = null;
   await initializePublisherAds();
   await refreshNativeBanner();
@@ -292,8 +341,6 @@ export function isNativeAdMobAvailable(): boolean {
 export function isNativeBannerActive(): boolean {
   return nativeBannerRendered;
 }
-
-let listenersAttached = false;
 
 function attachNativeAdMobListeners(): void {
   if (listenersAttached || typeof window === 'undefined') return;
@@ -336,6 +383,10 @@ function attachNativeAdMobListeners(): void {
   listen('bannerAdLoaded', () => {
     nativeBannerRendered = true;
     lastNativeError = null;
+    if (modalSuppressionCount > 0) {
+      void getCapacitorAdMob()?.hideBanner?.()?.catch?.(() => {});
+      nativeBannerHiddenForModal = true;
+    }
     notifyAdsConfigUpdated();
   });
 
@@ -364,6 +415,56 @@ function attachNativeAdMobListeners(): void {
         : 'Interstitial failed to load';
     lastNativeError = `Interstitial${code}: ${msg}`;
   });
+
+  listen('onRewardedVideoAdLoaded', () => {
+    rewardedPrepared = true;
+    lastNativeError = null;
+  });
+
+  listen('onRewardedVideoAdFailedToLoad', (data) => {
+    rewardedPrepared = false;
+    const code = data?.code !== undefined ? ` (Code ${String(data.code)})` : '';
+    const msg =
+      typeof data?.message === 'string' && data.message
+        ? data.message
+        : 'Rewarded failed to load';
+    lastNativeError = `Rewarded${code}: ${msg}`;
+  });
+
+  listen('onRewardedVideoAdReward', () => {
+    grantAdFreeRewardMinutes(15);
+  });
+}
+
+async function prepareNativeInterstitialAndRewarded(
+  capAdMob: CapacitorAdMobPlugin,
+  config: PublisherAdsConfig
+): Promise<void> {
+  if (config.placements.showInterstitial && capAdMob.prepareInterstitial) {
+    try {
+      await capAdMob.prepareInterstitial({
+        adId: config.adMob.interstitialUnitId,
+        isTesting: config.useTestIds,
+      });
+      interstitialPrepared = true;
+    } catch (err) {
+      interstitialPrepared = false;
+      lastNativeError = `Interstitial: ${formatAdError(err)}`;
+    }
+  }
+
+  if (config.adMob.rewardedUnitId && capAdMob.prepareRewardVideoAd) {
+    try {
+      await capAdMob.prepareRewardVideoAd({
+        adId: config.adMob.rewardedUnitId,
+        isTesting: config.useTestIds,
+      });
+      rewardedPrepared = true;
+    } catch (err) {
+      rewardedPrepared = false;
+      lastNativeError = `Rewarded: ${formatAdError(err)}`;
+    }
+  }
 }
 
 export async function initializePublisherAds(): Promise<void> {
@@ -388,18 +489,7 @@ export async function initializePublisherAds(): Promise<void> {
       return;
     }
 
-    if (config.placements.showInterstitial && capAdMob.prepareInterstitial) {
-      try {
-        await capAdMob.prepareInterstitial({
-          adId: config.adMob.interstitialUnitId,
-          isTesting: config.useTestIds,
-        });
-        interstitialPrepared = true;
-      } catch (err) {
-        interstitialPrepared = false;
-        lastNativeError = `Interstitial: ${formatAdError(err)}`;
-      }
-    }
+    await prepareNativeInterstitialAndRewarded(capAdMob, config);
     return;
   }
 
@@ -418,12 +508,56 @@ export async function initializePublisherAds(): Promise<void> {
   initialized = true;
 }
 
+export async function setNativeBannerSuppressedForModal(
+  suppressed: boolean
+): Promise<void> {
+  if (suppressed) {
+    modalSuppressionCount += 1;
+  } else {
+    modalSuppressionCount = Math.max(0, modalSuppressionCount - 1);
+  }
+
+  const shouldHide = modalSuppressionCount > 0;
+  const capAdMob = getCapacitorAdMob();
+  const androidBridge = getAndroidBridge();
+
+  if (shouldHide) {
+    if (nativeBannerRendered && !nativeBannerHiddenForModal) {
+      try {
+        await capAdMob?.hideBanner?.();
+        androidBridge?.hideBanner?.();
+        nativeBannerHiddenForModal = true;
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+
+  if (nativeBannerHiddenForModal) {
+    nativeBannerHiddenForModal = false;
+    const config = getEffectiveAdsConfig();
+    if (!config.enabled || !config.placements.showBottomBanner || isAdFreeRewardActive()) {
+      return;
+    }
+    try {
+      if (capAdMob?.resumeBanner) {
+        await capAdMob.resumeBanner();
+      } else {
+        await mountNativeBannerIfSupported();
+      }
+    } catch {
+      await mountNativeBannerIfSupported();
+    }
+  }
+}
+
 export async function refreshNativeBanner(): Promise<boolean> {
   const config = getEffectiveAdsConfig();
   const capAdMob = getCapacitorAdMob();
   const androidBridge = getAndroidBridge();
 
-  if (!config.enabled || !config.placements.showBottomBanner) {
+  if (!config.enabled || !config.placements.showBottomBanner || isAdFreeRewardActive()) {
     try {
       await (capAdMob?.removeBanner?.() ?? capAdMob?.hideBanner?.());
       androidBridge?.hideBanner?.();
@@ -431,6 +565,7 @@ export async function refreshNativeBanner(): Promise<boolean> {
       // ignore
     }
     nativeBannerRendered = false;
+    nativeBannerHiddenForModal = false;
     return false;
   }
 
@@ -439,7 +574,7 @@ export async function refreshNativeBanner(): Promise<boolean> {
 
 export async function mountNativeBannerIfSupported(): Promise<boolean> {
   const config = getEffectiveAdsConfig();
-  if (!config.enabled || !config.placements.showBottomBanner) {
+  if (!config.enabled || !config.placements.showBottomBanner || isAdFreeRewardActive()) {
     return false;
   }
 
@@ -464,6 +599,12 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
       });
       nativeBannerRendered = true;
       lastNativeError = null;
+      if (modalSuppressionCount > 0) {
+        await capAdMob.hideBanner?.()?.catch?.(() => {});
+        nativeBannerHiddenForModal = true;
+      } else {
+        nativeBannerHiddenForModal = false;
+      }
       return true;
     } catch (err) {
       nativeBannerRendered = false;
@@ -491,7 +632,7 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
 
 export function canShowAppOpenAd(): boolean {
   const config = getEffectiveAdsConfig();
-  if (!config.enabled || !config.placements.showAppOpenAd) {
+  if (!config.enabled || !config.placements.showAppOpenAd || isAdFreeRewardActive()) {
     return false;
   }
   try {
@@ -526,7 +667,36 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
         return;
       }
     } catch {
-      // fall through to web overlay
+      // fall through
+    }
+  }
+
+  const capAdMob = getCapacitorAdMob();
+  if (capAdMob?.showInterstitial) {
+    try {
+      if (!interstitialPrepared && capAdMob.prepareInterstitial) {
+        await capAdMob.prepareInterstitial({
+          adId: config.adMob.interstitialUnitId,
+          isTesting: config.useTestIds,
+        });
+        interstitialPrepared = true;
+      }
+      await capAdMob.showInterstitial();
+      interstitialPrepared = false;
+      markAppOpenAdShown();
+      void capAdMob
+        .prepareInterstitial?.({
+          adId: config.adMob.interstitialUnitId,
+          isTesting: config.useTestIds,
+        })
+        .then(() => {
+          interstitialPrepared = true;
+        })
+        .catch(() => {});
+      return;
+    } catch (err) {
+      interstitialPrepared = false;
+      lastNativeError = `AppOpen: ${formatAdError(err)}`;
     }
   }
 
@@ -536,7 +706,7 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
 
 export function canShowInterstitialAd(): boolean {
   const config = getEffectiveAdsConfig();
-  if (!config.enabled || !config.placements.showInterstitial) {
+  if (!config.enabled || !config.placements.showInterstitial || isAdFreeRewardActive()) {
     return false;
   }
   try {
@@ -592,6 +762,93 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
   } catch (err) {
     const msg = formatAdError(err);
     lastNativeError = `TestInterstitial: ${msg}`;
+    return {ok: false, message: msg};
+  }
+}
+
+export async function triggerRewardedAd(): Promise<{ok: boolean; message: string}> {
+  const config = getEffectiveAdsConfig();
+  if (!config.enabled) {
+    return {ok: false, message: 'বিজ্ঞাপন সিস্টেম বন্ধ আছে।'};
+  }
+
+  const capAdMob = getCapacitorAdMob();
+  if (!capAdMob?.showRewardVideoAd || !capAdMob?.prepareRewardVideoAd) {
+    grantAdFreeRewardMinutes(15);
+    return {
+      ok: true,
+      message: '১৫ মিনিটের অ্যাড-ফ্রি রিডিং মোড চালু হয়েছে।',
+    };
+  }
+
+  try {
+    if (!initialized) {
+      await initializePublisherAds();
+    }
+    if (!rewardedPrepared) {
+      await capAdMob.prepareRewardVideoAd({
+        adId: config.adMob.rewardedUnitId,
+        isTesting: config.useTestIds,
+      });
+      rewardedPrepared = true;
+    }
+    await capAdMob.showRewardVideoAd();
+    rewardedPrepared = false;
+    grantAdFreeRewardMinutes(15);
+    void capAdMob
+      .prepareRewardVideoAd({
+        adId: config.adMob.rewardedUnitId,
+        isTesting: config.useTestIds,
+      })
+      .then(() => {
+        rewardedPrepared = true;
+      })
+      .catch(() => {});
+    return {
+      ok: true,
+      message: 'ধন্যবাদ! ১৫ মিনিটের অ্যাড-ফ্রি রিডিং মোড চালু হয়েছে।',
+    };
+  } catch (err) {
+    rewardedPrepared = false;
+    const msg = formatAdError(err);
+    lastNativeError = `Rewarded: ${msg}`;
+    return {ok: false, message: msg};
+  }
+}
+
+export async function testNativeRewardedNow(): Promise<{ok: boolean; message: string}> {
+  const config = getEffectiveAdsConfig();
+  const capAdMob = getCapacitorAdMob();
+  if (!capAdMob?.prepareRewardVideoAd || !capAdMob?.showRewardVideoAd) {
+    return {ok: false, message: 'নেটিভ Rewarded Ad প্লাগইন পাওয়া যায়নি।'};
+  }
+  try {
+    if (!initialized) {
+      await initializePublisherAds();
+    }
+    if (!rewardedPrepared) {
+      await capAdMob.prepareRewardVideoAd({
+        adId: config.adMob.rewardedUnitId,
+        isTesting: config.useTestIds,
+      });
+      rewardedPrepared = true;
+    }
+    await capAdMob.showRewardVideoAd();
+    rewardedPrepared = false;
+    void capAdMob
+      .prepareRewardVideoAd({
+        adId: config.adMob.rewardedUnitId,
+        isTesting: config.useTestIds,
+      })
+      .then(() => {
+        rewardedPrepared = true;
+      })
+      .catch(() => {});
+    return {ok: true, message: 'নেটিভ Rewarded ভিডিও বিজ্ঞাপন দেখানো হয়েছে।'};
+  } catch (err) {
+    rewardedPrepared = false;
+    const msg = formatAdError(err);
+    lastNativeError = `TestRewarded: ${msg}`;
     return {ok: false, message: msg};
   }
 }

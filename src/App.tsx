@@ -57,6 +57,7 @@ import {
   getActiveAdsConfig,
   initializePublisherAds,
   mountNativeBannerIfSupported,
+  setNativeBannerSuppressedForModal,
   subscribeToAdsConfig,
   syncAdminAdOverridesFromServer,
   triggerAppOpenAd,
@@ -279,9 +280,12 @@ export default function App() {
       if (active) setNativeBannerTakenOver(takenOver);
 
       if (latest.placements.appOpenOnColdStart) {
-        void triggerAppOpenAd(() => {
-          if (active) setAppOpenAdOpen(true);
-        });
+        window.setTimeout(() => {
+          if (!active) return;
+          void triggerAppOpenAd(() => {
+            if (active) setAppOpenAdOpen(true);
+          });
+        }, 1200);
       }
     };
 
@@ -308,6 +312,15 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
+
+  const overlayActive = mobileMenuOpen || interstitialOpen || appOpenAdOpen;
+  useEffect(() => {
+    if (!overlayActive) return;
+    void setNativeBannerSuppressedForModal(true);
+    return () => {
+      void setNativeBannerSuppressedForModal(false);
+    };
+  }, [overlayActive]);
 
   const currentCity: CityLocation = useMemo(() => {
     if (prefs.customGpsCity) return prefs.customGpsCity;
@@ -816,7 +829,11 @@ export default function App() {
         </aside>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 min-w-0 space-y-4">
+        <main
+          className={`flex-1 min-w-0 space-y-4 ${
+            nativeBannerTakenOver ? 'pb-20 lg:pb-0' : ''
+          }`}
+        >
           {activeAlarmBanner && (
             <div className="rounded-2xl border border-emerald-300 dark:border-emerald-700 bg-emerald-700 text-white px-4 py-3 shadow-md flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">

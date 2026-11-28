@@ -12,6 +12,7 @@ import {
 import {toBengaliDigits} from '../utils/bengali';
 import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
 import {CALCULATION_METHODS, PRESET_CITIES} from '../utils/prayerTimes';
+import {setNativeBannerSuppressedForModal} from '../services/adMobService';
 import {AdminAdSettings} from './AdminAdSettings';
 
 interface PersonalizationModalProps {
@@ -44,6 +45,14 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const [adminPanelOpen, setAdminPanelOpen] = useState(false);
   const tapCountRef = useRef(0);
   const lastTapAtRef = useRef(0);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    void setNativeBannerSuppressedForModal(true);
+    return () => {
+      void setNativeBannerSuppressedForModal(false);
+    };
+  }, [isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -93,7 +102,11 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
         <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white/95 dark:bg-[#121C19]/95 backdrop-blur-md border-b border-stone-100 dark:border-emerald-950/70">
           <div className="flex items-center gap-2.5">
             <SlidersHorizontal className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
-            <h2 id="settings-modal-title" className="text-lg font-bold">
+            <h2
+              id="settings-modal-title"
+              onClick={handleHiddenVersionTap}
+              className="text-lg font-bold select-none"
+            >
               পার্সোনালাইজড ড্যাশবোর্ড ও এলার্ম সেটিংস
             </h2>
           </div>

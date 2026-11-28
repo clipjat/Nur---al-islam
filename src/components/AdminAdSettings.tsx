@@ -27,6 +27,7 @@ import {
   refreshNativeBanner,
   resetAdminAdOverrides,
   testNativeInterstitialNow,
+  testNativeRewardedNow,
 } from '../services/adMobService';
 
 interface AdminAdSettingsProps {
@@ -686,7 +687,8 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                       : 'বর্তমানে ওয়েব ব্রাউজার প্রিভিউ মোডে চলছে'}
                   </p>
                   <p className="leading-relaxed text-amber-900 dark:text-amber-200/90">
-                    Google AdMob (`ca-app-pub-...`) শুধুমাত্র Android / Play Store অ্যাপ (Capacitor বা WebView APK) বিল্ডের ভেতরে লাইভ বিজ্ঞাপন দেখায়। ওয়েব ব্রাউজারে লাইভ বিজ্ঞাপন দেখাতে চাইলে নিচের **Google AdSense** ঘরে আপনার `ca-pub-...` ও Slot ID দিন।
+                    Google AdMob (<code className="font-mono">ca-app-pub-...</code>) শুধুমাত্র Android / Play Store অ্যাপ (Capacitor বা WebView APK) বিল্ডের ভেতরে লাইভ বিজ্ঞাপন দেখায়। ওয়েব ব্রাউজারে লাইভ বিজ্ঞাপন দেখাতে চাইলে নিচের{' '}
+                    <strong>Google AdSense</strong> ঘরে আপনার <code className="font-mono">ca-pub-...</code> ও Slot ID দিন।
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-medium">
                     <span
@@ -716,7 +718,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                         }`}
                       >
                         Native SDK: {nativeDiag.initialized ? 'চালু ✓' : 'অপেক্ষমাণ'} · ব্যানার:{' '}
-                        {nativeDiag.bannerRendered ? 'সক্রিয় ✓' : 'অপেক্ষমাণ'}
+                        {nativeDiag.bannerRendered ? 'সক্রিয় ✓' : 'অপেক্ষমাণ'} · ইন্টারস্টিশিয়াল:{' '}
+                        {nativeDiag.interstitialPrepared ? 'প্রস্তুত ✓' : 'লোডিং'} · রিওয়ার্ডেড:{' '}
+                        {nativeDiag.rewardedPrepared ? 'প্রস্তুত ✓' : 'লোডিং'}
                       </span>
                     )}
                   </div>
@@ -758,6 +762,20 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           className="min-h-[32px] px-3 rounded-lg border border-amber-400 dark:border-amber-700 bg-white/80 dark:bg-black/30 text-amber-900 dark:text-amber-200 text-[11px] font-semibold"
                         >
                           নেটিভ ইন্টারস্টিশিয়াল টেস্ট
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await testNativeRewardedNow();
+                            setNativeDiag(getNativeAdMobDiagnostics());
+                            setSaveMessage({
+                              type: res.ok ? 'success' : 'error',
+                              text: res.message,
+                            });
+                          }}
+                          className="min-h-[32px] px-3 rounded-lg border border-emerald-400 dark:border-emerald-700 bg-white/80 dark:bg-black/30 text-emerald-900 dark:text-emerald-200 text-[11px] font-semibold"
+                        >
+                          নেটিভ রিওয়ার্ডেড টেস্ট
                         </button>
                       </div>
                     </div>
@@ -1064,12 +1082,12 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={2}
+                    min={1}
                     max={20}
                     value={interstitialEveryTabSwitches}
                     onChange={(e) =>
                       setInterstitialEveryTabSwitches(
-                        Math.min(20, Math.max(2, Number(e.target.value) || 4))
+                        Math.min(20, Math.max(1, Number(e.target.value) || 2))
                       )
                     }
                     className="w-full min-h-[38px] px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs"
@@ -1081,12 +1099,12 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={15}
+                    min={10}
                     max={600}
                     value={interstitialCooldownSeconds}
                     onChange={(e) =>
                       setInterstitialCooldownSeconds(
-                        Math.min(600, Math.max(15, Number(e.target.value) || 75))
+                        Math.min(600, Math.max(10, Number(e.target.value) || 30))
                       )
                     }
                     className="w-full min-h-[38px] px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs"
