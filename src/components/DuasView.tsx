@@ -1,11 +1,13 @@
-import React, {useState} from 'react';
-import {Check, Copy, Heart, Search} from 'lucide-react';
+import React, {useMemo, useState} from 'react';
+import {Check, Copy, Heart, Search, X} from 'lucide-react';
 import {DAILY_DUAS} from '../data/duasAndZikr';
 import {DuaItem} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 
 const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'সবগুলো',
+  'নামাজের দোয়া',
+  'সালাতের পরের দোয়া',
   'সকাল ও সন্ধ্যা',
   'নামাজ ও মসজিদ',
   'ঘুম ও জাগ্রত',
@@ -24,11 +26,19 @@ export const DuasView: React.FC = () => {
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('noor_dua_favorites');
-      return saved ? JSON.parse(saved) : ['morning-2', 'forgiveness-1'];
+      return saved ? JSON.parse(saved) : ['morning-2', 'forgiveness-1', 'salah-4'];
     } catch {
-      return ['morning-2', 'forgiveness-1'];
+      return ['morning-2', 'forgiveness-1', 'salah-4'];
     }
   });
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = {'সবগুলো': DAILY_DUAS.length};
+    for (const dua of DAILY_DUAS) {
+      map[dua.category] = (map[dua.category] || 0) + 1;
+    }
+    return map;
+  }, []);
 
   const toggleFavorite = (id: string) => {
     setFavorites((prev) => {
@@ -49,17 +59,28 @@ export const DuasView: React.FC = () => {
     }
   };
 
-  const filteredDuas = DAILY_DUAS.filter((d) => {
-    const matchesCat = activeCategory === 'সবগুলো' || d.category === activeCategory;
-    const matchesFav = !onlyFavorites || favorites.includes(d.id);
+  const filteredDuas = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      d.titleBn.toLowerCase().includes(q) ||
-      d.meaningBn.toLowerCase().includes(q) ||
-      d.pronunciationBn.toLowerCase().includes(q);
-    return matchesCat && matchesFav && matchesSearch;
-  });
+    return DAILY_DUAS.filter((d) => {
+      const matchesCat = activeCategory === 'সবগুলো' || d.category === activeCategory;
+      const matchesFav = !onlyFavorites || favorites.includes(d.id);
+      const matchesSearch =
+        !q ||
+        d.titleBn.toLowerCase().includes(q) ||
+        d.meaningBn.toLowerCase().includes(q) ||
+        d.pronunciationBn.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q) ||
+        d.reference.toLowerCase().includes(q) ||
+        d.arabic.includes(q);
+      return matchesCat && matchesFav && matchesSearch;
+    });
+  }, [activeCategory, onlyFavorites, favorites, searchQuery]);
+
+  const handleResetFilters = () => {
+    setActiveCategory('সবগুলো');
+    setSearchQuery('');
+    setOnlyFavorites(false);
+  };
 
   return (
     <div className="space-y-6">
@@ -69,8 +90,8 @@ export const DuasView: React.FC = () => {
             <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100">
               প্রতিদিনের মাসনূন দোয়া
             </h1>
-            <p className="text-sm text-stone-500 dark:text-stone-400 mt-0.5">
-              সহীহ হাদীস থেকে সংকলিত দৈনন্দিন দোয়া · আরবি, বাংলা উচ্চারণ ও অর্থসহ
+            <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+              সহীহ হাদীস ও কুরআন থেকে সংকলিত {toBengaliDigits(DAILY_DUAS.length)}টি দোয়া · আরবি, বাংলা উচ্চারণ ও অর্থসহ
             </p>
           </div>
           <button
@@ -87,46 +108,72 @@ export const DuasView: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex flex-col md:flex-row gap-3">
+        {/* Search Input with Clear Button */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="দোয়ার বিষয় বা অর্থ লিখে খুঁজুন..."
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              placeholder="দোয়ার নাম, অর্থ বা বিষয় লিখুন (যেমন: রুকু, ইস্তিগফার, সালাত, সকাল)..."
+              aria-label="দোয়া খুঁজুন"
+              className="w-full min-h-[44px] pl-10 pr-10 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="সার্চ মুছুন"
+                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
+          <span className="text-xs text-stone-500 dark:text-stone-400 tabular-nums shrink-0">
+            দেখানো হচ্ছে: {toBengaliDigits(filteredDuas.length)}টি দোয়া
+          </span>
         </div>
 
         {/* Category Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setActiveCategory(cat)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                activeCategory === cat
-                  ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
-                  : 'bg-stone-100 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-emerald-950/60'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          {CATEGORIES.map((cat) => {
+            const count = categoryCounts[cat] || 0;
+            const active = activeCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setActiveCategory(cat)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  active
+                    ? 'bg-emerald-700 dark:bg-emerald-600 text-white shadow-sm'
+                    : 'bg-stone-100 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-emerald-950/60'
+                }`}
+              >
+                {cat} ({toBengaliDigits(count)})
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {filteredDuas.length === 0 ? (
-        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-10 text-center space-y-2">
+        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-10 text-center space-y-3">
           <p className="text-base font-semibold text-stone-900 dark:text-stone-100">
             কোনো দোয়া পাওয়া যায়নি
           </p>
           <p className="text-sm text-stone-500 dark:text-stone-400">
             অন্য কোনো ক্যাটাগরি নির্বাচন করুন অথবা সার্চ শব্দ পরিবর্তন করুন।
           </p>
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="min-h-[40px] inline-flex items-center px-4 rounded-xl bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 transition-colors"
+          >
+            সব দোয়া দেখুন
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

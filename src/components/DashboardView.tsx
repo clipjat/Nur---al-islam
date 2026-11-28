@@ -227,17 +227,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Personalized Greeting & Hijri/Bangla Date Strip */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5">
+      <div className="relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-gradient-to-r from-white via-white to-emerald-50/40 dark:from-[#121C19] dark:via-[#121C19] dark:to-emerald-950/30 p-4 sm:p-5">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
             <span>আসসালামু আলাইকুম, {userName}</span>
-            <span aria-hidden="true">·</span>
-            <span>{city.nameBn}</span>
+            <span aria-hidden="true" className="text-stone-400">·</span>
+            <span className="text-stone-500 dark:text-stone-400 font-normal">{city.nameBn}</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50 tracking-tight text-balance">
             {hijri.formatted}
           </h1>
-          <p className="text-sm text-stone-600 dark:text-stone-300">
+          <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
             {banglaCal.formatted}
           </p>
         </div>
@@ -256,7 +256,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 shadow-sm"
           >
             <SlidersHorizontal className="w-4 h-4" />
             <span>ড্যাশবোর্ড সাজান</span>
@@ -266,14 +266,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Hero Focal Anchor: Live Prayer Arc & Countdown + 5 Daily Prayer Strip */}
       {widgets.showPrayerArc && (
-        <section className="relative overflow-hidden rounded-3xl border border-stone-200/80 dark:border-emerald-950/80 bg-[#0D2B22] text-white">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-900/20 dark:border-emerald-800/40 bg-[#0D2B22] text-white shadow-lg shadow-emerald-950/10">
           <img
             src="/src/assets/images/mosque_twilight_hero_1795730499725.jpg"
             alt="মসজিদের গোধূলি দৃশ্য"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-55"
+            className="absolute inset-0 w-full h-full object-cover opacity-50"
           />
-          <div className="absolute inset-0 bg-gradient-to-br from-[#071D16]/95 via-[#0B2A20]/85 to-[#081F18]/90" />
+          <div className="absolute inset-0 bg-gradient-to-br from-[#061A14]/95 via-[#0B2D22]/85 to-[#08221A]/90" />
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.05]"
+          >
+            <defs>
+              <pattern
+                id="hero-geometric-mesh"
+                width="64"
+                height="64"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M32 6 L39 25 L58 32 L39 39 L32 58 L25 39 L6 32 L25 25 Z"
+                  fill="none"
+                  stroke="#FDE68A"
+                  strokeWidth="1"
+                />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#hero-geometric-mesh)" />
+          </svg>
 
           <div className="relative z-10 p-5 sm:p-7 space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
@@ -463,7 +484,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   key={`${feat.id}-${idx}`}
                   type="button"
                   onClick={() => onNavigate(feat.id)}
-                  className="group min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 transition-all text-left"
+                  className="group min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left"
                 >
                   <span
                     className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${feat.accentClass}`}

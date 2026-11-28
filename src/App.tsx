@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {AdBanner, AppOpenAdModal, InterstitialAdModal} from './components/AdBanner';
+import {AppLaunchSplash} from './components/AppLaunchSplash';
 import {DashboardView} from './components/DashboardView';
 import {DuasView} from './components/DuasView';
 import {MosqueFinderView} from './components/MosqueFinderView';
@@ -149,6 +150,7 @@ export default function App() {
   const [appOpenForcePreview, setAppOpenForcePreview] = useState(false);
   const [adsConfig, setAdsConfig] = useState<PublisherAdsConfig>(() => getActiveAdsConfig());
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [launchSplashOpen, setLaunchSplashOpen] = useState(true);
   const [activeAlarmBanner, setActiveAlarmBanner] = useState<{
     title: string;
     message: string;
@@ -289,7 +291,7 @@ export default function App() {
           void triggerAppOpenAd(() => {
             if (active) setAppOpenAdOpen(true);
           });
-        }, 1200);
+        }, 2400);
       }
     };
 
@@ -317,7 +319,7 @@ export default function App() {
     };
   }, []);
 
-  const overlayActive = mobileMenuOpen || interstitialOpen || appOpenAdOpen;
+  const overlayActive = launchSplashOpen || mobileMenuOpen || interstitialOpen || appOpenAdOpen;
   useEffect(() => {
     if (!overlayActive) return;
     void setNativeBannerSuppressedForModal(true);
@@ -1141,6 +1143,15 @@ export default function App() {
       />
 
       <OfflineIndicator />
+
+      {launchSplashOpen && (
+        <AppLaunchSplash
+          city={currentCity}
+          schedule={schedule}
+          use24Hour={prefs.use24Hour}
+          onDismiss={() => setLaunchSplashOpen(false)}
+        />
+      )}
     </div>
   );
 
