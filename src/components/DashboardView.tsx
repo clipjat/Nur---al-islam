@@ -7,13 +7,13 @@ import {
   CalendarDays,
   Check,
   Clock,
+  Coins,
   Compass,
   HandHeart,
   MapPin,
   Moon,
   RotateCw,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   Video,
 } from 'lucide-react';
@@ -24,7 +24,13 @@ import {
   CityLocation,
   ComputedPrayerSchedule,
   DashboardWidgetsConfig,
+  TasbihDayLog,
 } from '../types/islamic';
+import {
+  getTasbihSummaryStats,
+  loadTasbihHistory,
+  TASBIH_HISTORY_EVENT,
+} from '../utils/tasbihHistory';
 import {
   formatCountdownBn,
   formatShortTimeBn,
@@ -91,6 +97,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [rewardStatusMsg, setRewardStatusMsg] = React.useState<string | null>(null);
   const [adFreeMins, setAdFreeMins] = React.useState<number>(() => getAdFreeRemainingMinutes());
   const [adsEnabled, setAdsEnabled] = React.useState<boolean>(() => getActiveAdsConfig().enabled);
+  const [tasbihHistory, setTasbihHistory] = React.useState<Record<string, TasbihDayLog>>(() =>
+    loadTasbihHistory()
+  );
   const nativeAdMob = isNativeAdMobAvailable();
 
   React.useEffect(() => {
@@ -98,14 +107,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setAdsEnabled(getActiveAdsConfig().enabled);
       setAdFreeMins(getAdFreeRemainingMinutes());
     };
+    const syncTasbih = () => {
+      setTasbihHistory(loadTasbihHistory());
+    };
     sync();
+    syncTasbih();
     const unsub = subscribeToAdsConfig(sync);
+    window.addEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
+    window.addEventListener('storage', syncTasbih);
     const timer = window.setInterval(sync, 30000);
     return () => {
       unsub();
+      window.removeEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
+      window.removeEventListener('storage', syncTasbih);
       window.clearInterval(timer);
     };
   }, []);
+
+  const tasbihStats = React.useMemo(
+    () => getTasbihSummaryStats(tasbihHistory, city.timeZone),
+    [tasbihHistory, city.timeZone]
+  );
+  const tasbihMaxDayCount = React.useMemo(
+    () => Math.max(1, ...tasbihStats.last7DaysSeries.map((d) => d.count)),
+    [tasbihStats.last7DaysSeries]
+  );
 
   const handleWatchRewardedAd = async () => {
     setRewardLoading(true);
@@ -190,11 +216,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
     },
     {
-      id: 'quran',
-      title: 'সূরা কাহফ',
-      subtitle: 'জুমুআর বিশেষ আমল',
-      icon: <Sparkles className="w-5 h-5" />,
-      accentClass: 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200',
+      id: 'zakat',
+      title: 'যাকাত ক্যালকুলেটর',
+      subtitle: 'নিসাব ও ২.৫% হিসাব',
+      icon: <Coins className="w-5 h-5" />,
+      accentClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
     },
   ];
 
@@ -436,9 +462,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   key={`${feat.id}-${idx}`}
                   type="button"
-                  onClick={() =>
-                    onNavigate(feat.id, feat.title === 'সূরা কাহফ' ? {surahId: 18} : undefined)
-                  }
+                  onClick={() => onNavigate(feat.id)}
                   className="group min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 transition-all text-left"
                 >
                   <span
@@ -511,6 +535,88 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </section>
         )}
       </div>
+
+      {/* Daily Tasbih & Zikr Summary Section */}
+      {widgets.showTasbihSummary !== false && (
+        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="lg:col-span-6 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                <span>দৈনিক জিকির ও তাসবিহ লগ</span>
+                <span aria-hidden="true">·</span>
+                <span>৭ দিনে {toBengaliDigits(tasbihStats.last7DaysTotal)} বার</span>
+                <span aria-hidden="true">·</span>
+                <span>ধারাবাহিকতা {toBengaliDigits(tasbihStats.streakDays)} দিন</span>
+              </div>
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-2xl sm:text-3xl font-bold text-stone-900 dark:text-stone-50 font-mono-nums tabular-nums">
+                  {toBengaliDigits(tasbihStats.todayTotal)} বার
+                </span>
+                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  আজকের মোট জিকির
+                </span>
+              </div>
+              <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed tabular-nums">
+                {tasbihStats.todayTopZikrs.length > 0
+                  ? tasbihStats.todayTopZikrs
+                      .slice(0, 4)
+                      .map((z) => `${z.titleBn} (${toBengaliDigits(z.count)})`)
+                      .join(' · ')
+                  : 'আজ এখনো তাসবিহ গণনা শুরু হয়নি। জিকির শুরু করলে প্রতিদিনের হিসাব এখানে দেখাবে।'}
+              </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('tasbih')}
+                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>তাসবিহ গণনা করুন</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 7-Day Activity Strip */}
+            <div className="lg:col-span-6">
+              <div className="rounded-xl bg-stone-50/80 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-4">
+                <div className="grid grid-cols-7 gap-2 items-end h-24">
+                  {tasbihStats.last7DaysSeries.map((day) => {
+                    const ratio = day.count > 0 ? Math.max(14, Math.round((day.count / tasbihMaxDayCount) * 100)) : 6;
+                    return (
+                      <div key={day.dateKey} className="flex flex-col items-center justify-end h-full gap-1.5">
+                        <span className="text-[10px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
+                          {day.count > 0 ? toBengaliDigits(day.count) : '০'}
+                        </span>
+                        <div className="w-full max-w-[26px] flex-1 flex items-end justify-center">
+                          <div
+                            className={`w-full rounded-t-md transition-all ${
+                              day.isToday
+                                ? 'bg-emerald-600 dark:bg-emerald-400'
+                                : day.count > 0
+                                  ? 'bg-emerald-200 dark:bg-emerald-800'
+                                  : 'bg-stone-200 dark:bg-emerald-950/60'
+                            }`}
+                            style={{height: `${ratio}%`}}
+                          />
+                        </div>
+                        <span
+                          className={`text-[10px] whitespace-nowrap ${
+                            day.isToday
+                              ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                              : 'text-stone-500 dark:text-stone-400'
+                          }`}
+                        >
+                          {day.shortDay}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Daily Hadith Inspiration */}
       {widgets.showDailyHadith && (

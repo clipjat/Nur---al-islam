@@ -6,6 +6,7 @@ export type AppTab =
   | 'tasbih'
   | 'duas'
   | 'ramadan'
+  | 'zakat'
   | 'mosques';
 
 export type MazhabType = 'hanafi' | 'shafi';
@@ -118,10 +119,23 @@ export interface AmalDayRecord {
   sadaqah: boolean;
 }
 
+export interface TasbihDayZikrEntry {
+  titleBn: string;
+  count: number;
+}
+
+export interface TasbihDayLog {
+  dateKey: string;
+  totalCount: number;
+  byZikr: Record<string, TasbihDayZikrEntry>;
+  updatedAt: number;
+}
+
 export interface DashboardWidgetsConfig {
   showPrayerArc: boolean;
   showSpecialAmal: boolean;
   showAmalTracker: boolean;
+  showTasbihSummary: boolean;
   showDailyHadith: boolean;
   showQuickGrid: boolean;
 }

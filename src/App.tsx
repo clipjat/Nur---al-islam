@@ -5,6 +5,7 @@ import {
   BookOpen,
   CalendarDays,
   Clock,
+  Coins,
   Compass,
   HandHeart,
   LayoutDashboard,
@@ -27,6 +28,7 @@ import {QiblaView} from './components/QiblaView';
 import {QuranView} from './components/QuranView';
 import {RamadanView} from './components/RamadanView';
 import {TasbihView} from './components/TasbihView';
+import {ZakatView} from './components/ZakatView';
 import {
   AlarmSoundType,
   AmalDayRecord,
@@ -80,6 +82,7 @@ const DEFAULT_PREFS: UserPreferences = {
     showSpecialAmal: true,
     showQuickGrid: true,
     showAmalTracker: true,
+    showTasbihSummary: true,
     showDailyHadith: true,
   },
   alarmConfig: {
@@ -664,6 +667,7 @@ export default function App() {
     {id: 'tasbih', label: 'জিকির ও তাসবিহ', icon: <RotateCw className="w-4 h-4" />},
     {id: 'duas', label: 'প্রতিদিনের দোয়া', icon: <HandHeart className="w-4 h-4" />},
     {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
+    {id: 'zakat', label: 'যাকাত ক্যালকুলেটর', icon: <Coins className="w-4 h-4" />},
     {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
   ];
 
@@ -952,7 +956,7 @@ export default function App() {
 
           {activeTab === 'quran' && <QuranView initialSurahId={quranInitialSurah} />}
 
-          {activeTab === 'tasbih' && <TasbihView />}
+          {activeTab === 'tasbih' && <TasbihView timeZone={currentCity.timeZone} />}
 
           {activeTab === 'duas' && <DuasView />}
 
@@ -977,6 +981,8 @@ export default function App() {
               onTestRamadanAlarm={handleTestRamadanAlarm}
             />
           )}
+
+          {activeTab === 'zakat' && <ZakatView />}
 
           {activeTab === 'mosques' && (
             <MosqueFinderView

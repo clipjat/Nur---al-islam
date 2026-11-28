@@ -30,6 +30,7 @@ const WIDGET_LABELS: {key: keyof DashboardWidgetsConfig; label: string}[] = [
   {key: 'showSpecialAmal', label: 'জুমুআ / সূরা কাহফ বিশেষ আমল কার্ড'},
   {key: 'showQuickGrid', label: 'ইলম ও আমল শর্টকাট গ্রিড'},
   {key: 'showAmalTracker', label: 'দৈনিক আমল ট্র্যাকার উইজেট'},
+  {key: 'showTasbihSummary', label: 'দৈনিক জিকির ও তাসবিহ লগ উইজেট'},
   {key: 'showDailyHadith', label: 'প্রতিদিনের হাদীস উইজেট'},
 ];
 

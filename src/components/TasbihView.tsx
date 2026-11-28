@@ -1,8 +1,16 @@
-import React, {useState} from 'react';
-import {Plus, RotateCcw, Volume2, VolumeX} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {History, Plus, RotateCcw, Trash2, Volume2, VolumeX} from 'lucide-react';
 import {ZIKR_PRESETS} from '../data/duasAndZikr';
-import {ZikrPreset} from '../types/islamic';
+import {TasbihDayLog, ZikrPreset} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
+import {
+  clearTasbihHistory,
+  formatTasbihDateLabelBn,
+  getTasbihSummaryStats,
+  loadTasbihHistory,
+  recordTasbihTap,
+  TASBIH_HISTORY_EVENT,
+} from '../utils/tasbihHistory';
 
 function playSoftClickSound() {
   try {
@@ -27,7 +35,11 @@ function playSoftClickSound() {
   }
 }
 
-export const TasbihView: React.FC = () => {
+interface TasbihViewProps {
+  timeZone?: string;
+}
+
+export const TasbihView: React.FC<TasbihViewProps> = ({timeZone}) => {
   const [customZikrs, setCustomZikrs] = useState<ZikrPreset[]>(() => {
     try {
       const saved = localStorage.getItem('noor_custom_zikrs');
@@ -60,6 +72,20 @@ export const TasbihView: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [newArabic, setNewArabic] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
+  const [history, setHistory] = useState<Record<string, TasbihDayLog>>(() => loadTasbihHistory());
+  const [confirmClearLog, setConfirmClearLog] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setHistory(loadTasbihHistory());
+    window.addEventListener(TASBIH_HISTORY_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(TASBIH_HISTORY_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const summary = useMemo(() => getTasbihSummaryStats(history, timeZone), [history, timeZone]);
 
   const activeZikr = allZikrs.find((z) => z.id === selectedId) || allZikrs[0];
   const currentCount = counts[activeZikr.id] || 0;
@@ -84,6 +110,9 @@ export const TasbihView: React.FC = () => {
     const nextLife = totalLifetime + 1;
     setTotalLifetime(nextLife);
     localStorage.setItem('noor_tasbih_lifetime', String(nextLife));
+
+    const nextHistory = recordTasbihTap(activeZikr.id, activeZikr.titleBn, timeZone);
+    setHistory(nextHistory);
   };
 
   const handleResetCurrent = () => {
@@ -318,6 +347,93 @@ export const TasbihView: React.FC = () => {
               );
             })}
           </div>
+        </div>
+
+        {/* Compact Daily Zikr History & Log Panel */}
+        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              <History className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>দৈনিক জিকিরের লগ</span>
+            </h2>
+            {summary.recentLogs.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                {confirmClearLog ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistory(clearTasbihHistory());
+                        setConfirmClearLog(false);
+                      }}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
+                    >
+                      নিশ্চিত মুছুন
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearLog(false)}
+                      className="min-h-[32px] px-2 rounded-lg text-[11px] text-stone-500 hover:bg-stone-100 dark:hover:bg-emerald-950/50"
+                    >
+                      বাতিল
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearLog(true)}
+                    className="min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-medium text-stone-500 hover:text-rose-600 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>লগ মুছুন</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600 dark:text-stone-300 tabular-nums pb-2 border-b border-stone-100 dark:border-emerald-950/60">
+            <span>আজ: {toBengaliDigits(summary.todayTotal)} বার</span>
+            <span aria-hidden="true">·</span>
+            <span>৭ দিনে: {toBengaliDigits(summary.last7DaysTotal)} বার</span>
+            <span aria-hidden="true">·</span>
+            <span>ধারাবাহিক: {toBengaliDigits(summary.streakDays)} দিন</span>
+          </div>
+
+          {summary.recentLogs.length === 0 ? (
+            <p className="text-xs text-stone-500 dark:text-stone-400 py-3 leading-relaxed">
+              জিকির গণনা শুরু করলে প্রতিদিনের তারিখভিত্তিক হিসাব এখানে স্বয়ংক্রিয়ভাবে সংরক্ষিত হবে।
+            </p>
+          ) : (
+            <div className="max-h-64 overflow-y-auto divide-y divide-stone-100 dark:divide-emerald-950/60">
+              {summary.recentLogs.map((log) => {
+                const topItems = Object.values(log.byZikr)
+                  .filter((item) => item.count > 0)
+                  .sort((a, b) => b.count - a.count)
+                  .slice(0, 3);
+                return (
+                  <div
+                    key={log.dateKey}
+                    className="py-2.5 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                        {formatTasbihDateLabelBn(log.dateKey, summary.todayKey)}
+                      </p>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate tabular-nums">
+                        {topItems
+                          .map((x) => `${x.titleBn} ${toBengaliDigits(x.count)}`)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0 pt-0.5">
+                      {toBengaliDigits(log.totalCount)} বার
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </aside>
     </div>
