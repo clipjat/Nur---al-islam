@@ -7,6 +7,11 @@ export type AppTab =
   | 'duas'
   | 'ramadan'
   | 'zakat'
+  | 'asmaulhusna'
+  | 'qaza'
+  | 'salahguide'
+  | 'quizhadith'
+  | 'hajjguide'
   | 'mosques';
 
 export type MazhabType = 'hanafi' | 'shafi';

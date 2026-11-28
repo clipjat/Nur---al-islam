@@ -3,6 +3,7 @@
   "appName": "Nur - al islam",
   "webDir": "dist",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "backgroundColor": "#04241B"
   }
 }

@@ -4,17 +4,22 @@ import {
   Bell,
   BellOff,
   BookOpen,
+  BookOpenCheck,
   CalendarDays,
   Check,
   Clock,
   Coins,
   Compass,
   HandHeart,
+  HelpCircle,
+  ListChecks,
   MapPin,
   Moon,
   RotateCw,
   SlidersHorizontal,
+  Sparkles,
   Sun,
+  Tent,
   Video,
 } from 'lucide-react';
 import {DAILY_HADITHS} from '../data/duasAndZikr';
@@ -562,6 +567,80 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </section>
         )}
       </div>
+
+      {/* New Islamic Knowledge & Practice Strip */}
+      {widgets.showQuickGrid && (
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+              দ্বীনি শিক্ষা ও আমল
+            </h2>
+            <span className="text-xs text-stone-500 dark:text-stone-400">
+              গাইড, হিসাব ও জ্ঞান চর্চা
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {[
+              {
+                id: 'asmaulhusna' as AppTab,
+                title: 'আল্লাহর ৯৯ নাম',
+                subtitle: 'অর্থ ও অডিও উচ্চারণ',
+                icon: <Sparkles className="w-5 h-5" />,
+                accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+              },
+              {
+                id: 'qaza' as AppTab,
+                title: 'কাযা হিসাব',
+                subtitle: 'নামাজ ও রোজা ট্র্যাকার',
+                icon: <ListChecks className="w-5 h-5" />,
+                accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
+              {
+                id: 'salahguide' as AppTab,
+                title: 'নামাজ ও ওজু শিক্ষা',
+                subtitle: 'ওজু, গোসল ও রাকাত',
+                icon: <BookOpenCheck className="w-5 h-5" />,
+                accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
+              },
+              {
+                id: 'quizhadith' as AppTab,
+                title: 'কুইজ ও হাদিস',
+                subtitle: 'ইসলামিক প্রশ্নোত্তর',
+                icon: <HelpCircle className="w-5 h-5" />,
+                accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+              },
+              {
+                id: 'hajjguide' as AppTab,
+                title: 'হজ, উমরাহ ও ফিতরা',
+                subtitle: 'মানাসিক ও কুরবানি গাইড',
+                icon: <Tent className="w-5 h-5" />,
+                accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onNavigate(item.id)}
+                className="group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left"
+              >
+                <span
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${item.accent}`}
+                >
+                  {item.icon}
+                </span>
+                <div className="mt-3 w-full">
+                  <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    {item.title}
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                    {item.subtitle}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Daily Tasbih & Zikr Summary Section */}
       {widgets.showTasbihSummary !== false && (

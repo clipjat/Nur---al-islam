@@ -3,31 +3,41 @@ import {APIProvider} from '@vis.gl/react-google-maps';
 import {
   Bell,
   BookOpen,
+  BookOpenCheck,
   CalendarDays,
   Clock,
   Coins,
   Compass,
   HandHeart,
+  HelpCircle,
   LayoutDashboard,
+  ListChecks,
   MapPin,
   Menu,
   Moon,
   RotateCw,
   SlidersHorizontal,
+  Sparkles,
   Sun,
+  Tent,
   X,
 } from 'lucide-react';
 import {AdBanner, AppOpenAdModal, InterstitialAdModal} from './components/AdBanner';
 import {AppLaunchSplash} from './components/AppLaunchSplash';
+import {AsmaUlHusnaView} from './components/AsmaUlHusnaView';
 import {DashboardView} from './components/DashboardView';
 import {DuasView} from './components/DuasView';
+import {HajjFitraGuideView} from './components/HajjFitraGuideView';
 import {MosqueFinderView} from './components/MosqueFinderView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
 import {PrayerTimesView} from './components/PrayerTimesView';
+import {QazaTrackerView} from './components/QazaTrackerView';
 import {QiblaView} from './components/QiblaView';
+import {QuizAndHadithView} from './components/QuizAndHadithView';
 import {QuranView} from './components/QuranView';
 import {RamadanView} from './components/RamadanView';
+import {SalahGuideView} from './components/SalahGuideView';
 import {TasbihView} from './components/TasbihView';
 import {ZakatView} from './components/ZakatView';
 import {
@@ -298,7 +308,7 @@ export default function App() {
           void triggerAppOpenAd(() => {
             if (active) setAppOpenAdOpen(true);
           });
-        }, 2400);
+        }, 2200);
       }
     };
 
@@ -463,6 +473,10 @@ export default function App() {
     if (!cfg.enabled) return;
     void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone);
   }, [now, currentCity.timeZone]);
+
+  const handleDismissLaunchSplash = useCallback(() => {
+    setLaunchSplashOpen(false);
+  }, []);
 
   const handleTestAlarm = useCallback(async () => {
     await unlockAlarmAudio();
@@ -700,6 +714,11 @@ export default function App() {
     {id: 'quran', label: 'কুরআন তিলাওয়াত', icon: <BookOpen className="w-4 h-4" />},
     {id: 'tasbih', label: 'জিকির ও তাসবিহ', icon: <RotateCw className="w-4 h-4" />},
     {id: 'duas', label: 'প্রতিদিনের দোয়া', icon: <HandHeart className="w-4 h-4" />},
+    {id: 'asmaulhusna', label: 'আল্লাহর ৯৯ নাম', icon: <Sparkles className="w-4 h-4" />},
+    {id: 'qaza', label: 'কাযা হিসাব', icon: <ListChecks className="w-4 h-4" />},
+    {id: 'salahguide', label: 'নামাজ ও ওজু শিক্ষা', icon: <BookOpenCheck className="w-4 h-4" />},
+    {id: 'quizhadith', label: 'কুইজ ও হাদিস', icon: <HelpCircle className="w-4 h-4" />},
+    {id: 'hajjguide', label: 'হজ, উমরাহ ও ফিতরা', icon: <Tent className="w-4 h-4" />},
     {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
     {id: 'zakat', label: 'যাকাত ক্যালকুলেটর', icon: <Coins className="w-4 h-4" />},
     {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
@@ -1018,6 +1037,16 @@ export default function App() {
 
           {activeTab === 'zakat' && <ZakatView />}
 
+          {activeTab === 'asmaulhusna' && <AsmaUlHusnaView />}
+
+          {activeTab === 'qaza' && <QazaTrackerView />}
+
+          {activeTab === 'salahguide' && <SalahGuideView />}
+
+          {activeTab === 'quizhadith' && <QuizAndHadithView />}
+
+          {activeTab === 'hajjguide' && <HajjFitraGuideView />}
+
           {activeTab === 'mosques' && (
             <MosqueFinderView
               city={currentCity}
@@ -1181,7 +1210,7 @@ export default function App() {
           city={currentCity}
           schedule={schedule}
           use24Hour={prefs.use24Hour}
-          onDismiss={() => setLaunchSplashOpen(false)}
+          onDismiss={handleDismissLaunchSplash}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ArrowRight} from 'lucide-react';
 import {CityLocation, ComputedPrayerSchedule} from '../types/islamic';
 import {formatShortTimeBn, getHijriDateBn} from '../utils/bengali';
@@ -17,24 +17,36 @@ export const AppLaunchSplash: React.FC<AppLaunchSplashProps> = ({
   onDismiss,
 }) => {
   const [fadingOut, setFadingOut] = useState(false);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const dismissedRef = useRef(false);
 
   useEffect(() => {
     const fadeTimer = window.setTimeout(() => {
       setFadingOut(true);
-    }, 1750);
+    }, 1550);
     const doneTimer = window.setTimeout(() => {
-      onDismiss();
-    }, 2200);
+      if (!dismissedRef.current) {
+        dismissedRef.current = true;
+        onDismissRef.current();
+      }
+    }, 2050);
 
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
     };
-  }, [onDismiss]);
+  }, []);
 
   const handleInstantEnter = () => {
+    if (dismissedRef.current) return;
     setFadingOut(true);
-    window.setTimeout(onDismiss, 220);
+    window.setTimeout(() => {
+      if (!dismissedRef.current) {
+        dismissedRef.current = true;
+        onDismissRef.current();
+      }
+    }, 220);
   };
 
   const hijri = getHijriDateBn(new Date(), city.timeZone);
@@ -44,7 +56,7 @@ export const AppLaunchSplash: React.FC<AppLaunchSplashProps> = ({
     <div
       role="dialog"
       aria-label="স্বাগতম"
-      className={`fixed inset-0 z-[60] flex flex-col items-center justify-between px-6 py-10 text-white overflow-hidden transition-opacity duration-400 ${
+      className={`fixed inset-0 z-[60] flex flex-col items-center justify-between px-6 py-10 bg-[#04241B] text-white overflow-hidden transition-opacity duration-500 ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
       style={{
