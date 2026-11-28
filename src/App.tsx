@@ -1,0 +1,1130 @@
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {APIProvider} from '@vis.gl/react-google-maps';
+import {
+  Bell,
+  BookOpen,
+  CalendarDays,
+  Clock,
+  Compass,
+  HandHeart,
+  LayoutDashboard,
+  MapPin,
+  Menu,
+  Moon,
+  RotateCw,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from 'lucide-react';
+import {AdBanner, AppOpenAdModal, InterstitialAdModal} from './components/AdBanner';
+import {DashboardView} from './components/DashboardView';
+import {DuasView} from './components/DuasView';
+import {MosqueFinderView} from './components/MosqueFinderView';
+import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
+import {PersonalizationModal} from './components/PersonalizationModal';
+import {PrayerTimesView} from './components/PrayerTimesView';
+import {QiblaView} from './components/QiblaView';
+import {QuranView} from './components/QuranView';
+import {RamadanView} from './components/RamadanView';
+import {TasbihView} from './components/TasbihView';
+import {
+  AlarmSoundType,
+  AmalDayRecord,
+  AppTab,
+  CityLocation,
+  CustomAlarmSound,
+  RamadanEventKey,
+  UserPreferences,
+} from './types/islamic';
+import {
+  deleteCustomAlarmSound,
+  listCustomAlarmSounds,
+  saveCustomAlarmSound,
+} from './utils/alarmAudioStore';
+import {formatShortGregorianBn, getDatePartsInTimeZone, toBengaliDigits} from './utils/bengali';
+import {reverseGeocodeArea} from './utils/locationSearch';
+import {
+  FARD_PRAYER_NAMES_BN,
+  FardPrayerKey,
+  playPrayerAlarmSound,
+  showBrowserPrayerNotification,
+  stopPrayerAlarmSound,
+  unlockAlarmAudio,
+} from './utils/prayerAlarm';
+import {PRESET_CITIES, calculatePrayerSchedule} from './utils/prayerTimes';
+import {PublisherAdsConfig} from './config/adsConfig';
+import {
+  getActiveAdsConfig,
+  initializePublisherAds,
+  mountNativeBannerIfSupported,
+  subscribeToAdsConfig,
+  syncAdminAdOverridesFromServer,
+  triggerAppOpenAd,
+  triggerInterstitialAd,
+} from './services/adMobService';
+
+const MAPS_LIBRARIES: ('maps' | 'marker')[] = ['maps', 'marker'];
+
+const DEFAULT_PREFS: UserPreferences = {
+  userName: 'নাবিল',
+  isDark: false,
+  cityId: 'dhaka',
+  customGpsCity: null,
+  mazhab: 'hanafi',
+  method: 'Karachi',
+  use24Hour: false,
+  widgets: {
+    showPrayerArc: true,
+    showSpecialAmal: true,
+    showQuickGrid: true,
+    showAmalTracker: true,
+    showDailyHadith: true,
+  },
+  alarmConfig: {
+    enabled: true,
+    minutesBefore: 0,
+    soundType: 'azan-chime',
+    browserNotifications: false,
+    prayers: {
+      fajr: true,
+      dhuhr: true,
+      asr: true,
+      maghrib: true,
+      isha: true,
+    },
+    prayerSounds: {},
+    prayerMinutesBefore: {},
+  },
+  ramadanAlarmConfig: {
+    enabled: true,
+    browserNotifications: false,
+    sehri: {
+      enabled: true,
+      minutesBefore: 30,
+      soundType: 'gentle-bell',
+    },
+    iftar: {
+      enabled: true,
+      minutesBefore: 5,
+      soundType: 'azan-chime',
+    },
+  },
+};
+
+const EMPTY_AMAL: AmalDayRecord = {
+  fajr: false,
+  dhuhr: false,
+  asr: false,
+  maghrib: false,
+  isha: false,
+  quran: false,
+  zikr: false,
+  sadaqah: false,
+};
+
+function getTodayKey(d: Date, timeZone?: string): string {
+  const {year, month, day} = getDatePartsInTimeZone(d, timeZone);
+  return `${year}-${month}-${day}`;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const [quranInitialSurah, setQuranInitialSurah] = useState<number | undefined>(undefined);
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationAccuracyM, setLocationAccuracyM] = useState<number | null>(null);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [customSounds, setCustomSounds] = useState<CustomAlarmSound[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [nativeBannerTakenOver, setNativeBannerTakenOver] = useState(false);
+  const [interstitialOpen, setInterstitialOpen] = useState(false);
+  const [interstitialForcePreview, setInterstitialForcePreview] = useState(false);
+  const [appOpenAdOpen, setAppOpenAdOpen] = useState(false);
+  const [appOpenForcePreview, setAppOpenForcePreview] = useState(false);
+  const [adsConfig, setAdsConfig] = useState<PublisherAdsConfig>(() => getActiveAdsConfig());
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [activeAlarmBanner, setActiveAlarmBanner] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
+  const triggeredAlarmsRef = useRef<Set<string>>(new Set());
+  const tabSwitchCountRef = useRef<number>(0);
+  const backgroundHiddenAtRef = useRef<number | null>(null);
+
+  const mapsApiKey =
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
+    (typeof process !== 'undefined' ? process.env.GOOGLE_MAPS_API_KEY : '') ||
+    '';
+
+  const [prefs, setPrefs] = useState<UserPreferences>(() => {
+    try {
+      const saved = localStorage.getItem('noor_user_prefs');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const {adConfig: _ignoredLegacyAdConfig, ...safeParsed} = parsed;
+        return {
+          ...DEFAULT_PREFS,
+          ...safeParsed,
+          widgets: {...DEFAULT_PREFS.widgets, ...(safeParsed.widgets || {})},
+          alarmConfig: {
+            ...DEFAULT_PREFS.alarmConfig,
+            ...(safeParsed.alarmConfig || {}),
+            prayers: {
+              ...DEFAULT_PREFS.alarmConfig.prayers,
+              ...(safeParsed.alarmConfig?.prayers || {}),
+            },
+            prayerSounds: {
+              ...(DEFAULT_PREFS.alarmConfig.prayerSounds || {}),
+              ...(safeParsed.alarmConfig?.prayerSounds || {}),
+            },
+            prayerMinutesBefore: {
+              ...(DEFAULT_PREFS.alarmConfig.prayerMinutesBefore || {}),
+              ...(safeParsed.alarmConfig?.prayerMinutesBefore || {}),
+            },
+          },
+          ramadanAlarmConfig: {
+            ...DEFAULT_PREFS.ramadanAlarmConfig,
+            ...(safeParsed.ramadanAlarmConfig || {}),
+            sehri: {
+              ...DEFAULT_PREFS.ramadanAlarmConfig.sehri,
+              ...(safeParsed.ramadanAlarmConfig?.sehri || {}),
+            },
+            iftar: {
+              ...DEFAULT_PREFS.ramadanAlarmConfig.iftar,
+              ...(safeParsed.ramadanAlarmConfig?.iftar || {}),
+            },
+          },
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_PREFS;
+  });
+
+  const [amalByDate, setAmalByDate] = useState<Record<string, AmalDayRecord>>(() => {
+    try {
+      const saved = localStorage.getItem('noor_amal_tracker');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Live 1-second clock tick for prayer countdowns
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', prefs.isDark);
+    try {
+      localStorage.setItem('noor_user_prefs', JSON.stringify(prefs));
+    } catch {
+      // ignore
+    }
+  }, [prefs]);
+
+  // Hydrate custom uploaded alarm sounds from IndexedDB
+  useEffect(() => {
+    void listCustomAlarmSounds().then(setCustomSounds);
+  }, []);
+
+  // Unlock Web Audio API on first user interaction so scheduled background alarms ring reliably
+  useEffect(() => {
+    const unlockOnce = () => {
+      void unlockAlarmAudio();
+    };
+    window.addEventListener('pointerdown', unlockOnce, {passive: true, once: true});
+    window.addEventListener('keydown', unlockOnce, {passive: true, once: true});
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  // Listen for Google Maps quota exceeded event
+  useEffect(() => {
+    const handler = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handler);
+    return () => window.removeEventListener('gmp-quota-exceeded', handler);
+  }, []);
+
+  // Subscribe to dynamic Admin Ad Settings updates (localStorage & server sync)
+  useEffect(() => {
+    const unsubscribe = subscribeToAdsConfig((nextConfig) => {
+      setAdsConfig(nextConfig);
+      if (!nextConfig.enabled || !nextConfig.placements.showBottomBanner) {
+        setNativeBannerTakenOver(false);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  // Initialize publisher-controlled AdMob / AdSense lifecycle & App Open Ad
+  useEffect(() => {
+    let active = true;
+    const initAds = async () => {
+      await syncAdminAdOverridesFromServer();
+      const latest = getActiveAdsConfig();
+      if (!active) return;
+      setAdsConfig(latest);
+      if (!latest.enabled) return;
+
+      await initializePublisherAds();
+      const takenOver = await mountNativeBannerIfSupported();
+      if (active) setNativeBannerTakenOver(takenOver);
+
+      if (latest.placements.appOpenOnColdStart) {
+        void triggerAppOpenAd(() => {
+          if (active) setAppOpenAdOpen(true);
+        });
+      }
+    };
+
+    void initAds();
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        backgroundHiddenAtRef.current = Date.now();
+        return;
+      }
+      if (backgroundHiddenAtRef.current !== null) {
+        const awayMs = Date.now() - backgroundHiddenAtRef.current;
+        backgroundHiddenAtRef.current = null;
+        const currentConfig = getActiveAdsConfig();
+        if (awayMs >= currentConfig.placements.appOpenOnResumeSeconds * 1000) {
+          void triggerAppOpenAd(() => setAppOpenAdOpen(true));
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  const currentCity: CityLocation = useMemo(() => {
+    if (prefs.customGpsCity) return prefs.customGpsCity;
+    return PRESET_CITIES.find((c) => c.id === prefs.cityId) || PRESET_CITIES[0];
+  }, [prefs.cityId, prefs.customGpsCity]);
+
+  const schedule = useMemo(
+    () =>
+      calculatePrayerSchedule(
+        currentCity,
+        now,
+        prefs.mazhab,
+        prefs.method,
+        prefs.use24Hour
+      ),
+    [currentCity, now, prefs.mazhab, prefs.method, prefs.use24Hour]
+  );
+
+  const todayKey = getTodayKey(now, currentCity.timeZone);
+  const todayAmal = amalByDate[todayKey] || EMPTY_AMAL;
+
+  // Live per-prayer alarm scheduler (3-minute catch-up window for throttled background tabs)
+  useEffect(() => {
+    if (!prefs.alarmConfig.enabled) return;
+    const nowMs = now.getTime();
+    const fardKeys: FardPrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+
+    for (const key of fardKeys) {
+      if (!prefs.alarmConfig.prayers[key]) continue;
+      const minutesBefore =
+        prefs.alarmConfig.prayerMinutesBefore?.[key] ?? prefs.alarmConfig.minutesBefore;
+      const soundType =
+        prefs.alarmConfig.prayerSounds?.[key] || prefs.alarmConfig.soundType;
+
+      const targetMs = schedule[key].getTime() - minutesBefore * 60000;
+      const alarmId = `${todayKey}-${key}-${minutesBefore}`;
+
+      if (
+        nowMs >= targetMs &&
+        nowMs < targetMs + 180000 &&
+        !triggeredAlarmsRef.current.has(alarmId)
+      ) {
+        triggeredAlarmsRef.current.add(alarmId);
+        const prayerName = FARD_PRAYER_NAMES_BN[key];
+        const title =
+          minutesBefore === 0
+            ? `${prayerName}ের ওয়াক্ত হয়েছে`
+            : `${prayerName}ের ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
+        const message = `${currentCity.nameBn} — নামাজের জন্য প্রস্তুত হোন।`;
+
+        void playPrayerAlarmSound(soundType);
+        setActiveAlarmBanner({title, message});
+
+        if (prefs.alarmConfig.browserNotifications) {
+          showBrowserPrayerNotification(title, message);
+        }
+      }
+    }
+  }, [now, schedule, todayKey, currentCity.nameBn, prefs.alarmConfig]);
+
+  // Independent Sehri & Iftar alarm scheduler (works even when regular prayer alarms are disabled)
+  useEffect(() => {
+    if (!prefs.ramadanAlarmConfig.enabled) return;
+    const nowMs = now.getTime();
+    const events: {key: RamadanEventKey; targetDate: Date}[] = [
+      {key: 'sehri', targetDate: schedule.sehriEnd},
+      {key: 'iftar', targetDate: schedule.iftar},
+    ];
+
+    for (const evt of events) {
+      const cfg = prefs.ramadanAlarmConfig[evt.key];
+      if (!cfg.enabled) continue;
+
+      const targetMs = evt.targetDate.getTime() - cfg.minutesBefore * 60000;
+      const alarmId = `ramadan-${todayKey}-${evt.key}-${cfg.minutesBefore}`;
+
+      if (
+        nowMs >= targetMs &&
+        nowMs < targetMs + 180000 &&
+        !triggeredAlarmsRef.current.has(alarmId)
+      ) {
+        triggeredAlarmsRef.current.add(alarmId);
+        const title =
+          evt.key === 'sehri'
+            ? cfg.minutesBefore === 0
+              ? 'সাহরীর শেষ সময় হয়েছে'
+              : `সাহরী শেষ হতে ${toBengaliDigits(cfg.minutesBefore)} মিনিট বাকি`
+            : cfg.minutesBefore === 0
+              ? 'ইফতারের সময় হয়েছে'
+              : `ইফতার হতে ${toBengaliDigits(cfg.minutesBefore)} মিনিট বাকি`;
+        const message =
+          evt.key === 'sehri'
+            ? `${currentCity.nameBn} — সাহরী সম্পন্ন করে রোজার নিয়ত করুন।`
+            : `${currentCity.nameBn} — ইফতারের জন্য প্রস্তুত হোন ও দোয়া পড়ুন।`;
+
+        void playPrayerAlarmSound(cfg.soundType);
+        setActiveAlarmBanner({title, message});
+
+        if (prefs.ramadanAlarmConfig.browserNotifications) {
+          showBrowserPrayerNotification(title, message);
+        }
+      }
+    }
+  }, [now, schedule.sehriEnd, schedule.iftar, todayKey, currentCity.nameBn, prefs.ramadanAlarmConfig]);
+
+  const handleTestAlarm = useCallback(async () => {
+    await unlockAlarmAudio();
+    const title = 'টেস্ট নামাজের এলার্ম';
+    const message = `${currentCity.nameBn} · এলার্ম সিস্টেম সঠিকভাবে কাজ করছে`;
+    void playPrayerAlarmSound(prefs.alarmConfig.soundType);
+    setActiveAlarmBanner({title, message});
+    if (prefs.alarmConfig.browserNotifications) {
+      showBrowserPrayerNotification(title, message);
+    }
+  }, [currentCity.nameBn, prefs.alarmConfig.soundType, prefs.alarmConfig.browserNotifications]);
+
+  const handleTestRamadanAlarm = useCallback(
+    async (event: RamadanEventKey) => {
+      await unlockAlarmAudio();
+      const cfg = prefs.ramadanAlarmConfig[event];
+      const title =
+        event === 'sehri' ? 'টেস্ট সাহরী এলার্ম' : 'টেস্ট ইফতার এলার্ম';
+      const message =
+        event === 'sehri'
+          ? `${currentCity.nameBn} · সাহরীর স্বতন্ত্র এলার্ম সঠিকভাবে কাজ করছে`
+          : `${currentCity.nameBn} · ইফতারের স্বতন্ত্র এলার্ম সঠিকভাবে কাজ করছে`;
+      void playPrayerAlarmSound(cfg.soundType);
+      setActiveAlarmBanner({title, message});
+      if (prefs.ramadanAlarmConfig.browserNotifications) {
+        showBrowserPrayerNotification(title, message);
+      }
+    },
+    [currentCity.nameBn, prefs.ramadanAlarmConfig]
+  );
+
+  const handleUploadCustomSound = useCallback(async (file: File) => {
+    await unlockAlarmAudio();
+    const saved = await saveCustomAlarmSound(file);
+    setCustomSounds((prev) => [saved, ...prev]);
+  }, []);
+
+  const handleDeleteCustomSound = useCallback(async (id: string) => {
+    await deleteCustomAlarmSound(id);
+    setCustomSounds((prev) => prev.filter((item) => item.id !== id));
+    const targetVal = `custom:${id}` as AlarmSoundType;
+    setPrefs((prev) => {
+      const nextPrayerSounds = {...(prev.alarmConfig.prayerSounds || {})};
+      (Object.keys(nextPrayerSounds) as FardPrayerKey[]).forEach((k) => {
+        if (nextPrayerSounds[k] === targetVal) {
+          delete nextPrayerSounds[k];
+        }
+      });
+      return {
+        ...prev,
+        alarmConfig: {
+          ...prev.alarmConfig,
+          soundType:
+            prev.alarmConfig.soundType === targetVal
+              ? 'azan-chime'
+              : prev.alarmConfig.soundType,
+          prayerSounds: nextPrayerSounds,
+        },
+        ramadanAlarmConfig: {
+          ...prev.ramadanAlarmConfig,
+          sehri: {
+            ...prev.ramadanAlarmConfig.sehri,
+            soundType:
+              prev.ramadanAlarmConfig.sehri.soundType === targetVal
+                ? 'gentle-bell'
+                : prev.ramadanAlarmConfig.sehri.soundType,
+          },
+          iftar: {
+            ...prev.ramadanAlarmConfig.iftar,
+            soundType:
+              prev.ramadanAlarmConfig.iftar.soundType === targetVal
+                ? 'azan-chime'
+                : prev.ramadanAlarmConfig.iftar.soundType,
+          },
+        },
+      };
+    });
+  }, []);
+
+  const handlePreviewSound = useCallback((soundType: AlarmSoundType) => {
+    void unlockAlarmAudio().then(() => playPrayerAlarmSound(soundType));
+  }, []);
+
+  const handleSelectCustomCity = useCallback((customCity: CityLocation) => {
+    setPrefs((prev) => ({
+      ...prev,
+      cityId: customCity.id,
+      customGpsCity: customCity,
+    }));
+    setLocationAccuracyM(null);
+    setLocationNotice(`${customCity.nameBn} অবস্থান হিসেবে সেট করা হয়েছে।`);
+    setTimeout(() => setLocationNotice(null), 4000);
+  }, []);
+
+  const handleToggleAmal = (key: keyof AmalDayRecord) => {
+    setAmalByDate((prev) => {
+      const current = prev[todayKey] || EMPTY_AMAL;
+      const next = {
+        ...prev,
+        [todayKey]: {...current, [key]: !current[key]},
+      };
+      try {
+        localStorage.setItem('noor_amal_tracker', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const handleDetectGps = () => {
+    if (!navigator.geolocation) {
+      setLocationNotice('আপনার ব্রাউজারে জিপিএস সুবিধা পাওয়া যায়নি।');
+      return;
+    }
+    setIsLocating(true);
+    setLocationNotice(null);
+
+    let bestPos: GeolocationPosition | null = null;
+    let settled = false;
+    let watchId: number | null = null;
+    let settleTimer: number | null = null;
+
+    const finalizeGps = async (pos: GeolocationPosition) => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+
+      const {latitude, longitude, accuracy} = pos.coords;
+      const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Dhaka';
+      const areaName = await reverseGeocodeArea(latitude, longitude);
+      const gpsCity: CityLocation = {
+        id: 'gps-current',
+        nameBn: areaName ? `${areaName} (GPS)` : 'বর্তমান অবস্থান (GPS)',
+        nameEn: areaName || 'Current GPS',
+        lat: latitude,
+        lng: longitude,
+        country: 'লাইভ লোকেশন',
+        timeZone: localTz,
+        isCustomGps: true,
+      };
+      setPrefs((prev) => ({
+        ...prev,
+        cityId: gpsCity.id,
+        customGpsCity: gpsCity,
+      }));
+      setLocationAccuracyM(accuracy);
+      setIsLocating(false);
+
+      if (accuracy > 2000) {
+        const kmErr = (accuracy / 1000).toFixed(1);
+        setLocationNotice(
+          `সতর্কতা: ব্রাউজার/আইএসপি নেটওয়ার্কের কারণে অবস্থানে প্রায় ${toBengaliDigits(
+            kmErr
+          )} কি.মি. ত্রুটি রয়েছে (${areaName || 'অজানা এলাকা'})। সঠিক এলাকার জন্য "এলাকা খুঁজুন" (যেমন: মোহাম্মদপুর, ঢাকা) বা ম্যাপে "পিন সেট করুন" ব্যবহার করুন।`
+        );
+      } else {
+        setLocationNotice(
+          `সঠিক অবস্থান নির্ণয় হয়েছে: ${areaName || 'বর্তমান জিপিএস'} (±${toBengaliDigits(
+            Math.round(accuracy)
+          )} মি.)`
+        );
+        setTimeout(() => setLocationNotice(null), 4500);
+      }
+    };
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!bestPos || pos.coords.accuracy < bestPos.coords.accuracy) {
+          bestPos = pos;
+        }
+        if (pos.coords.accuracy <= 80) {
+          void finalizeGps(pos);
+        }
+      },
+      () => {
+        if (bestPos) {
+          void finalizeGps(bestPos);
+          return;
+        }
+        if (settled) return;
+        settled = true;
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        if (settleTimer !== null) window.clearTimeout(settleTimer);
+        setIsLocating(false);
+        setLocationNotice(
+          'অবস্থানের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে "এলাকা খুঁজুন" বা শহরের তালিকা থেকে এলাকা বেছে নিন।'
+        );
+        setTimeout(() => setLocationNotice(null), 4500);
+      },
+      {enableHighAccuracy: true, maximumAge: 0, timeout: 12000}
+    );
+
+    settleTimer = window.setTimeout(() => {
+      if (bestPos) {
+        void finalizeGps(bestPos);
+      } else if (!settled) {
+        settled = true;
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        setIsLocating(false);
+        setLocationNotice('জিপিএস সিগন্যাল পেতে সময় লাগছে। "এলাকা খুঁজুন" থেকে সঠিক এলাকা বেছে নিন।');
+        setTimeout(() => setLocationNotice(null), 4500);
+      }
+    }, 4500);
+  };
+
+  const handleNavigate = (tab: AppTab, options?: {surahId?: number}) => {
+    if (options?.surahId) {
+      setQuranInitialSurah(options.surahId);
+    }
+    if (tab !== activeTab) {
+      tabSwitchCountRef.current += 1;
+      const currentConfig = getActiveAdsConfig();
+      if (
+        currentConfig.enabled &&
+        currentConfig.placements.showInterstitial &&
+        tabSwitchCountRef.current %
+          currentConfig.placements.interstitialEveryTabSwitches ===
+          0
+      ) {
+        void triggerInterstitialAd(() => setInterstitialOpen(true));
+      }
+    }
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  };
+
+  const navItems: {id: AppTab; label: string; icon: React.ReactNode}[] = [
+    {id: 'dashboard', label: 'ড্যাশবোর্ড', icon: <LayoutDashboard className="w-4 h-4" />},
+    {id: 'prayers', label: 'নামাজের সময়', icon: <Clock className="w-4 h-4" />},
+    {id: 'qibla', label: 'কিবলা কম্পাস', icon: <Compass className="w-4 h-4" />},
+    {id: 'quran', label: 'কুরআন তিলাওয়াত', icon: <BookOpen className="w-4 h-4" />},
+    {id: 'tasbih', label: 'জিকির ও তাসবিহ', icon: <RotateCw className="w-4 h-4" />},
+    {id: 'duas', label: 'প্রতিদিনের দোয়া', icon: <HandHeart className="w-4 h-4" />},
+    {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
+    {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
+  ];
+
+  const topNavLinks: {id: AppTab; label: string}[] = [
+    {id: 'dashboard', label: 'ড্যাশবোর্ড'},
+    {id: 'prayers', label: 'নামাজ'},
+    {id: 'quran', label: 'কুরআন'},
+    {id: 'ramadan', label: 'রমজান'},
+    {id: 'mosques', label: 'মসজিদ'},
+  ];
+
+  const mobileTabs: {id: AppTab; label: string; icon: React.ReactNode}[] = [
+    {id: 'dashboard', label: 'হোম', icon: <LayoutDashboard className="w-5 h-5" />},
+    {id: 'prayers', label: 'নামাজ', icon: <Clock className="w-5 h-5" />},
+    {id: 'quran', label: 'কুরআন', icon: <BookOpen className="w-5 h-5" />},
+    {id: 'mosques', label: 'মসজিদ', icon: <MapPin className="w-5 h-5" />},
+  ];
+
+  const appContent = (
+    <div className="min-h-screen flex flex-col bg-[#F6F7F4] dark:bg-[#0B1210] text-stone-900 dark:text-stone-100 transition-colors">
+      {/* Required Google Maps Platform Demo Quota Banner */}
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
+      {/* Clean 3-Zone Top Bar */}
+      <header className="sticky top-0 z-30 h-12 lg:h-16 border-b border-stone-200/90 dark:border-emerald-950/70 bg-white/90 dark:bg-[#0E1714]/90 backdrop-blur-md">
+        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+          {/* Zone 1: Single-element Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => handleNavigate('dashboard')}
+            className="text-lg sm:text-xl font-bold tracking-tight text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            নূর · আল-ইসলাম
+          </button>
+
+          {/* Zone 2: 5 concise single-line text nav links */}
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-stone-600 dark:text-stone-300">
+            {topNavLinks.map((link) => (
+              <button
+                key={link.id}
+                type="button"
+                onClick={() => handleNavigate(link.id)}
+                className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
+                  activeTab === link.id
+                    ? 'text-emerald-700 dark:text-emerald-400 border-emerald-700 dark:border-emerald-400 font-semibold'
+                    : 'border-transparent hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                {link.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: 1 Primary Action */}
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setPrefs((p) => ({...p, isDark: !p.isDark}))}
+              className="min-h-[36px] lg:min-h-[40px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              {prefs.isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              <span>{prefs.isDark ? 'লাইট মোড' : 'ডার্ক মোড'}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <div className="flex-1 max-w-[1440px] w-full mx-auto flex gap-6 px-4 sm:px-6 py-5 pb-20 lg:pb-8">
+        {/* Desktop Sidebar */}
+        <aside className="hidden lg:flex flex-col justify-between w-64 shrink-0 sticky top-22 self-start max-h-[calc(100vh-6rem)] overflow-y-auto space-y-5">
+          <div className="space-y-4">
+            {/* Compact User & Location Control */}
+            <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-full bg-emerald-700 text-white font-bold text-sm flex items-center justify-center shrink-0">
+                    {prefs.userName.slice(0, 1) || 'ন'}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
+                      {prefs.userName}
+                    </p>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                      {formatShortGregorianBn(now, currentCity.timeZone)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="p-2 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                  aria-label="সেটিংস খুলুন"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
+              </div>
+
+              <select
+                value={currentCity.id}
+                onChange={(e) => {
+                  setLocationAccuracyM(null);
+                  setPrefs((p) => ({
+                    ...p,
+                    cityId: e.target.value,
+                    customGpsCity: null,
+                  }));
+                }}
+                aria-label="শহর নির্বাচন করুন"
+                className="w-full min-h-[38px] px-2.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-800 dark:text-stone-200"
+              >
+                {currentCity.isCustomGps && (
+                  <option value={currentCity.id}>{currentCity.nameBn}</option>
+                )}
+                {PRESET_CITIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nameBn}
+                  </option>
+                ))}
+              </select>
+
+              <PWAInstallButton compact />
+            </div>
+
+            {/* Full 8-Module Navigation */}
+            <nav className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-2 space-y-1">
+              {navItems.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
+                        : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+                    }`}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Sidebar Ad Placement */}
+          <AdBanner variant="sidebar" />
+        </aside>
+
+        {/* Main Content Viewport */}
+        <main className="flex-1 min-w-0 space-y-4">
+          {activeAlarmBanner && (
+            <div className="rounded-2xl border border-emerald-300 dark:border-emerald-700 bg-emerald-700 text-white px-4 py-3 shadow-md flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">{activeAlarmBanner.title}</p>
+                  <p className="text-xs text-emerald-100 truncate">{activeAlarmBanner.message}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopPrayerAlarmSound();
+                    setActiveAlarmBanner(null);
+                  }}
+                  className="min-h-[36px] px-3 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  সাউন্ড থামান
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopPrayerAlarmSound();
+                    setActiveAlarmBanner(null);
+                  }}
+                  aria-label="এলার্ম বন্ধ করুন"
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {locationNotice && (
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-4 py-2.5 text-xs sm:text-sm text-emerald-900 dark:text-emerald-200">
+              {locationNotice}
+            </div>
+          )}
+
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              now={now}
+              userName={prefs.userName}
+              city={currentCity}
+              schedule={schedule}
+              use24Hour={prefs.use24Hour}
+              amalRecord={todayAmal}
+              onToggleAmal={handleToggleAmal}
+              widgets={prefs.widgets}
+              alarmEnabled={prefs.alarmConfig.enabled}
+              onNavigate={handleNavigate}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onDetectGps={handleDetectGps}
+              isLocating={isLocating}
+            />
+          )}
+
+          {activeTab === 'prayers' && (
+            <PrayerTimesView
+              now={now}
+              city={currentCity}
+              mazhab={prefs.mazhab}
+              method={prefs.method}
+              use24Hour={prefs.use24Hour}
+              schedule={schedule}
+              alarmConfig={prefs.alarmConfig}
+              customSounds={customSounds}
+              onUpdateAlarmConfig={(updater) =>
+                setPrefs((p) => ({...p, alarmConfig: updater(p.alarmConfig)}))
+              }
+              onUploadCustomSound={handleUploadCustomSound}
+              onDeleteCustomSound={handleDeleteCustomSound}
+              onPreviewSound={handlePreviewSound}
+              onStopSound={stopPrayerAlarmSound}
+              onTestAlarm={handleTestAlarm}
+              onChangeCity={(cityId) => {
+                setLocationAccuracyM(null);
+                setPrefs((p) => ({...p, cityId, customGpsCity: null}));
+              }}
+              onChangeMazhab={(mazhab) => setPrefs((p) => ({...p, mazhab}))}
+              onChangeMethod={(method) => setPrefs((p) => ({...p, method}))}
+              onToggle24Hour={() =>
+                setPrefs((p) => ({...p, use24Hour: !p.use24Hour}))
+              }
+              onDetectGps={handleDetectGps}
+              isLocating={isLocating}
+            />
+          )}
+
+          {activeTab === 'qibla' && (
+            <QiblaView
+              city={currentCity}
+              qiblaBearing={schedule.qiblaBearing}
+              distanceToKaabaKm={schedule.distanceToKaabaKm}
+              isDark={prefs.isDark}
+              hasMapsApiKey={Boolean(mapsApiKey)}
+              mapsQuotaExceeded={mapsQuotaExceeded}
+              onDetectGps={handleDetectGps}
+              onSelectCustomCity={handleSelectCustomCity}
+              isLocating={isLocating}
+              locationAccuracyM={locationAccuracyM}
+            />
+          )}
+
+          {activeTab === 'quran' && <QuranView initialSurahId={quranInitialSurah} />}
+
+          {activeTab === 'tasbih' && <TasbihView />}
+
+          {activeTab === 'duas' && <DuasView />}
+
+          {activeTab === 'ramadan' && (
+            <RamadanView
+              now={now}
+              city={currentCity}
+              mazhab={prefs.mazhab}
+              method={prefs.method}
+              use24Hour={prefs.use24Hour}
+              todaySchedule={schedule}
+              ramadanAlarmConfig={prefs.ramadanAlarmConfig}
+              customSounds={customSounds}
+              onUpdateRamadanAlarmConfig={(updater) =>
+                setPrefs((p) => ({
+                  ...p,
+                  ramadanAlarmConfig: updater(p.ramadanAlarmConfig),
+                }))
+              }
+              onPreviewSound={handlePreviewSound}
+              onStopSound={stopPrayerAlarmSound}
+              onTestRamadanAlarm={handleTestRamadanAlarm}
+            />
+          )}
+
+          {activeTab === 'mosques' && (
+            <MosqueFinderView
+              city={currentCity}
+              isDark={prefs.isDark}
+              hasMapsApiKey={Boolean(mapsApiKey)}
+              mapsQuotaExceeded={mapsQuotaExceeded}
+              onDetectGps={handleDetectGps}
+              onSelectCustomCity={handleSelectCustomCity}
+              isLocating={isLocating}
+              locationAccuracyM={locationAccuracyM}
+            />
+          )}
+
+          {adsConfig.enabled &&
+            adsConfig.placements.showBottomBanner &&
+            !nativeBannerTakenOver && (
+              <div className="pt-2">
+                <AdBanner
+                  variant="bottom-sticky"
+                  nativeBannerTakenOver={nativeBannerTakenOver}
+                />
+              </div>
+            )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Thumb Navigation (<= 15% combined sticky height with 48px header) */}
+      <nav
+        aria-label="মোবাইল নেভিগেশন"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#0E1714]/95 backdrop-blur-md border-t border-stone-200 dark:border-emerald-950/70 grid grid-cols-5 items-center"
+      >
+        {mobileTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleNavigate(tab.id)}
+              className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                active
+                  ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                  : 'text-stone-500 dark:text-stone-400'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-stone-500 dark:text-stone-400"
+        >
+          <Menu className="w-5 h-5" />
+          <span>আরও</span>
+        </button>
+      </nav>
+
+      {/* Mobile "More" Bottom Sheet Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-3xl bg-white dark:bg-[#121C19] border-t border-stone-200 dark:border-emerald-900 p-5 space-y-4 max-h-[82vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                সকল ফিচার ও সেটিংস
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-500"
+                aria-label="মেনু বন্ধ করুন"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigate(item.id)}
+                  className={`min-h-[48px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-left text-xs font-medium ${
+                    activeTab === item.id
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-950/60 text-stone-800 dark:text-stone-200'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2.5">
+              <PWAInstallButton onAction={() => setMobileMenuOpen(false)} />
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setSettingsOpen(true);
+                }}
+                className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-emerald-700 text-white text-sm font-medium"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>ড্যাশবোর্ড ও এলার্ম সেটিংস</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Personalization & Alarm Settings Modal */}
+      <PersonalizationModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        prefs={prefs}
+        onUpdatePrefs={setPrefs}
+        customSounds={customSounds}
+        onPreviewAppOpen={() => {
+          setAppOpenForcePreview(true);
+          setAppOpenAdOpen(true);
+        }}
+        onPreviewInterstitial={() => {
+          setInterstitialForcePreview(true);
+          setInterstitialOpen(true);
+        }}
+      />
+
+      {/* Publisher Full-Screen Interstitial Ad Slot */}
+      <InterstitialAdModal
+        isOpen={interstitialOpen}
+        forcePreview={interstitialForcePreview}
+        onClose={() => {
+          setInterstitialOpen(false);
+          setInterstitialForcePreview(false);
+        }}
+      />
+
+      {/* Publisher App Open Ad Slot */}
+      <AppOpenAdModal
+        isOpen={appOpenAdOpen}
+        forcePreview={appOpenForcePreview}
+        onClose={() => {
+          setAppOpenAdOpen(false);
+          setAppOpenForcePreview(false);
+        }}
+      />
+
+      <OfflineIndicator />
+    </div>
+  );
+
+  if (!mapsApiKey) {
+    return appContent;
+  }
+
+  return (
+    <APIProvider
+      apiKey={mapsApiKey}
+      libraries={MAPS_LIBRARIES}
+      language="bn"
+      region="BD"
+    >
+      {appContent}
+    </APIProvider>
+  );
+}

@@ -1,0 +1,193 @@
+import React, {useState} from 'react';
+import {Check, Copy, Heart, Search} from 'lucide-react';
+import {DAILY_DUAS} from '../data/duasAndZikr';
+import {DuaItem} from '../types/islamic';
+import {toBengaliDigits} from '../utils/bengali';
+
+const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
+  'সবগুলো',
+  'সকাল ও সন্ধ্যা',
+  'নামাজ ও মসজিদ',
+  'ঘুম ও জাগ্রত',
+  'খাবার ও সফর',
+  'ক্ষমা ও সুরক্ষা',
+  'রোজা ও ইফতার',
+];
+
+export const DuasView: React.FC = () => {
+  const [activeCategory, setActiveCategory] = useState<'সবগুলো' | DuaItem['category']>('সবগুলো');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('noor_dua_favorites');
+      return saved ? JSON.parse(saved) : ['morning-2', 'forgiveness-1'];
+    } catch {
+      return ['morning-2', 'forgiveness-1'];
+    }
+  });
+
+  const toggleFavorite = (id: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      localStorage.setItem('noor_dua_favorites', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleCopy = async (dua: DuaItem) => {
+    const text = `${dua.titleBn}\n${dua.arabic}\nউচ্চারণ: ${dua.pronunciationBn}\nঅর্থ: ${dua.meaningBn}\n(${dua.reference})`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(dua.id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // Clipboard blocked
+    }
+  };
+
+  const filteredDuas = DAILY_DUAS.filter((d) => {
+    const matchesCat = activeCategory === 'সবগুলো' || d.category === activeCategory;
+    const matchesFav = !onlyFavorites || favorites.includes(d.id);
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      d.titleBn.toLowerCase().includes(q) ||
+      d.meaningBn.toLowerCase().includes(q) ||
+      d.pronunciationBn.toLowerCase().includes(q);
+    return matchesCat && matchesFav && matchesSearch;
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100">
+              প্রতিদিনের মাসনূন দোয়া
+            </h1>
+            <p className="text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+              সহীহ হাদীস থেকে সংকলিত দৈনন্দিন দোয়া · আরবি, বাংলা উচ্চারণ ও অর্থসহ
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnlyFavorites(!onlyFavorites)}
+            className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+              onlyFavorites
+                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${onlyFavorites ? 'fill-rose-500 text-rose-500' : ''}`} />
+            <span>প্রিয় দোয়া ({toBengaliDigits(favorites.length)})</span>
+          </button>
+        </div>
+
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="দোয়ার বিষয় বা অর্থ লিখে খুঁজুন..."
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCategory(cat)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                activeCategory === cat
+                  ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
+                  : 'bg-stone-100 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-emerald-950/60'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {filteredDuas.length === 0 ? (
+        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-10 text-center space-y-2">
+          <p className="text-base font-semibold text-stone-900 dark:text-stone-100">
+            কোনো দোয়া পাওয়া যায়নি
+          </p>
+          <p className="text-sm text-stone-500 dark:text-stone-400">
+            অন্য কোনো ক্যাটাগরি নির্বাচন করুন অথবা সার্চ শব্দ পরিবর্তন করুন।
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredDuas.map((dua) => {
+            const isFav = favorites.includes(dua.id);
+            const isCopied = copiedId === dua.id;
+            return (
+              <article
+                key={dua.id}
+                className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                        {dua.category} · {dua.reference}
+                      </p>
+                      <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 mt-0.5">
+                        {dua.titleBn}
+                      </h2>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(dua)}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                        aria-label="দোয়া কপি করুন"
+                      >
+                        {isCopied ? (
+                          <Check className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-4 h-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleFavorite(dua.id)}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                        aria-label="প্রিয় তালিকায় রাখুন"
+                      >
+                        <Heart
+                          className={`w-4 h-4 ${isFav ? 'fill-rose-500 text-rose-500' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="font-arabic text-2xl text-right text-stone-900 dark:text-stone-50 bg-stone-50/80 dark:bg-[#0F1815] rounded-xl p-4">
+                    {dua.arabic}
+                  </p>
+
+                  <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                    <strong>উচ্চারণ:</strong> {dua.pronunciationBn}
+                  </p>
+                  <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                    <strong>অর্থ:</strong> {dua.meaningBn}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,8 @@
+{
+  "appId": "com.noor.alislam",
+  "appName": "নূর ইসলাম",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,345 @@
+import {
+  CalculationMethod,
+  CalculationParameters,
+  Coordinates,
+  Madhab,
+  Prayer,
+  PrayerTimes,
+  Qibla,
+  SunnahTimes,
+} from 'adhan';
+import {
+  CalculationMethodKey,
+  CityLocation,
+  ComputedPrayerSchedule,
+  MazhabType,
+  PrayerTimeItem,
+} from '../types/islamic';
+import {formatShortTimeBn, getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+
+export const PRESET_CITIES: CityLocation[] = [
+  {id: 'dhaka', nameBn: 'ঢাকা', nameEn: 'Dhaka', lat: 23.8103, lng: 90.4125, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'chattogram', nameBn: 'চট্টগ্রাম', nameEn: 'Chattogram', lat: 22.3569, lng: 91.7832, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'sylhet', nameBn: 'সিলেট', nameEn: 'Sylhet', lat: 24.8949, lng: 91.8687, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'rajshahi', nameBn: 'রাজশাহী', nameEn: 'Rajshahi', lat: 24.3745, lng: 88.6042, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'khulna', nameBn: 'খুলনা', nameEn: 'Khulna', lat: 22.8456, lng: 89.5403, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'barishal', nameBn: 'বরিশাল', nameEn: 'Barishal', lat: 22.701, lng: 90.3535, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'rangpur', nameBn: 'রংপুর', nameEn: 'Rangpur', lat: 25.7439, lng: 89.2752, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'mymensingh', nameBn: 'ময়মনসিংহ', nameEn: 'Mymensingh', lat: 24.7471, lng: 90.4203, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'cumilla', nameBn: 'কুমিল্লা', nameEn: 'Cumilla', lat: 23.4607, lng: 91.1809, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'coxsbazar', nameBn: 'কক্সবাজার', nameEn: "Cox's Bazar", lat: 21.4272, lng: 92.0058, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'bogura', nameBn: 'বগুড়া', nameEn: 'Bogura', lat: 24.8481, lng: 89.373, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'jashore', nameBn: 'যশোর', nameEn: 'Jashore', lat: 23.1634, lng: 89.2182, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
+  {id: 'makkah', nameBn: 'মক্কা আল-মুকাররামাহ', nameEn: 'Makkah', lat: 21.4225, lng: 39.8262, country: 'সৌদি আরব', timeZone: 'Asia/Riyadh'},
+  {id: 'madinah', nameBn: 'মদীনা আল-মুনাওয়ারাহ', nameEn: 'Madinah', lat: 24.4672, lng: 39.6112, country: 'সৌদি আরব', timeZone: 'Asia/Riyadh'},
+  {id: 'london', nameBn: 'লন্ডন', nameEn: 'London', lat: 51.5072, lng: -0.1276, country: 'যুক্তরাজ্য', timeZone: 'Europe/London'},
+];
+
+export const CALCULATION_METHODS: {key: CalculationMethodKey; labelBn: string}[] = [
+  {key: 'Karachi', labelBn: 'ইসলামিক ফাউন্ডেশন / করাচি (বাংলাদেশ)'},
+  {key: 'MuslimWorldLeague', labelBn: 'মুসলিম ওয়ার্ল্ড লীগ (MWL)'},
+  {key: 'UmmAlQura', labelBn: 'উম্মুল কুরা (মক্কা)'},
+  {key: 'Egyptian', labelBn: 'মিশরীয় জেনারেল অথরিটি'},
+  {key: 'Dubai', labelBn: 'দুবাই স্ট্যান্ডার্ড'},
+  {key: 'NorthAmerica', labelBn: 'আইএসএনএ (উত্তর আমেরিকা)'},
+];
+
+function getAdhanParams(methodKey: CalculationMethodKey, mazhab: MazhabType): CalculationParameters {
+  let params: CalculationParameters;
+  switch (methodKey) {
+    case 'MuslimWorldLeague':
+      params = CalculationMethod.MuslimWorldLeague();
+      break;
+    case 'UmmAlQura':
+      params = CalculationMethod.UmmAlQura();
+      break;
+    case 'Egyptian':
+      params = CalculationMethod.Egyptian();
+      break;
+    case 'Dubai':
+      params = CalculationMethod.Dubai();
+      break;
+    case 'NorthAmerica':
+      params = CalculationMethod.NorthAmerica();
+      break;
+    case 'Karachi':
+    default:
+      params = CalculationMethod.Karachi();
+      break;
+  }
+  params.madhab = mazhab === 'hanafi' ? Madhab.Hanafi : Madhab.Shafi;
+  return params;
+}
+
+export const KAABA_LAT = 21.422487;
+export const KAABA_LNG = 39.826206;
+
+export function calculateDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+export function calculatePrayerSchedule(
+  city: CityLocation,
+  now: Date,
+  mazhab: MazhabType,
+  methodKey: CalculationMethodKey,
+  use24Hour = false
+): ComputedPrayerSchedule {
+  const coords = new Coordinates(city.lat, city.lng);
+  const params = getAdhanParams(methodKey, mazhab);
+  const tz = city.timeZone;
+
+  // Use the selected city's current calendar date (so Dhaka prayer times match Dhaka's date even if viewer is in another timezone)
+  const {year, month, day, weekday} = getDatePartsInTimeZone(now, tz);
+  const cityTodayDate = new Date(year, month - 1, day);
+  const pt = new PrayerTimes(coords, cityTodayDate, params);
+  const sunnah = new SunnahTimes(pt);
+
+  const tomorrowDate = new Date(year, month - 1, day + 1);
+  const tomorrowPt = new PrayerTimes(coords, tomorrowDate, params);
+
+  const yesterdayDate = new Date(year, month - 1, day - 1);
+  const yesterdayPt = new PrayerTimes(coords, yesterdayDate, params);
+  const yesterdaySunnah = new SunnahTimes(yesterdayPt);
+
+  const ishraq = new Date(pt.sunrise.getTime() + 15 * 60 * 1000);
+  const sehriEnd = new Date(pt.fajr.getTime() - 2 * 60 * 1000);
+
+  const prayers: PrayerTimeItem[] = [
+    {
+      id: 'fajr',
+      nameBn: 'ফজর',
+      nameAr: 'الفجر',
+      time: pt.fajr,
+      formattedTime: formatShortTimeBn(pt.fajr, use24Hour, tz),
+      isPrayer: true,
+    },
+    {
+      id: 'sunrise',
+      nameBn: 'সূর্যোদয়',
+      nameAr: 'الشروق',
+      time: pt.sunrise,
+      formattedTime: formatShortTimeBn(pt.sunrise, use24Hour, tz),
+      isPrayer: false,
+    },
+    {
+      id: 'dhuhr',
+      nameBn: 'যোহর',
+      nameAr: 'الظهر',
+      time: pt.dhuhr,
+      formattedTime: formatShortTimeBn(pt.dhuhr, use24Hour, tz),
+      isPrayer: true,
+    },
+    {
+      id: 'asr',
+      nameBn: 'আসর',
+      nameAr: 'العصر',
+      time: pt.asr,
+      formattedTime: formatShortTimeBn(pt.asr, use24Hour, tz),
+      isPrayer: true,
+    },
+    {
+      id: 'maghrib',
+      nameBn: 'মাগরিব',
+      nameAr: 'المغرب',
+      time: pt.maghrib,
+      formattedTime: formatShortTimeBn(pt.maghrib, use24Hour, tz),
+      isPrayer: true,
+    },
+    {
+      id: 'isha',
+      nameBn: 'ইশা',
+      nameAr: 'العشاء',
+      time: pt.isha,
+      formattedTime: formatShortTimeBn(pt.isha, use24Hour, tz),
+      isPrayer: true,
+    },
+  ];
+
+  const current = pt.currentPrayer(now);
+  let currentPrayerId: ComputedPrayerSchedule['currentPrayerId'] = 'isha';
+  let currentPrayerNameBn = 'ইশা';
+  let nextPrayerNameBn = 'ফজর';
+  let nextPrayerTime = tomorrowPt.fajr;
+  let windowStart = pt.isha;
+  let windowEnd = tomorrowPt.fajr;
+
+  if (now < pt.fajr) {
+    currentPrayerId = 'tahajjud';
+    currentPrayerNameBn = 'তাহাজ্জুদ ও ইশা';
+    nextPrayerNameBn = 'ফজর';
+    nextPrayerTime = pt.fajr;
+    windowStart = yesterdayPt.isha;
+    windowEnd = pt.fajr;
+  } else if (current === Prayer.Fajr) {
+    currentPrayerId = 'fajr';
+    currentPrayerNameBn = 'ফজর';
+    nextPrayerNameBn = 'সূর্যোদয়';
+    nextPrayerTime = pt.sunrise;
+    windowStart = pt.fajr;
+    windowEnd = pt.sunrise;
+  } else if (current === Prayer.Sunrise) {
+    currentPrayerId = 'sunrise';
+    currentPrayerNameBn = 'ইশরাক ও চাশত';
+    nextPrayerNameBn = 'যোহর';
+    nextPrayerTime = pt.dhuhr;
+    windowStart = pt.sunrise;
+    windowEnd = pt.dhuhr;
+  } else if (current === Prayer.Dhuhr) {
+    currentPrayerId = 'dhuhr';
+    currentPrayerNameBn = weekday === 5 ? "যোহর / জুমু'আ" : 'যোহর';
+    nextPrayerNameBn = 'আসর';
+    nextPrayerTime = pt.asr;
+    windowStart = pt.dhuhr;
+    windowEnd = pt.asr;
+  } else if (current === Prayer.Asr) {
+    currentPrayerId = 'asr';
+    currentPrayerNameBn = 'আসর';
+    nextPrayerNameBn = 'মাগরিব';
+    nextPrayerTime = pt.maghrib;
+    windowStart = pt.asr;
+    windowEnd = pt.maghrib;
+  } else if (current === Prayer.Maghrib) {
+    currentPrayerId = 'maghrib';
+    currentPrayerNameBn = 'মাগরিব';
+    nextPrayerNameBn = 'ইশা';
+    nextPrayerTime = pt.isha;
+    windowStart = pt.maghrib;
+    windowEnd = pt.isha;
+  } else {
+    currentPrayerId = 'isha';
+    currentPrayerNameBn = 'ইশা';
+    nextPrayerNameBn = 'ফজর';
+    nextPrayerTime = tomorrowPt.fajr;
+    windowStart = pt.isha;
+    windowEnd = tomorrowPt.fajr;
+  }
+
+  const totalWindow = Math.max(1, windowEnd.getTime() - windowStart.getTime());
+  const elapsed = Math.max(0, now.getTime() - windowStart.getTime());
+  const arcProgress = Math.min(1, Math.max(0, elapsed / totalWindow));
+  const remainingMs = Math.max(0, nextPrayerTime.getTime() - now.getTime());
+
+  const tahajjudEnd = now < pt.fajr ? yesterdaySunnah.lastThirdOfTheNight : sunnah.lastThirdOfTheNight;
+
+  return {
+    date: now,
+    prayers,
+    fajr: pt.fajr,
+    sunrise: pt.sunrise,
+    dhuhr: pt.dhuhr,
+    asr: pt.asr,
+    maghrib: pt.maghrib,
+    isha: pt.isha,
+    tahajjudEnd,
+    midnight: sunnah.middleOfTheNight,
+    ishraq,
+    sehriEnd,
+    iftar: pt.maghrib,
+    currentPrayerId,
+    currentPrayerNameBn,
+    nextPrayerNameBn,
+    nextPrayerTime,
+    remainingMs,
+    arcProgress,
+    qiblaBearing: Qibla(coords),
+    distanceToKaabaKm: Math.round(calculateDistanceKm(city.lat, city.lng, KAABA_LAT, KAABA_LNG)),
+  };
+}
+
+export interface DayPrayerRow {
+  key: string;
+  dateLabelBn: string;
+  fajr: Date;
+  sunrise: Date;
+  dhuhr: Date;
+  asr: Date;
+  maghrib: Date;
+  isha: Date;
+}
+
+export function getNextSevenDaysSchedule(
+  city: CityLocation,
+  now: Date,
+  mazhab: MazhabType,
+  methodKey: CalculationMethodKey
+): DayPrayerRow[] {
+  const coords = new Coordinates(city.lat, city.lng);
+  const params = getAdhanParams(methodKey, mazhab);
+  const {year, month, day} = getDatePartsInTimeZone(now, city.timeZone);
+
+  return Array.from({length: 7}, (_, idx) => {
+    const utcDay = new Date(Date.UTC(year, month - 1, day + idx));
+    const y = utcDay.getUTCFullYear();
+    const m = utcDay.getUTCMonth() + 1;
+    const d = utcDay.getUTCDate();
+    const pt = new PrayerTimes(coords, new Date(y, m - 1, d), params);
+    return {
+      key: `${y}-${m}-${d}`,
+      dateLabelBn: `${toBengaliDigits(d)}/${toBengaliDigits(m)}`,
+      fajr: pt.fajr,
+      sunrise: pt.sunrise,
+      dhuhr: pt.dhuhr,
+      asr: pt.asr,
+      maghrib: pt.maghrib,
+      isha: pt.isha,
+    };
+  });
+}
+
+export interface RamadanDayRow {
+  ramadanDay: number;
+  ashra: 'রহমত' | 'মাগফিরাত' | 'নাজাত';
+  date: Date;
+  dateLabelBn: string;
+  sehriEnd: string;
+  fajr: string;
+  iftar: string;
+}
+
+export function generateRamadanSchedule(
+  city: CityLocation,
+  mazhab: MazhabType,
+  methodKey: CalculationMethodKey,
+  use24Hour = false
+): RamadanDayRow[] {
+  const coords = new Coordinates(city.lat, city.lng);
+  const params = getAdhanParams(methodKey, mazhab);
+  const tz = city.timeZone;
+
+  // Ramadan 1448 AH starts February 8, 2027
+  const rows: RamadanDayRow[] = [];
+
+  for (let i = 0; i < 30; i++) {
+    const d = new Date(2027, 1, 8 + i);
+    const pt = new PrayerTimes(coords, d, params);
+    const sehri = new Date(pt.fajr.getTime() - 2 * 60 * 1000);
+    const dayNum = i + 1;
+    const ashra: RamadanDayRow['ashra'] =
+      dayNum <= 10 ? 'রহমত' : dayNum <= 20 ? 'মাগফিরাত' : 'নাজাত';
+
+    const months = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল'];
+    const dateLabelBn = `${toBengaliDigits(d.getDate())} ${months[d.getMonth()] || ''}`;
+
+    rows.push({
+      ramadanDay: dayNum,
+      ashra,
+      date: d,
+      dateLabelBn,
+      sehriEnd: formatShortTimeBn(sehri, use24Hour, tz),
+      fajr: formatShortTimeBn(pt.fajr, use24Hour, tz),
+      iftar: formatShortTimeBn(pt.maghrib, use24Hour, tz),
+    });
+  }
+  return rows;
+}

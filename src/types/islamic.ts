@@ -1,0 +1,192 @@
+export type AppTab =
+  | 'dashboard'
+  | 'prayers'
+  | 'qibla'
+  | 'quran'
+  | 'tasbih'
+  | 'duas'
+  | 'ramadan'
+  | 'mosques';
+
+export type MazhabType = 'hanafi' | 'shafi';
+
+export type CalculationMethodKey =
+  | 'Karachi'
+  | 'MuslimWorldLeague'
+  | 'Egyptian'
+  | 'UmmAlQura'
+  | 'Dubai'
+  | 'NorthAmerica';
+
+export interface CityLocation {
+  id: string;
+  nameBn: string;
+  nameEn: string;
+  lat: number;
+  lng: number;
+  country: string;
+  timeZone: string;
+  isCustomGps?: boolean;
+}
+
+export interface PrayerTimeItem {
+  id: 'fajr' | 'sunrise' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+  nameBn: string;
+  nameAr: string;
+  time: Date;
+  formattedTime: string;
+  isPrayer: boolean;
+}
+
+export interface ComputedPrayerSchedule {
+  date: Date;
+  prayers: PrayerTimeItem[];
+  fajr: Date;
+  sunrise: Date;
+  dhuhr: Date;
+  asr: Date;
+  maghrib: Date;
+  isha: Date;
+  tahajjudEnd: Date;
+  midnight: Date;
+  ishraq: Date;
+  sehriEnd: Date;
+  iftar: Date;
+  currentPrayerId: 'fajr' | 'sunrise' | 'dhuhr' | 'asr' | 'maghrib' | 'isha' | 'tahajjud';
+  currentPrayerNameBn: string;
+  nextPrayerNameBn: string;
+  nextPrayerTime: Date;
+  remainingMs: number;
+  arcProgress: number; // 0 to 1
+  qiblaBearing: number; // degrees from North
+  distanceToKaabaKm: number;
+}
+
+export interface SurahVerse {
+  numberInSurah: number;
+  arabic: string;
+  transliteration: string;
+  bengali: string;
+}
+
+export interface SurahInfo {
+  id: number;
+  nameBn: string;
+  nameAr: string;
+  meaningBn: string;
+  revelationType: 'মাক্কী' | 'মাদানী';
+  totalAyahs: number;
+  audioUrl: string;
+  featuredNote?: string;
+  verses?: SurahVerse[];
+}
+
+export interface DuaItem {
+  id: string;
+  category:
+    | 'সকাল ও সন্ধ্যা'
+    | 'নামাজ ও মসজিদ'
+    | 'ঘুম ও জাগ্রত'
+    | 'খাবার ও সফর'
+    | 'ক্ষমা ও সুরক্ষা'
+    | 'রোজা ও ইফতার';
+  titleBn: string;
+  arabic: string;
+  pronunciationBn: string;
+  meaningBn: string;
+  reference: string;
+}
+
+export interface ZikrPreset {
+  id: string;
+  titleBn: string;
+  arabic: string;
+  meaningBn: string;
+  defaultTarget: number;
+}
+
+export interface AmalDayRecord {
+  fajr: boolean;
+  dhuhr: boolean;
+  asr: boolean;
+  maghrib: boolean;
+  isha: boolean;
+  quran: boolean;
+  zikr: boolean;
+  sadaqah: boolean;
+}
+
+export interface DashboardWidgetsConfig {
+  showPrayerArc: boolean;
+  showSpecialAmal: boolean;
+  showAmalTracker: boolean;
+  showDailyHadith: boolean;
+  showQuickGrid: boolean;
+}
+
+export type BuiltinAlarmSound = 'azan-chime' | 'gentle-bell' | 'silent';
+export type AlarmSoundType = BuiltinAlarmSound | `custom:${string}`;
+
+export interface CustomAlarmSound {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface PrayerAlarmConfig {
+  enabled: boolean;
+  minutesBefore: 0 | 5 | 10 | 15 | 30;
+  soundType: AlarmSoundType;
+  browserNotifications: boolean;
+  prayers: {
+    fajr: boolean;
+    dhuhr: boolean;
+    asr: boolean;
+    maghrib: boolean;
+    isha: boolean;
+  };
+  prayerSounds?: {
+    fajr?: AlarmSoundType;
+    dhuhr?: AlarmSoundType;
+    asr?: AlarmSoundType;
+    maghrib?: AlarmSoundType;
+    isha?: AlarmSoundType;
+  };
+  prayerMinutesBefore?: {
+    fajr?: 0 | 5 | 10 | 15 | 30;
+    dhuhr?: 0 | 5 | 10 | 15 | 30;
+    asr?: 0 | 5 | 10 | 15 | 30;
+    maghrib?: 0 | 5 | 10 | 15 | 30;
+    isha?: 0 | 5 | 10 | 15 | 30;
+  };
+}
+
+export type RamadanEventKey = 'sehri' | 'iftar';
+
+export interface RamadanEventAlarmSetting {
+  enabled: boolean;
+  minutesBefore: 0 | 5 | 10 | 15 | 30 | 45 | 60;
+  soundType: AlarmSoundType;
+}
+
+export interface RamadanAlarmConfig {
+  enabled: boolean;
+  browserNotifications: boolean;
+  sehri: RamadanEventAlarmSetting;
+  iftar: RamadanEventAlarmSetting;
+}
+
+export interface UserPreferences {
+  userName: string;
+  isDark: boolean;
+  cityId: string;
+  customGpsCity: CityLocation | null;
+  mazhab: MazhabType;
+  method: CalculationMethodKey;
+  use24Hour: boolean;
+  widgets: DashboardWidgetsConfig;
+  alarmConfig: PrayerAlarmConfig;
+  ramadanAlarmConfig: RamadanAlarmConfig;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "নূর · ইসলামিক ড্যাশবোর্ড",
+  "description": "নামাজের সময়সূচী, কিবলা নির্দেশনা, কোরআন তিলাওয়াত, জিকির, প্রতিদিনের দোয়া, রমজান ক্যালেন্ডার এবং স্থানীয় মসজিদ খোঁজার আধুনিক বাংলা ইসলামিক অ্যাপ।",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

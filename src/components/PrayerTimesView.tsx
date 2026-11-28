@@ -1,0 +1,656 @@
+import React, {useRef, useState} from 'react';
+import {
+  Bell,
+  BellOff,
+  Clock,
+  MapPin,
+  Moon,
+  Music,
+  Play,
+  Square,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+} from 'lucide-react';
+import {
+  AlarmSoundType,
+  CalculationMethodKey,
+  CityLocation,
+  ComputedPrayerSchedule,
+  CustomAlarmSound,
+  MazhabType,
+  PrayerAlarmConfig,
+} from '../types/islamic';
+import {
+  formatGregorianDateBn,
+  formatShortTimeBn,
+  toBengaliDigits,
+} from '../utils/bengali';
+import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
+import {
+  CALCULATION_METHODS,
+  PRESET_CITIES,
+  getNextSevenDaysSchedule,
+} from '../utils/prayerTimes';
+
+interface PrayerTimesViewProps {
+  now: Date;
+  city: CityLocation;
+  mazhab: MazhabType;
+  method: CalculationMethodKey;
+  use24Hour: boolean;
+  schedule: ComputedPrayerSchedule;
+  alarmConfig: PrayerAlarmConfig;
+  customSounds: CustomAlarmSound[];
+  onUpdateAlarmConfig: (updater: (prev: PrayerAlarmConfig) => PrayerAlarmConfig) => void;
+  onUploadCustomSound: (file: File) => Promise<void>;
+  onDeleteCustomSound: (id: string) => Promise<void>;
+  onPreviewSound: (soundType: AlarmSoundType) => void;
+  onStopSound: () => void;
+  onTestAlarm: () => void;
+  onChangeCity: (cityId: string) => void;
+  onChangeMazhab: (mazhab: MazhabType) => void;
+  onChangeMethod: (method: CalculationMethodKey) => void;
+  onToggle24Hour: () => void;
+  onDetectGps: () => void;
+  isLocating: boolean;
+}
+
+export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
+  now,
+  city,
+  mazhab,
+  method,
+  use24Hour,
+  schedule,
+  alarmConfig,
+  customSounds,
+  onUpdateAlarmConfig,
+  onUploadCustomSound,
+  onDeleteCustomSound,
+  onPreviewSound,
+  onStopSound,
+  onTestAlarm,
+  onChangeCity,
+  onChangeMazhab,
+  onChangeMethod,
+  onToggle24Hour,
+  onDetectGps,
+  isLocating,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const nextSevenDays = getNextSevenDaysSchedule(city, now, mazhab, method);
+
+  const extraTimes = [
+    {label: 'সাহরীর শেষ সময়', time: formatShortTimeBn(schedule.sehriEnd, use24Hour, city.timeZone), icon: Moon},
+    {label: 'ইশরাক শুরু', time: formatShortTimeBn(schedule.ishraq, use24Hour, city.timeZone), icon: Sun},
+    {label: 'মধ্যরাত', time: formatShortTimeBn(schedule.midnight, use24Hour, city.timeZone), icon: Clock},
+    {label: 'তাহাজ্জুদ শেষ', time: formatShortTimeBn(schedule.tahajjudEnd, use24Hour, city.timeZone), icon: Moon},
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Controls */}
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100">
+              নামাজের সময়সূচী · {city.nameBn}
+            </h1>
+            <p className="text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+              {formatGregorianDateBn(now, city.timeZone)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onDetectGps}
+            disabled={isLocating}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+          >
+            <MapPin className="w-4 h-4" />
+            <span>{isLocating ? 'খোঁজা হচ্ছে...' : 'বর্তমান অবস্থান (GPS)'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-stone-100 dark:border-emerald-950/60">
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              শহর বা জেলা নির্বাচন
+            </label>
+            <select
+              value={city.id}
+              onChange={(e) => onChangeCity(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-3 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {city.isCustomGps && (
+                <option value={city.id}>{city.nameBn} (GPS)</option>
+              )}
+              {PRESET_CITIES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nameBn} ({c.country})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              মাজহাব (আসরের সময়)
+            </label>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815]">
+              <button
+                type="button"
+                onClick={() => onChangeMazhab('hanafi')}
+                className={`min-h-[36px] rounded-lg text-xs font-medium transition-colors ${
+                  mazhab === 'hanafi'
+                    ? 'bg-white dark:bg-emerald-700 text-stone-900 dark:text-white shadow-sm'
+                    : 'text-stone-600 dark:text-stone-400'
+                }`}
+              >
+                হানাফি
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMazhab('shafi')}
+                className={`min-h-[36px] rounded-lg text-xs font-medium transition-colors ${
+                  mazhab === 'shafi'
+                    ? 'bg-white dark:bg-emerald-700 text-stone-900 dark:text-white shadow-sm'
+                    : 'text-stone-600 dark:text-stone-400'
+                }`}
+              >
+                শাফেয়ী
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              গণনা পদ্ধতি
+            </label>
+            <select
+              value={method}
+              onChange={(e) => onChangeMethod(e.target.value as CalculationMethodKey)}
+              className="w-full min-h-[44px] rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-3 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {CALCULATION_METHODS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.labelBn}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              সময়ের ফরম্যাট
+            </label>
+            <button
+              type="button"
+              onClick={onToggle24Hour}
+              className="w-full min-h-[44px] rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-3 text-sm font-medium text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+            >
+              {use24Hour ? '২৪-ঘণ্টা ফরম্যাট চালু' : '১২-ঘণ্টা ফরম্যাট (AM/PM)'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Today's 6 Times + Extra Sunnah Times */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          {schedule.prayers.map((p) => {
+            const isActive = schedule.currentPrayerId === p.id;
+            const isFardPrayer = p.id !== 'sunrise';
+            const fardKey = p.id as FardPrayerKey;
+            const alarmOn = isFardPrayer && alarmConfig.enabled && alarmConfig.prayers[fardKey];
+            return (
+              <div
+                key={p.id}
+                className={`rounded-2xl border p-4 transition-colors ${
+                  isActive
+                    ? 'bg-emerald-700 dark:bg-emerald-800 border-emerald-700 text-white'
+                    : 'bg-white dark:bg-[#121C19] border-stone-200/90 dark:border-emerald-950/70 text-stone-900 dark:text-stone-100'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-sm font-semibold ${isActive ? 'text-emerald-100' : 'text-stone-600 dark:text-stone-300'}`}>
+                    {p.nameBn}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`font-arabic text-lg ${isActive ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      {p.nameAr}
+                    </span>
+                    {isFardPrayer && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateAlarmConfig((prev) => ({
+                            ...prev,
+                            enabled: true,
+                            prayers: {
+                              ...prev.prayers,
+                              [fardKey]: !prev.prayers[fardKey],
+                            },
+                          }))
+                        }
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+                          alarmOn
+                            ? isActive
+                              ? 'bg-white/20 text-amber-200'
+                              : 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400'
+                            : isActive
+                              ? 'bg-white/10 text-emerald-200/60'
+                              : 'bg-stone-100 dark:bg-[#0F1815] text-stone-400'
+                        }`}
+                        aria-label={`${p.nameBn} নামাজের এলার্ম ${alarmOn ? 'বন্ধ' : 'চালু'} করুন`}
+                        title={alarmOn ? 'এলার্ম চালু আছে' : 'এলার্ম বন্ধ আছে'}
+                      >
+                        {alarmOn ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p className="text-2xl font-bold tabular-nums mt-2">
+                  {p.formattedTime}
+                </p>
+                <p className={`text-xs mt-1 ${isActive ? 'text-emerald-100' : 'text-stone-500 dark:text-stone-400'}`}>
+                  {isActive ? 'চলমান ওয়াক্ত' : p.isPrayer ? 'ফরজ নামাজ' : 'নফল / বিরতি'}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="lg:col-span-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3">
+          <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+            নফল ও বিশেষ সময়
+          </h2>
+          <div className="divide-y divide-stone-100 dark:divide-emerald-950/60">
+            {extraTimes.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.label} className="flex items-center justify-between py-3 first:pt-1 last:pb-1">
+                  <span className="flex items-center gap-2.5 text-sm text-stone-700 dark:text-stone-300">
+                    <Icon className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                    <span>{item.label}</span>
+                  </span>
+                  <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 tabular-nums">
+                    {item.time}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Prayer Alarm & Azan Reminder Controls */}
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-emerald-950/60">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                নামাজের এলার্ম ও আজান রিমাইন্ডার
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                নিজের ফাইল থেকে একাধিক অডিও আপলোড করুন এবং প্রতিটি ওয়াক্তে আলাদা এলার্ম সাউন্ড সেট করুন
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onTestAlarm}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+            >
+              <Volume2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>টেস্ট এলার্ম</span>
+            </button>
+            <button
+              type="button"
+              onClick={onStopSound}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100"
+            >
+              <Square className="w-3.5 h-3.5 text-rose-600" />
+              <span>থামান</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateAlarmConfig((prev) => ({...prev, enabled: !prev.enabled}))
+              }
+              className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors ${
+                alarmConfig.enabled
+                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+              }`}
+            >
+              {alarmConfig.enabled ? 'এলার্ম চালু আছে' : 'এলার্ম বন্ধ'}
+            </button>
+          </div>
+        </div>
+
+        {/* Global Default Alarm Controls */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              ডিফল্ট সময় (সব ওয়াক্তের জন্য)
+            </label>
+            <select
+              value={alarmConfig.minutesBefore}
+              onChange={(e) =>
+                onUpdateAlarmConfig((prev) => ({
+                  ...prev,
+                  minutesBefore: Number(e.target.value) as PrayerAlarmConfig['minutesBefore'],
+                }))
+              }
+              className="w-full min-h-[42px] rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-3 text-sm text-stone-900 dark:text-stone-100"
+            >
+              <option value={0}>ওয়াক্ত শুরুর ঠিক সময়ে</option>
+              <option value={5}>{toBengaliDigits(5)} মিনিট আগে</option>
+              <option value={10}>{toBengaliDigits(10)} মিনিট আগে</option>
+              <option value={15}>{toBengaliDigits(15)} মিনিট আগে</option>
+              <option value={30}>{toBengaliDigits(30)} মিনিট আগে</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              ডিফল্ট এলার্ম সাউন্ড
+            </label>
+            <select
+              value={alarmConfig.soundType}
+              onChange={(e) =>
+                onUpdateAlarmConfig((prev) => ({
+                  ...prev,
+                  soundType: e.target.value as AlarmSoundType,
+                }))
+              }
+              className="w-full min-h-[42px] rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-3 text-sm text-stone-900 dark:text-stone-100"
+            >
+              <option value="azan-chime">আজান সুরেলা চাইম</option>
+              <option value="gentle-bell">হালকা ঘণ্টা ধ্বনি</option>
+              <option value="silent">নীরব (শুধু স্ক্রিন বার্তা ও ভাইব্রেশন)</option>
+              {customSounds.map((snd) => (
+                <option key={snd.id} value={`custom:${snd.id}`}>
+                  কাস্টম: {snd.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+              ব্রাউজার নোটিফিকেশন
+            </label>
+            <button
+              type="button"
+              onClick={async () => {
+                if (typeof window !== 'undefined' && 'Notification' in window) {
+                  if (Notification.permission === 'default') {
+                    await Notification.requestPermission();
+                  }
+                  onUpdateAlarmConfig((prev) => ({
+                    ...prev,
+                    browserNotifications:
+                      Notification.permission === 'granted' ? !prev.browserNotifications : false,
+                  }));
+                }
+              }}
+              className={`w-full min-h-[42px] rounded-xl border px-3 text-xs font-medium transition-colors ${
+                alarmConfig.browserNotifications
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+              }`}
+            >
+              {alarmConfig.browserNotifications
+                ? 'ব্রাউজার নোটিফিকেশন চালু'
+                : 'ব্রাউজার নোটিফিকেশন চালু করুন'}
+            </button>
+          </div>
+        </div>
+
+        {/* Custom Audio File Upload & Multi-Sound Library */}
+        <div className="rounded-xl border border-stone-200/80 dark:border-emerald-950/70 bg-stone-50/70 dark:bg-[#0F1815] p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                <Music className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <span>নিজের ফাইল থেকে এলার্ম অডিও লাইব্রেরি</span>
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                যেকোনো MP3, WAV, M4A বা OGG আজান/রিংটোন একাধিক ফাইল হিসেবে সংরক্ষণ করুন
+              </p>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*"
+              multiple
+              className="hidden"
+              onChange={async (e) => {
+                const files = Array.from(e.target.files || []);
+                if (files.length === 0) return;
+                setUploadError(null);
+                setIsUploading(true);
+                try {
+                  for (const file of files) {
+                    if (file.size > 15 * 1024 * 1024) {
+                      setUploadError('ফাইলের সাইজ ১৫ মেগাবাইটের কম হতে হবে।');
+                      continue;
+                    }
+                    await onUploadCustomSound(file);
+                  }
+                } catch {
+                  setUploadError('অডিও ফাইল সেভ করা যায়নি। অনুগ্রহ করে অন্য অডিও ফাইল চেষ্টা করুন।');
+                } finally {
+                  setIsUploading(false);
+                  e.target.value = '';
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shrink-0 transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{isUploading ? 'সংরক্ষণ হচ্ছে...' : 'ফাইল থেকে অডিও যোগ করুন'}</span>
+            </button>
+          </div>
+
+          {uploadError && (
+            <p className="text-xs text-rose-600 dark:text-rose-400">{uploadError}</p>
+          )}
+
+          {customSounds.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {customSounds.map((snd) => (
+                <div
+                  key={snd.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-stone-800 dark:text-stone-100 truncate">
+                      {snd.name}
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                      {toBengaliDigits(Math.max(1, Math.round(snd.sizeBytes / 1024)))} কে.বি.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onPreviewSound(`custom:${snd.id}`)}
+                      className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center hover:bg-emerald-100"
+                      aria-label={`${snd.name} বাজিয়ে দেখুন`}
+                      title="শুনুন"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteCustomSound(snd.id)}
+                      className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center hover:bg-rose-100"
+                      aria-label={`${snd.name} মুছুন`}
+                      title="মুছুন"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              এখনো কোনো নিজস্ব অডিও ফাইল যোগ করা হয়নি। ফজরের জন্য আলাদা আজান বা অন্য ওয়াক্তের জন্য আলাদা অডিও আপলোড করতে পারেন।
+            </p>
+          )}
+        </div>
+
+        {/* Independent Per-Prayer Sound & Timing Configuration */}
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-bold text-stone-700 dark:text-stone-300">
+            প্রতিটি ওয়াক্তের জন্য আলাদা সাউন্ড ও সময় সেট করুন
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as FardPrayerKey[]).map((key) => {
+              const isPrayerOn = alarmConfig.prayers[key];
+              const prayerSound = alarmConfig.prayerSounds?.[key] || alarmConfig.soundType;
+              const prayerOffset =
+                alarmConfig.prayerMinutesBefore?.[key] ?? alarmConfig.minutesBefore;
+              return (
+                <div
+                  key={key}
+                  className={`rounded-xl border p-3 space-y-2 transition-colors ${
+                    isPrayerOn
+                      ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/25'
+                      : 'border-stone-200 dark:border-emerald-950/60 bg-stone-50/60 dark:bg-[#0F1815] opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                      {FARD_PRAYER_NAMES_BN[key]}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateAlarmConfig((prev) => ({
+                          ...prev,
+                          enabled: true,
+                          prayers: {...prev.prayers, [key]: !isPrayerOn},
+                        }))
+                      }
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                        isPrayerOn
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {isPrayerOn ? 'চালু' : 'বন্ধ'}
+                    </button>
+                  </div>
+
+                  <select
+                    value={prayerSound}
+                    onChange={(e) =>
+                      onUpdateAlarmConfig((prev) => ({
+                        ...prev,
+                        prayerSounds: {
+                          ...(prev.prayerSounds || {}),
+                          [key]: e.target.value as AlarmSoundType,
+                        },
+                      }))
+                    }
+                    aria-label={`${FARD_PRAYER_NAMES_BN[key]} এলার্ম সাউন্ড`}
+                    className="w-full min-h-[34px] rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-2 text-[11px]"
+                  >
+                    <option value="azan-chime">আজান চাইম</option>
+                    <option value="gentle-bell">ঘণ্টা ধ্বনি</option>
+                    <option value="silent">নীরব</option>
+                    {customSounds.map((snd) => (
+                      <option key={snd.id} value={`custom:${snd.id}`}>
+                        {snd.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={prayerOffset}
+                    onChange={(e) =>
+                      onUpdateAlarmConfig((prev) => ({
+                        ...prev,
+                        prayerMinutesBefore: {
+                          ...(prev.prayerMinutesBefore || {}),
+                          [key]: Number(e.target.value) as PrayerAlarmConfig['minutesBefore'],
+                        },
+                      }))
+                    }
+                    aria-label={`${FARD_PRAYER_NAMES_BN[key]} রিমাইন্ডার সময়`}
+                    className="w-full min-h-[34px] rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-2 text-[11px]"
+                  >
+                    <option value={0}>ঠিক ওয়াক্তে</option>
+                    <option value={5}>{toBengaliDigits(5)} মি. আগে</option>
+                    <option value={10}>{toBengaliDigits(10)} মি. আগে</option>
+                    <option value={15}>{toBengaliDigits(15)} মি. আগে</option>
+                    <option value={30}>{toBengaliDigits(30)} মি. আগে</option>
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 7-Day Timetable */}
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] overflow-hidden">
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-emerald-950/60">
+          <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+            আগামী ৭ দিনের সময়সূচী
+          </h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-stone-100 dark:border-emerald-950/60 text-xs text-stone-500 dark:text-stone-400 bg-stone-50/70 dark:bg-[#0F1815]">
+                <th className="py-3 px-4 font-semibold">তারিখ</th>
+                <th className="py-3 px-4 font-semibold">ফজর</th>
+                <th className="py-3 px-4 font-semibold">সূর্যোদয়</th>
+                <th className="py-3 px-4 font-semibold">যোহর</th>
+                <th className="py-3 px-4 font-semibold">আসর</th>
+                <th className="py-3 px-4 font-semibold">মাগরিব</th>
+                <th className="py-3 px-4 font-semibold">ইশা</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100 dark:divide-emerald-950/50 tabular-nums">
+              {nextSevenDays.map((row, i) => (
+                <tr
+                  key={row.key}
+                  className={i === 0 ? 'bg-emerald-50/60 dark:bg-emerald-950/35 font-medium' : 'hover:bg-stone-50/70 dark:hover:bg-emerald-950/20'}
+                >
+                  <td className="py-3 px-4 text-stone-900 dark:text-stone-100 whitespace-nowrap">
+                    {row.dateLabelBn} {i === 0 ? '· আজ' : ''}
+                  </td>
+                  <td className="py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">{formatShortTimeBn(row.fajr, use24Hour, city.timeZone)}</td>
+                  <td className="py-3 px-4 text-stone-500 dark:text-stone-400 whitespace-nowrap">{formatShortTimeBn(row.sunrise, use24Hour, city.timeZone)}</td>
+                  <td className="py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">{formatShortTimeBn(row.dhuhr, use24Hour, city.timeZone)}</td>
+                  <td className="py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">{formatShortTimeBn(row.asr, use24Hour, city.timeZone)}</td>
+                  <td className="py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">{formatShortTimeBn(row.maghrib, use24Hour, city.timeZone)}</td>
+                  <td className="py-3 px-4 text-stone-700 dark:text-stone-300 whitespace-nowrap">{formatShortTimeBn(row.isha, use24Hour, city.timeZone)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
