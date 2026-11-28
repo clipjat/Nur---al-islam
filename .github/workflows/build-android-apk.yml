@@ -61,9 +61,15 @@ jobs:
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             if (!fs.existsSync(manifestPath)) process.exit(0);
             let xml = fs.readFileSync(manifestPath, "utf8");
-            const appId = process.env.ADMOB_APP_ID || "ca-app-pub-3940256099942544~3347511713";
+            const rawAppId = (process.env.ADMOB_APP_ID || "").trim();
+            const appId = /^ca-app-pub-\d{10,20}~\d{6,16}$/.test(rawAppId)
+              ? rawAppId
+              : "ca-app-pub-3940256099942544~3347511713";
             if (!xml.includes("ACCESS_FINE_LOCATION")) {
               xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />`);
+            }
+            if (!xml.includes("ACCESS_NETWORK_STATE")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />`);
             }
             if (!xml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
               xml = xml.replace("</application>", `    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}"/>\n    </application>`);

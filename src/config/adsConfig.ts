@@ -108,11 +108,11 @@ export const GOOGLE_ADMOB_TEST_IDS = {
 };
 
 const PRODUCTION_ADMOB_IDS = {
-  appId: import.meta.env.VITE_ADMOB_APP_ID || '',
-  bannerUnitId: import.meta.env.VITE_ADMOB_BANNER_ID || '',
-  interstitialUnitId: import.meta.env.VITE_ADMOB_INTERSTITIAL_ID || '',
-  appOpenUnitId: import.meta.env.VITE_ADMOB_APP_OPEN_ID || '',
-  rewardedUnitId: import.meta.env.VITE_ADMOB_REWARDED_ID || '',
+  appId: (import.meta.env.VITE_ADMOB_APP_ID || '').trim(),
+  bannerUnitId: (import.meta.env.VITE_ADMOB_BANNER_ID || '').trim(),
+  interstitialUnitId: (import.meta.env.VITE_ADMOB_INTERSTITIAL_ID || '').trim(),
+  appOpenUnitId: (import.meta.env.VITE_ADMOB_APP_OPEN_ID || '').trim(),
+  rewardedUnitId: (import.meta.env.VITE_ADMOB_REWARDED_ID || '').trim(),
 };
 
 const HAS_PROD_ADMOB = Boolean(
@@ -141,23 +141,23 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
   },
 
   adSense: {
-    clientId: import.meta.env.VITE_ADSENSE_CLIENT_ID || '',
-    bannerSlotId: import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID || '',
+    clientId: (import.meta.env.VITE_ADSENSE_CLIENT_ID || '').trim(),
+    bannerSlotId: (import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID || '').trim(),
     sidebarSlotId:
-      import.meta.env.VITE_ADSENSE_SIDEBAR_SLOT_ID ||
-      import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID ||
+      (import.meta.env.VITE_ADSENSE_SIDEBAR_SLOT_ID || '').trim() ||
+      (import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID || '').trim() ||
       '',
     inlineSlotId:
-      import.meta.env.VITE_ADSENSE_INLINE_SLOT_ID ||
-      import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID ||
+      (import.meta.env.VITE_ADSENSE_INLINE_SLOT_ID || '').trim() ||
+      (import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID || '').trim() ||
       '',
     interstitialSlotId:
-      import.meta.env.VITE_ADSENSE_INTERSTITIAL_SLOT_ID ||
-      import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID ||
+      (import.meta.env.VITE_ADSENSE_INTERSTITIAL_SLOT_ID || '').trim() ||
+      (import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID || '').trim() ||
       '',
     appOpenSlotId:
-      import.meta.env.VITE_ADSENSE_APP_OPEN_SLOT_ID ||
-      import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID ||
+      (import.meta.env.VITE_ADSENSE_APP_OPEN_SLOT_ID || '').trim() ||
+      (import.meta.env.VITE_ADSENSE_BANNER_SLOT_ID || '').trim() ||
       '',
   },
 

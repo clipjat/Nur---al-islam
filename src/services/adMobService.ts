@@ -11,6 +11,8 @@ interface CapacitorAdMobPlugin {
   initialize?: (options?: Record<string, unknown>) => Promise<void>;
   showBanner?: (options: Record<string, unknown>) => Promise<void>;
   hideBanner?: () => Promise<void>;
+  resumeBanner?: () => Promise<void>;
+  removeBanner?: () => Promise<void>;
   prepareInterstitial?: (options: Record<string, unknown>) => Promise<void>;
   showInterstitial?: () => Promise<void>;
   prepareRewardVideoAd?: (options: Record<string, unknown>) => Promise<void>;
@@ -25,14 +27,27 @@ interface AndroidAdMobBridge {
   showAppOpenAd?: (unitId: string) => boolean | void;
 }
 
+interface CapacitorRuntime {
+  isNativePlatform?: () => boolean;
+  getPlatform?: () => string;
+  Plugins?: Record<string, unknown> & {
+    AdMob?: CapacitorAdMobPlugin;
+  };
+  PluginHeaders?: Array<{
+    name?: string;
+    methods?: Array<{name?: string; rtype?: string}>;
+  }>;
+  registerPlugin?: <T>(pluginName: string) => T;
+  nativePromise?: <T = unknown>(
+    pluginName: string,
+    methodName: string,
+    options?: Record<string, unknown>
+  ) => Promise<T>;
+}
+
 declare global {
   interface Window {
-    Capacitor?: {
-      isNativePlatform?: () => boolean;
-      Plugins?: {
-        AdMob?: CapacitorAdMobPlugin;
-      };
-    };
+    Capacitor?: CapacitorRuntime;
     AndroidAdMob?: AndroidAdMobBridge;
     __NOOR_ADMOB_CONFIG__?: {
       appId: string;
@@ -45,23 +60,119 @@ declare global {
   }
 }
 
+export interface NativeAdMobDiagnostics {
+  isNative: boolean;
+  bridgeFound: boolean;
+  initialized: boolean;
+  bannerRendered: boolean;
+  interstitialPrepared: boolean;
+  lastError: string | null;
+}
+
 const APP_OPEN_LAST_SHOWN_KEY = 'noor_admob_app_open_last_ts';
 const INTERSTITIAL_LAST_SHOWN_KEY = 'noor_admob_interstitial_last_ts';
 export const ADS_CONFIG_UPDATED_EVENT = 'noor:ads-config-updated';
 
 let initialized = false;
 let nativeBannerRendered = false;
+let interstitialPrepared = false;
+let lastNativeError: string | null = null;
+let cachedNativePromiseProxy: CapacitorAdMobPlugin | null = null;
+
+function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = window.Capacitor;
+  if (!cap) return false;
+  if (typeof cap.isNativePlatform === 'function') {
+    return Boolean(cap.isNativePlatform());
+  }
+  const platform = cap.getPlatform?.();
+  return Boolean(platform && platform !== 'web');
+}
 
 function getCapacitorAdMob(): CapacitorAdMobPlugin | null {
   if (typeof window === 'undefined') return null;
-  const isNative = window.Capacitor?.isNativePlatform?.() ?? false;
-  const plugin = window.Capacitor?.Plugins?.AdMob;
-  return isNative && plugin ? plugin : null;
+  const cap = window.Capacitor;
+  if (!cap || !isCapacitorNative()) return null;
+
+  const existing = cap.Plugins?.AdMob;
+  if (existing && typeof existing.initialize === 'function') {
+    return existing;
+  }
+
+  if (cachedNativePromiseProxy) {
+    return cachedNativePromiseProxy;
+  }
+
+  if (typeof cap.registerPlugin === 'function') {
+    try {
+      const registered = cap.registerPlugin<CapacitorAdMobPlugin>('AdMob');
+      if (registered && typeof registered.initialize === 'function') {
+        cap.Plugins = cap.Plugins || {};
+        cap.Plugins.AdMob = registered;
+        cachedNativePromiseProxy = registered;
+        return registered;
+      }
+    } catch {
+      // fall through to nativePromise wrapper
+    }
+  }
+
+  if (typeof cap.nativePromise === 'function') {
+    const headers = Array.isArray(cap.PluginHeaders) ? cap.PluginHeaders : null;
+    const hasAdMobHeader = headers
+      ? headers.some((h) => h?.name === 'AdMob')
+      : true;
+
+    if (hasAdMobHeader) {
+      const invoke = cap.nativePromise.bind(cap);
+      const proxy: CapacitorAdMobPlugin = {
+        initialize: (options) => invoke('AdMob', 'initialize', options || {}),
+        showBanner: (options) => invoke('AdMob', 'showBanner', options),
+        hideBanner: () => invoke('AdMob', 'hideBanner', {}),
+        resumeBanner: () => invoke('AdMob', 'resumeBanner', {}),
+        removeBanner: () => invoke('AdMob', 'removeBanner', {}),
+        prepareInterstitial: (options) =>
+          invoke('AdMob', 'prepareInterstitial', options),
+        showInterstitial: () => invoke('AdMob', 'showInterstitial', {}),
+        prepareRewardVideoAd: (options) =>
+          invoke('AdMob', 'prepareRewardVideoAd', options),
+        showRewardVideoAd: () => invoke('AdMob', 'showRewardVideoAd', {}),
+      };
+      cap.Plugins = cap.Plugins || {};
+      cap.Plugins.AdMob = proxy;
+      cachedNativePromiseProxy = proxy;
+      return proxy;
+    }
+  }
+
+  return null;
 }
 
 function getAndroidBridge(): AndroidAdMobBridge | null {
   if (typeof window === 'undefined') return null;
   return window.AndroidAdMob || null;
+}
+
+function formatAdError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return 'Unknown native AdMob error';
+  }
+}
+
+export function getNativeAdMobDiagnostics(): NativeAdMobDiagnostics {
+  return {
+    isNative: isCapacitorNative() || Boolean(getAndroidBridge()),
+    bridgeFound: isNativeAdMobAvailable(),
+    initialized,
+    bannerRendered: nativeBannerRendered,
+    interstitialPrepared,
+    lastError: lastNativeError,
+  };
 }
 
 export function getActiveAdsConfig(): PublisherAdsConfig {
@@ -126,6 +237,8 @@ export async function applyAdminAdOverrides(
     }
   }
   initialized = false;
+  interstitialPrepared = false;
+  lastNativeError = null;
   await initializePublisherAds();
   await refreshNativeBanner();
   notifyAdsConfigUpdated();
@@ -141,6 +254,8 @@ export async function resetAdminAdOverrides(): Promise<PublisherAdsConfig> {
     }
   }
   initialized = false;
+  interstitialPrepared = false;
+  lastNativeError = null;
   await initializePublisherAds();
   await refreshNativeBanner();
   notifyAdsConfigUpdated();
@@ -152,6 +267,8 @@ export async function syncAdminAdOverridesFromServer(): Promise<void> {
   try {
     const res = await fetch('/api/ad-settings');
     if (!res.ok) return;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return;
     const data = (await res.json()) as {overrides?: unknown};
     if (data.overrides) {
       const sanitized = sanitizeAdminAdOverrides(data.overrides);
@@ -164,7 +281,7 @@ export async function syncAdminAdOverridesFromServer(): Promise<void> {
       }
     }
   } catch {
-    // Offline or standalone static build without backend server
+    // Offline or standalone static/APK build without backend server
   }
 }
 
@@ -182,9 +299,7 @@ export async function initializePublisherAds(): Promise<void> {
 
   syncWindowAdMobGlobals(config);
   if (!config.enabled) return;
-
   if (initialized) return;
-  initialized = true;
 
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.initialize) {
@@ -192,25 +307,41 @@ export async function initializePublisherAds(): Promise<void> {
       await capAdMob.initialize({
         initializeForTesting: config.useTestIds,
       });
-      if (config.placements.showInterstitial && capAdMob.prepareInterstitial) {
+      initialized = true;
+      lastNativeError = null;
+    } catch (err) {
+      lastNativeError = `Init: ${formatAdError(err)}`;
+      return;
+    }
+
+    if (config.placements.showInterstitial && capAdMob.prepareInterstitial) {
+      try {
         await capAdMob.prepareInterstitial({
           adId: config.adMob.interstitialUnitId,
           isTesting: config.useTestIds,
         });
+        interstitialPrepared = true;
+      } catch (err) {
+        interstitialPrepared = false;
+        lastNativeError = `Interstitial: ${formatAdError(err)}`;
       }
-    } catch {
-      // Ignore native bridge initialization errors when running on web
     }
+    return;
   }
 
   const androidBridge = getAndroidBridge();
   if (androidBridge?.initialize) {
     try {
       androidBridge.initialize(config.adMob.appId);
-    } catch {
-      // Ignore
+      initialized = true;
+      lastNativeError = null;
+    } catch (err) {
+      lastNativeError = `BridgeInit: ${formatAdError(err)}`;
     }
+    return;
   }
+
+  initialized = true;
 }
 
 export async function refreshNativeBanner(): Promise<boolean> {
@@ -220,7 +351,7 @@ export async function refreshNativeBanner(): Promise<boolean> {
 
   if (!config.enabled || !config.placements.showBottomBanner) {
     try {
-      await capAdMob?.hideBanner?.();
+      await (capAdMob?.removeBanner?.() ?? capAdMob?.hideBanner?.());
       androidBridge?.hideBanner?.();
     } catch {
       // ignore
@@ -238,20 +369,31 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
     return false;
   }
 
+  if (!initialized) {
+    await initializePublisherAds();
+  }
+
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showBanner) {
     try {
+      if (nativeBannerRendered) {
+        await (capAdMob.removeBanner?.() ?? capAdMob.hideBanner?.())?.catch?.(() => {});
+      }
+      const bottomNavOffset =
+        typeof window !== 'undefined' && window.innerWidth < 1024 ? 58 : 0;
       await capAdMob.showBanner({
         adId: config.adMob.bannerUnitId,
         adSize: 'ADAPTIVE_BANNER',
         position: 'BOTTOM_CENTER',
-        margin: 0,
+        margin: bottomNavOffset,
         isTesting: config.useTestIds,
       });
       nativeBannerRendered = true;
+      lastNativeError = null;
       return true;
-    } catch {
+    } catch (err) {
       nativeBannerRendered = false;
+      lastNativeError = `Banner: ${formatAdError(err)}`;
       return false;
     }
   }
@@ -261,9 +403,11 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
     try {
       androidBridge.showBanner(config.adMob.bannerUnitId);
       nativeBannerRendered = true;
+      lastNativeError = null;
       return true;
-    } catch {
+    } catch (err) {
       nativeBannerRendered = false;
+      lastNativeError = `BridgeBanner: ${formatAdError(err)}`;
       return false;
     }
   }
@@ -339,6 +483,45 @@ export function markInterstitialAdShown(): void {
   }
 }
 
+export async function testNativeInterstitialNow(): Promise<{ok: boolean; message: string}> {
+  const config = getEffectiveAdsConfig();
+  const capAdMob = getCapacitorAdMob();
+  if (!capAdMob) {
+    return {ok: false, message: 'নেটিভ AdMob প্লাগইন পাওয়া যায়নি।'};
+  }
+  try {
+    if (!initialized) {
+      await initializePublisherAds();
+    }
+    if (!interstitialPrepared && capAdMob.prepareInterstitial) {
+      await capAdMob.prepareInterstitial({
+        adId: config.adMob.interstitialUnitId,
+        isTesting: config.useTestIds,
+      });
+      interstitialPrepared = true;
+    }
+    if (capAdMob.showInterstitial) {
+      await capAdMob.showInterstitial();
+      interstitialPrepared = false;
+      void capAdMob
+        .prepareInterstitial?.({
+          adId: config.adMob.interstitialUnitId,
+          isTesting: config.useTestIds,
+        })
+        .then(() => {
+          interstitialPrepared = true;
+        })
+        .catch(() => {});
+      return {ok: true, message: 'নেটিভ Interstitial বিজ্ঞাপন দেখানো হয়েছে।'};
+    }
+    return {ok: false, message: 'Interstitial মেথড অনুপলব্ধ।'};
+  } catch (err) {
+    const msg = formatAdError(err);
+    lastNativeError = `TestInterstitial: ${msg}`;
+    return {ok: false, message: msg};
+  }
+}
+
 export async function triggerInterstitialAd(onWebFallback: () => void): Promise<void> {
   if (!canShowInterstitialAd()) return;
   const config = getEffectiveAdsConfig();
@@ -346,17 +529,42 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showInterstitial) {
     try {
-      await capAdMob.showInterstitial();
-      markInterstitialAdShown();
-      if (capAdMob.prepareInterstitial) {
-        void capAdMob.prepareInterstitial({
+      if (!interstitialPrepared && capAdMob.prepareInterstitial) {
+        await capAdMob.prepareInterstitial({
           adId: config.adMob.interstitialUnitId,
           isTesting: config.useTestIds,
         });
+        interstitialPrepared = true;
+      }
+      await capAdMob.showInterstitial();
+      interstitialPrepared = false;
+      markInterstitialAdShown();
+      if (capAdMob.prepareInterstitial) {
+        void capAdMob
+          .prepareInterstitial({
+            adId: config.adMob.interstitialUnitId,
+            isTesting: config.useTestIds,
+          })
+          .then(() => {
+            interstitialPrepared = true;
+          })
+          .catch(() => {});
       }
       return;
-    } catch {
-      // fallback to web interstitial modal
+    } catch (err) {
+      interstitialPrepared = false;
+      lastNativeError = `InterstitialShow: ${formatAdError(err)}`;
+      if (capAdMob.prepareInterstitial) {
+        void capAdMob
+          .prepareInterstitial({
+            adId: config.adMob.interstitialUnitId,
+            isTesting: config.useTestIds,
+          })
+          .then(() => {
+            interstitialPrepared = true;
+          })
+          .catch(() => {});
+      }
     }
   }
 

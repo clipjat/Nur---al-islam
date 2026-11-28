@@ -18,11 +18,15 @@ import {
   hasValidAdSenseConfig,
 } from '../config/adsConfig';
 import {
+  NativeAdMobDiagnostics,
   applyAdminAdOverrides,
   getActiveAdsConfig,
+  getNativeAdMobDiagnostics,
   getStoredAdminAdOverrides,
   isNativeAdMobAvailable,
+  refreshNativeBanner,
   resetAdminAdOverrides,
+  testNativeInterstitialNow,
 } from '../services/adMobService';
 
 interface AdminAdSettingsProps {
@@ -38,6 +42,56 @@ interface AuthStatus {
   usingEnvPasscode: boolean;
 }
 
+const LOCAL_ADMIN_AUTH_KEY = 'noor_local_admin_auth_v1';
+
+interface StoredLocalAuth {
+  salt: string;
+  hash: string;
+}
+
+async function hashLocalPasscode(passcode: string, salt: string): Promise<string> {
+  const input = `${salt}:${passcode}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  let h1 = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h1 ^= input.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+  }
+  return `fb-${(h1 >>> 0).toString(16)}`;
+}
+
+function createRandomSalt(): string {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function readLocalAdminAuth(): StoredLocalAuth | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(LOCAL_ADMIN_AUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredLocalAuth>;
+    if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
+      return {salt: parsed.salt, hash: parsed.hash};
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
   isOpen,
   onClose,
@@ -46,6 +100,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
 }) => {
   // Admin bearer token kept strictly in React memory (never persisted to localStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'server' | 'local'>('server');
   const [authStatus, setAuthStatus] = useState<AuthStatus>({
     loading: true,
     configured: true,
@@ -56,6 +111,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
   const [showPasscode, setShowPasscode] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [submittingAuth, setSubmittingAuth] = useState(false);
+  const [nativeDiag, setNativeDiag] = useState<NativeAdMobDiagnostics>(() =>
+    getNativeAdMobDiagnostics()
+  );
 
   // Editable form state
   const [enabled, setEnabled] = useState(true);
@@ -149,13 +207,32 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setAuthError(null);
     setSaveMessage(null);
     loadFormFromActiveConfig();
+    setNativeDiag(getNativeAdMobDiagnostics());
+
+    if (isNativeAdMobAvailable()) {
+      const localAuth = readLocalAdminAuth();
+      setAuthMode('local');
+      setAuthStatus({
+        loading: false,
+        configured: Boolean(localAuth),
+        usingEnvPasscode: false,
+      });
+      return;
+    }
 
     let cancelled = false;
     setAuthStatus((prev) => ({...prev, loading: true}));
     fetch('/api/admin/auth/status')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Status failed'))))
-      .then((data: {configured?: boolean; usingEnvPasscode?: boolean}) => {
+      .then(async (res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('No backend server');
+        }
+        return (await res.json()) as {configured?: boolean; usingEnvPasscode?: boolean};
+      })
+      .then((data) => {
         if (cancelled) return;
+        setAuthMode('server');
         setAuthStatus({
           loading: false,
           configured: Boolean(data.configured),
@@ -164,12 +241,13 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
       })
       .catch(() => {
         if (cancelled) return;
+        const localAuth = readLocalAdminAuth();
+        setAuthMode('local');
         setAuthStatus({
           loading: false,
-          configured: true,
+          configured: Boolean(localAuth),
           usingEnvPasscode: false,
         });
-        setAuthError('অ্যাডমিন সার্ভারের সাথে সংযোগ পাওয়া যায়নি।');
       });
 
     return () => {
@@ -214,6 +292,29 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
 
     setSubmittingAuth(true);
     try {
+      if (authMode === 'local') {
+        const trimmedPass = passcode.trim();
+        const existing = readLocalAdminAuth();
+        if (!existing) {
+          const salt = createRandomSalt();
+          const hash = await hashLocalPasscode(trimmedPass, salt);
+          localStorage.setItem(LOCAL_ADMIN_AUTH_KEY, JSON.stringify({salt, hash}));
+        } else {
+          const candidateHash = await hashLocalPasscode(trimmedPass, existing.salt);
+          if (candidateHash !== existing.hash) {
+            setAuthError('অ্যাডমিন পাসওয়ার্ড সঠিক নয়।');
+            return;
+          }
+        }
+        setAdminToken('local-device-admin');
+        setAuthStatus((prev) => ({...prev, configured: true}));
+        setPasscode('');
+        setConfirmPasscode('');
+        loadFormFromActiveConfig();
+        setNativeDiag(getNativeAdMobDiagnostics());
+        return;
+      }
+
       const endpoint = authStatus.configured
         ? '/api/admin/auth/login'
         : '/api/admin/auth/claim';
@@ -241,8 +342,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
       setPasscode('');
       setConfirmPasscode('');
       loadFormFromActiveConfig();
+      setNativeDiag(getNativeAdMobDiagnostics());
     } catch {
-      setAuthError('সার্ভারে সংযোগ ব্যর্থ হয়েছে।');
+      setAuthError('পাসওয়ার্ড যাচাইয়ে সমস্যা হয়েছে।');
     } finally {
       setSubmittingAuth(false);
     }
@@ -336,6 +438,16 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
 
     setSaving(true);
     try {
+      if (authMode === 'local') {
+        await applyAdminAdOverrides(overrides);
+        setNativeDiag(getNativeAdMobDiagnostics());
+        setSaveMessage({
+          type: 'success',
+          text: 'আপনার AdMob / AdSense সেটিংস অ্যাপে সংরক্ষণ ও চালু করা হয়েছে।',
+        });
+        return;
+      }
+
       const res = await fetch('/api/admin/ad-settings', {
         method: 'PUT',
         headers: {
@@ -357,6 +469,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
       }
 
       await applyAdminAdOverrides(data.overrides || overrides);
+      setNativeDiag(getNativeAdMobDiagnostics());
       setSaveMessage({
         type: 'success',
         text: 'আপনার AdMob / AdSense আইডি সফলভাবে সংরক্ষণ করা হয়েছে।',
@@ -373,6 +486,14 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setSaving(true);
     setSaveMessage(null);
     try {
+      if (authMode === 'local') {
+        await resetAdminAdOverrides();
+        loadFormFromActiveConfig();
+        setNativeDiag(getNativeAdMobDiagnostics());
+        setSaveMessage({type: 'success', text: 'ডিফল্ট বিল্ড কনফিগারেশনে ফেরত নেওয়া হয়েছে।'});
+        return;
+      }
+
       const res = await fetch('/api/admin/ad-settings', {
         method: 'DELETE',
         headers: {Authorization: `Bearer ${adminToken}`},
@@ -384,6 +505,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
       }
       await resetAdminAdOverrides();
       loadFormFromActiveConfig();
+      setNativeDiag(getNativeAdMobDiagnostics());
       setSaveMessage({type: 'success', text: 'ডিফল্ট কোড কনফিগারেশনে ফেরত নেওয়া হয়েছে।'});
     } catch {
       setSaveMessage({type: 'error', text: 'রিসেট করা যায়নি।'});
@@ -585,7 +707,61 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                     >
                       Web AdSense: {hasWebAdSense ? 'সক্রিয় ✓' : 'সেট করা হয়নি'}
                     </span>
+                    {nativeAvailable && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md ${
+                          nativeDiag.bannerRendered
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
+                            : 'bg-white/80 text-stone-600 dark:bg-black/30 dark:text-stone-300'
+                        }`}
+                      >
+                        Native SDK: {nativeDiag.initialized ? 'চালু ✓' : 'অপেক্ষমাণ'} · ব্যানার:{' '}
+                        {nativeDiag.bannerRendered ? 'সক্রিয় ✓' : 'অপেক্ষমাণ'}
+                      </span>
+                    )}
                   </div>
+                  {nativeAvailable && (
+                    <div className="pt-2 space-y-2">
+                      {nativeDiag.lastError && (
+                        <p className="text-[11px] text-rose-700 dark:text-rose-300 font-mono break-all">
+                          SDK বার্তা: {nativeDiag.lastError}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await refreshNativeBanner();
+                            const diag = getNativeAdMobDiagnostics();
+                            setNativeDiag(diag);
+                            setSaveMessage({
+                              type: ok ? 'success' : 'error',
+                              text: ok
+                                ? 'নেটিভ AdMob ব্যানার রিফ্রেশ করা হয়েছে।'
+                                : diag.lastError || 'নেটিভ ব্যানার লোড করা যায়নি।',
+                            });
+                          }}
+                          className="min-h-[32px] px-3 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold"
+                        >
+                          নেটিভ ব্যানার রিফ্রেশ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await testNativeInterstitialNow();
+                            setNativeDiag(getNativeAdMobDiagnostics());
+                            setSaveMessage({
+                              type: res.ok ? 'success' : 'error',
+                              text: res.message,
+                            });
+                          }}
+                          className="min-h-[32px] px-3 rounded-lg border border-amber-400 dark:border-amber-700 bg-white/80 dark:bg-black/30 text-amber-900 dark:text-amber-200 text-[11px] font-semibold"
+                        >
+                          নেটিভ ইন্টারস্টিশিয়াল টেস্ট
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
