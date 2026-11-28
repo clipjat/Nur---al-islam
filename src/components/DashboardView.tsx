@@ -47,6 +47,7 @@ import {
   triggerRewardedAd,
 } from '../services/adMobService';
 import {AdBanner} from './AdBanner';
+import {DuaOfTheDayCard} from './DuaOfTheDayCard';
 
 interface DashboardViewProps {
   now: Date;
@@ -464,6 +465,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </section>
+      )}
+
+      {/* Dua of the Day & Daily Amal Notification Card */}
+      {widgets.showDuaOfTheDay !== false && (
+        <DuaOfTheDayCard timeZone={city.timeZone} onNavigate={onNavigate} />
       )}
 
       {/* Middle 2-Column Personalized Grid: Ilm & Amal Shortcuts + Amal Tracker */}

@@ -136,10 +136,20 @@ export interface TasbihDayLog {
 export interface DashboardWidgetsConfig {
   showPrayerArc: boolean;
   showSpecialAmal: boolean;
+  showDuaOfTheDay: boolean;
   showAmalTracker: boolean;
   showTasbihSummary: boolean;
   showDailyHadith: boolean;
   showQuickGrid: boolean;
+}
+
+export type DailyAmalReminderType = 'both' | 'dua' | 'surah';
+
+export interface DailyAmalReminderConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  type: DailyAmalReminderType;
 }
 
 export type BuiltinAlarmSound = 'azan-chime' | 'gentle-bell' | 'silent';

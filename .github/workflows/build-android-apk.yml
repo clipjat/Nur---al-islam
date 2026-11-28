@@ -46,12 +46,13 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
 
-      - name: Add Capacitor Android & AdMob Plugin
+      - name: Add Capacitor Android, AdMob & Local Notifications Plugins
         run: |
-          npm install --legacy-peer-deps @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor-community/admob@^6.0.0
+          npm install --legacy-peer-deps @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor-community/admob@^6.0.0 @capacitor/local-notifications@^6.1.0
           npx cap add android
           npx cap sync android
           grep -q "AdMob" android/app/src/main/assets/capacitor.plugins.json
+          grep -q "LocalNotifications" android/app/src/main/assets/capacitor.plugins.json
           grep -q "admob" android/capacitor.settings.gradle
 
       - name: Apply Custom Islamic App Icon to Android APK
@@ -107,6 +108,12 @@ jobs:
             }
             if (!xml.includes("ACCESS_NETWORK_STATE")) {
               xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />`);
+            }
+            if (!xml.includes("POST_NOTIFICATIONS")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />`);
+            }
+            if (!xml.includes("RECEIVE_BOOT_COMPLETED")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />`);
             }
             if (!xml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
               xml = xml.replace("</application>", `    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}"/>\n    </application>`);

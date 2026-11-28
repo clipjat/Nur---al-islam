@@ -1,8 +1,13 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Check, Copy, Heart, Search, X} from 'lucide-react';
 import {DAILY_DUAS} from '../data/duasAndZikr';
 import {DuaItem} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
+import {
+  DUA_FAVORITES_EVENT,
+  loadDuaFavorites,
+  toggleDuaFavoriteById,
+} from '../utils/dailyAmalReminder';
 
 const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'সবগুলো',
@@ -23,14 +28,17 @@ export const DuasView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('noor_dua_favorites');
-      return saved ? JSON.parse(saved) : ['morning-2', 'forgiveness-1', 'salah-4'];
-    } catch {
-      return ['morning-2', 'forgiveness-1', 'salah-4'];
-    }
-  });
+  const [favorites, setFavorites] = useState<string[]>(() => loadDuaFavorites());
+
+  useEffect(() => {
+    const sync = () => setFavorites(loadDuaFavorites());
+    window.addEventListener(DUA_FAVORITES_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(DUA_FAVORITES_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {'সবগুলো': DAILY_DUAS.length};
@@ -41,11 +49,7 @@ export const DuasView: React.FC = () => {
   }, []);
 
   const toggleFavorite = (id: string) => {
-    setFavorites((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      localStorage.setItem('noor_dua_favorites', JSON.stringify(next));
-      return next;
-    });
+    setFavorites(toggleDuaFavoriteById(id));
   };
 
   const handleCopy = async (dua: DuaItem) => {

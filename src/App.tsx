@@ -54,6 +54,12 @@ import {
   stopPrayerAlarmSound,
   unlockAlarmAudio,
 } from './utils/prayerAlarm';
+import {
+  checkAndTriggerWebDailyReminder,
+  loadDailyReminderConfig,
+  registerNativeNotificationTapListener,
+  syncNativeDailyAmalSchedule,
+} from './utils/dailyAmalReminder';
 import {PRESET_CITIES, calculatePrayerSchedule} from './utils/prayerTimes';
 import {PublisherAdsConfig} from './config/adsConfig';
 import {
@@ -81,6 +87,7 @@ const DEFAULT_PREFS: UserPreferences = {
   widgets: {
     showPrayerArc: true,
     showSpecialAmal: true,
+    showDuaOfTheDay: true,
     showQuickGrid: true,
     showAmalTracker: true,
     showTasbihSummary: true,
@@ -431,6 +438,31 @@ export default function App() {
       }
     }
   }, [now, schedule.sehriEnd, schedule.iftar, todayKey, currentCity.nameBn, prefs.ramadanAlarmConfig]);
+
+  // Keep native 7-day daily Dua/Surah notification schedule refreshed & handle tap routing
+  useEffect(() => {
+    const cfg = loadDailyReminderConfig();
+    if (cfg.enabled) {
+      void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone);
+    }
+    let cleanupTap: (() => void) | undefined;
+    void registerNativeNotificationTapListener((tab, surahId) => {
+      if (surahId) setQuranInitialSurah(surahId);
+      setActiveTab(tab);
+    }).then((fn) => {
+      cleanupTap = fn;
+    });
+    return () => {
+      cleanupTap?.();
+    };
+  }, [currentCity.timeZone]);
+
+  // Web/PWA fallback daily Dua/Surah reminder check
+  useEffect(() => {
+    const cfg = loadDailyReminderConfig();
+    if (!cfg.enabled) return;
+    void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone);
+  }, [now, currentCity.timeZone]);
 
   const handleTestAlarm = useCallback(async () => {
     await unlockAlarmAudio();
