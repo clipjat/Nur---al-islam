@@ -293,6 +293,79 @@ export function isNativeBannerActive(): boolean {
   return nativeBannerRendered;
 }
 
+let listenersAttached = false;
+
+function attachNativeAdMobListeners(): void {
+  if (listenersAttached || typeof window === 'undefined') return;
+  const cap = window.Capacitor as
+    | (CapacitorRuntime & {
+        toNative?: (
+          pluginName: string,
+          methodName: string,
+          options: Record<string, unknown>,
+          storedCallback: {callback: (data: Record<string, unknown>) => void}
+        ) => void;
+      })
+    | undefined;
+  const existingPlugin = cap?.Plugins?.AdMob as
+    | (CapacitorAdMobPlugin & {
+        addListener?: (
+          eventName: string,
+          cb: (data: Record<string, unknown>) => void
+        ) => void;
+      })
+    | undefined;
+
+  const listen = (
+    eventName: string,
+    cb: (data: Record<string, unknown>) => void
+  ) => {
+    try {
+      if (typeof existingPlugin?.addListener === 'function') {
+        existingPlugin.addListener(eventName, cb);
+      } else if (typeof cap?.toNative === 'function') {
+        cap.toNative('AdMob', 'addListener', {eventName}, {callback: cb});
+      }
+    } catch {
+      // ignore listener registration failure
+    }
+  };
+
+  listenersAttached = true;
+
+  listen('bannerAdLoaded', () => {
+    nativeBannerRendered = true;
+    lastNativeError = null;
+    notifyAdsConfigUpdated();
+  });
+
+  listen('bannerAdFailedToLoad', (data) => {
+    nativeBannerRendered = false;
+    const code = data?.code !== undefined ? ` (Code ${String(data.code)})` : '';
+    const msg =
+      typeof data?.message === 'string' && data.message
+        ? data.message
+        : 'Banner failed to load';
+    lastNativeError = `Banner${code}: ${msg}`;
+    notifyAdsConfigUpdated();
+  });
+
+  listen('interstitialAdLoaded', () => {
+    interstitialPrepared = true;
+    lastNativeError = null;
+  });
+
+  listen('interstitialAdFailedToLoad', (data) => {
+    interstitialPrepared = false;
+    const code = data?.code !== undefined ? ` (Code ${String(data.code)})` : '';
+    const msg =
+      typeof data?.message === 'string' && data.message
+        ? data.message
+        : 'Interstitial failed to load';
+    lastNativeError = `Interstitial${code}: ${msg}`;
+  });
+}
+
 export async function initializePublisherAds(): Promise<void> {
   const config = getEffectiveAdsConfig();
   if (typeof window === 'undefined') return;
@@ -303,6 +376,7 @@ export async function initializePublisherAds(): Promise<void> {
 
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.initialize) {
+    attachNativeAdMobListeners();
     try {
       await capAdMob.initialize({
         initializeForTesting: config.useTestIds,

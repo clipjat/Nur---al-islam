@@ -48,9 +48,11 @@ jobs:
 
       - name: Add Capacitor Android & AdMob Plugin
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor-community/admob@^6.0.0
+          npm install --legacy-peer-deps @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor-community/admob@^6.0.0
           npx cap add android
           npx cap sync android
+          grep -q "AdMob" android/app/src/main/assets/capacitor.plugins.json
+          grep -q "admob" android/capacitor.settings.gradle
 
       - name: Configure AdMob App ID & Location Permissions in AndroidManifest.xml
         env:
