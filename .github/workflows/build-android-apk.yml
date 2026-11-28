@@ -25,8 +25,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify Android SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Install web dependencies & build dist
         env:
@@ -50,16 +56,20 @@ jobs:
         env:
           ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID }}
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          APP_ID="${ADMOB_APP_ID:-ca-app-pub-3940256099942544~3347511713}"
-          if [ -f "$MANIFEST" ]; then
-            if ! grep -q "ACCESS_FINE_LOCATION" "$MANIFEST"; then
-              sed -i 's|<manifest[^>]*>|&\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />|' "$MANIFEST"
-            fi
-            if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MANIFEST"; then
-              sed -i "s|</application>|    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${APP_ID}\"/>\n    </application>|" "$MANIFEST"
-            fi
-          fi
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            if (!fs.existsSync(manifestPath)) process.exit(0);
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const appId = process.env.ADMOB_APP_ID || "ca-app-pub-3940256099942544~3347511713";
+            if (!xml.includes("ACCESS_FINE_LOCATION")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />`);
+            }
+            if (!xml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
+              xml = xml.replace("</application>", `    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}"/>\n    </application>`);
+            }
+            fs.writeFileSync(manifestPath, xml, "utf8");
+          '
 
       - name: Build Debug APK
         working-directory: android
