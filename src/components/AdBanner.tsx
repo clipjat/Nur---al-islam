@@ -500,12 +500,15 @@ export const AppOpenAdModal: React.FC<{
     >
       <div className="max-w-lg w-full mx-auto flex items-center justify-between pt-2">
         <div className="flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center text-sm shadow-sm">
-            নূর
-          </span>
+          <img
+            src="/pwa-192x192.png"
+            alt="Nur - al islam"
+            referrerPolicy="no-referrer"
+            className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0"
+          />
           <div>
             <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
-              নূর · আল-ইসলাম
+              Nur - al islam
             </p>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">বিজ্ঞাপন</p>
           </div>
@@ -567,7 +570,7 @@ export const AppOpenAdModal: React.FC<{
       </div>
 
       <p className="text-center text-[11px] text-stone-400 pb-2">
-        নূর ইসলামিক ড্যাশবোর্ড চালু হচ্ছে
+        Nur - al islam চালু হচ্ছে
       </p>
     </div>
   );

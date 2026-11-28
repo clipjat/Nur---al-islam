@@ -705,13 +705,19 @@ export default function App() {
       {/* Clean 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 h-12 lg:h-16 border-b border-stone-200/90 dark:border-emerald-950/70 bg-white/90 dark:bg-[#0E1714]/90 backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
+          {/* Zone 1: Brand Logo & Wordmark */}
           <button
             type="button"
             onClick={() => handleNavigate('dashboard')}
-            className="text-lg sm:text-xl font-bold tracking-tight text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 text-lg sm:text-xl font-bold tracking-tight text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            নূর · আল-ইসলাম
+            <img
+              src="/pwa-192x192.png"
+              alt="Nur - al islam"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 lg:w-9 lg:h-9 rounded-xl object-cover border border-emerald-700/20 shadow-sm shrink-0"
+            />
+            <span>Nur - al islam</span>
           </button>
 
           {/* Zone 2: 5 concise single-line text nav links */}

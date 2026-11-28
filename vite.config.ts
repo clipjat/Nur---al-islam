@@ -28,8 +28,8 @@ export default defineConfig(({mode}) => {
         ],
         manifest: {
           id: '/',
-          name: 'নূর · আল-ইসলাম',
-          short_name: 'নূর ইসলাম',
+          name: 'Nur - al islam',
+          short_name: 'Nur - al islam',
           description:
             'নামাজের সময়সূচী, কিবলা নির্দেশনা, কুরআন তিলাওয়াত, জিকির, প্রতিদিনের দোয়া ও রমজান ক্যালেন্ডারের আধুনিক বাংলা ইসলামিক অ্যাপ।',
           theme_color: '#065f46',

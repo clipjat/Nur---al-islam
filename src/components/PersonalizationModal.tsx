@@ -385,7 +385,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             className="text-[11px] text-stone-400 dark:text-stone-500 select-none cursor-default"
             tabIndex={-1}
           >
-            নূর · আল-ইসলাম v1.0
+            Nur - al islam v1.0
           </button>
           <button
             type="button"

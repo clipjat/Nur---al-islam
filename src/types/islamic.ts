@@ -89,6 +89,8 @@ export interface DuaItem {
     | 'ঘুম ও জাগ্রত'
     | 'খাবার ও সফর'
     | 'ক্ষমা ও সুরক্ষা'
+    | 'ঘর ও পরিবার'
+    | 'সুস্থতা ও ইলম'
     | 'রোজা ও ইফতার';
   titleBn: string;
   arabic: string;

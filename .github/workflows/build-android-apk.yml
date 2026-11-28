@@ -54,6 +54,33 @@ jobs:
           grep -q "AdMob" android/app/src/main/assets/capacitor.plugins.json
           grep -q "admob" android/capacitor.settings.gradle
 
+      - name: Apply Custom Islamic App Icon to Android APK
+        run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+          fi
+          SRC_ICON="public/pwa-512x512.png"
+          MASK_ICON="public/pwa-maskable-512x512.png"
+          RES_DIR="android/app/src/main/res"
+          set -- "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"
+          for entry in "$@"; do
+            density="${entry%%:*}"
+            rest="${entry#*:}"
+            size="${rest%%:*}"
+            fg_size="${rest#*:}"
+            dir="$RES_DIR/mipmap-$density"
+            mkdir -p "$dir"
+            convert "$SRC_ICON" -resize "${size}x${size}!" "$dir/ic_launcher.png"
+            convert "$SRC_ICON" -resize "${size}x${size}!" \( +clone -threshold -1 -negate -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
+            convert "$MASK_ICON" -resize "${fg_size}x${fg_size}!" "$dir/ic_launcher_foreground.png"
+          done
+          if [ -f "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" ]; then
+            sed -i 's/@color\/ic_launcher_background/#064E3B/g' "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" || true
+          fi
+          if [ -f "$RES_DIR/values/ic_launcher_background.xml" ]; then
+            sed -i 's/#FFFFFF/#064E3B/Ig' "$RES_DIR/values/ic_launcher_background.xml" || true
+          fi
+
       - name: Configure AdMob App ID & Location Permissions in AndroidManifest.xml
         env:
           ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID }}
