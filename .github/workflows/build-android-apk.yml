@@ -71,14 +71,60 @@ jobs:
             fs.writeFileSync(manifestPath, xml, "utf8");
           '
 
-      - name: Build Debug APK
+      - name: Build & Sign Release APK
         working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            echo "Unsigned release APK not found!"
+            exit 1
+          fi
+
+          BUILD_TOOLS_VER=$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VER"
+          echo "Using Android build-tools: $BUILD_TOOLS"
+
+          KS_FILE="/tmp/noor-release.keystore"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KS_FILE"
+            KS_PASS="${KEYSTORE_PASS}"
+            ALIAS="${KEY_ALIAS}"
+            K_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+          else
+            KS_PASS="noorislam2026"
+            ALIAS="noor_key"
+            K_PASS="noorislam2026"
+            keytool -genkeypair -v -keystore "$KS_FILE" -storetype PKCS12 \
+              -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$K_PASS" \
+              -dname "CN=Noor Al-Islam, OU=Mobile, O=Noor, L=Dhaka, ST=Dhaka, C=BD"
+          fi
+
+          mkdir -p app/build/outputs/apk/signed
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" app/build/outputs/apk/signed/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KS_FILE" \
+            --ks-key-alias "$ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$K_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out app/build/outputs/apk/signed/noor-al-islam-signed.apk \
+            app/build/outputs/apk/signed/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/signed/noor-al-islam-signed.apk
+          rm -f "$KS_FILE"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: noor-islam-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/signed/noor-al-islam-signed.apk
