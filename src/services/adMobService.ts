@@ -70,10 +70,57 @@ export interface NativeAdMobDiagnostics {
   lastError: string | null;
 }
 
+export type TrackedAdFormat = 'banner' | 'interstitial' | 'appOpen' | 'rewarded';
+
+export type TrackedAdSource = 'native' | 'adsense' | 'fallback';
+
+export interface AdFormatMetrics {
+  requests: number;
+  impressions: number;
+  failures: number;
+  lastError: string | null;
+  lastRequestAt: number | null;
+  lastImpressionAt: number | null;
+  lastSource: TrackedAdSource | null;
+}
+
+export interface AdFormatDebugRow extends AdFormatMetrics {
+  format: TrackedAdFormat;
+  labelBn: string;
+  enabled: boolean;
+  unitId: string;
+  isTestUnitId: boolean;
+  fillRatePct: number;
+  readyState: 'serving' | 'ready' | 'cooldown' | 'blocked' | 'no-fill' | 'web-only';
+  statusBadgeBn: string;
+  diagnosticNotesBn: string[];
+  cooldownRemainingSeconds: number;
+}
+
+export interface AdAnalyticsDashboardSnapshot {
+  startedAt: number;
+  updatedAt: number;
+  isNative: boolean;
+  initialized: boolean;
+  masterEnabled: boolean;
+  useTestIds: boolean;
+  adFreeRemainingMinutes: number;
+  tabSwitchesSinceReset: number;
+  interstitialEveryTabSwitches: number;
+  totalRequests: number;
+  totalImpressions: number;
+  totalFailures: number;
+  overallFillRatePct: number;
+  formats: AdFormatDebugRow[];
+  nonBannerSummaryReasonsBn: string[];
+}
+
 const APP_OPEN_LAST_SHOWN_KEY = 'noor_admob_app_open_last_ts';
 const INTERSTITIAL_LAST_SHOWN_KEY = 'noor_admob_interstitial_last_ts';
 const AD_FREE_UNTIL_KEY = 'noor_admob_adfree_until_ts';
+const AD_ANALYTICS_STORAGE_KEY = 'noor_ad_analytics_v1';
 export const ADS_CONFIG_UPDATED_EVENT = 'noor:ads-config-updated';
+export const ADS_ANALYTICS_UPDATED_EVENT = 'noor:ads-analytics-updated';
 
 let initialized = false;
 let nativeBannerRendered = false;
@@ -84,6 +131,198 @@ let rewardedPrepared = false;
 let lastNativeError: string | null = null;
 let cachedNativePromiseProxy: CapacitorAdMobPlugin | null = null;
 let listenersAttached = false;
+let lastRewardedImpressionTs = 0;
+
+interface StoredAdAnalytics {
+  version: number;
+  startedAt: number;
+  updatedAt: number;
+  tabSwitchesSinceReset: number;
+  formats: Record<TrackedAdFormat, AdFormatMetrics>;
+}
+
+function createEmptyFormatMetrics(): AdFormatMetrics {
+  return {
+    requests: 0,
+    impressions: 0,
+    failures: 0,
+    lastError: null,
+    lastRequestAt: null,
+    lastImpressionAt: null,
+    lastSource: null,
+  };
+}
+
+function createEmptyAnalyticsStore(): StoredAdAnalytics {
+  const now = Date.now();
+  return {
+    version: 1,
+    startedAt: now,
+    updatedAt: now,
+    tabSwitchesSinceReset: 0,
+    formats: {
+      banner: createEmptyFormatMetrics(),
+      interstitial: createEmptyFormatMetrics(),
+      appOpen: createEmptyFormatMetrics(),
+      rewarded: createEmptyFormatMetrics(),
+    },
+  };
+}
+
+function sanitizeMetrics(raw: unknown): AdFormatMetrics {
+  if (!raw || typeof raw !== 'object') return createEmptyFormatMetrics();
+  const obj = raw as Record<string, unknown>;
+  const num = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+  const ts = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+  const source =
+    obj.lastSource === 'native' || obj.lastSource === 'adsense' || obj.lastSource === 'fallback'
+      ? obj.lastSource
+      : null;
+  return {
+    requests: num(obj.requests),
+    impressions: num(obj.impressions),
+    failures: num(obj.failures),
+    lastError: typeof obj.lastError === 'string' && obj.lastError ? obj.lastError.slice(0, 240) : null,
+    lastRequestAt: ts(obj.lastRequestAt),
+    lastImpressionAt: ts(obj.lastImpressionAt),
+    lastSource: source,
+  };
+}
+
+function readAnalyticsStore(): StoredAdAnalytics {
+  if (typeof window === 'undefined') return createEmptyAnalyticsStore();
+  try {
+    const raw = localStorage.getItem(AD_ANALYTICS_STORAGE_KEY);
+    if (!raw) return createEmptyAnalyticsStore();
+    const parsed = JSON.parse(raw) as Partial<StoredAdAnalytics>;
+    const empty = createEmptyAnalyticsStore();
+    return {
+      version: 1,
+      startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : empty.startedAt,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : empty.updatedAt,
+      tabSwitchesSinceReset:
+        typeof parsed.tabSwitchesSinceReset === 'number' &&
+        Number.isFinite(parsed.tabSwitchesSinceReset) &&
+        parsed.tabSwitchesSinceReset >= 0
+          ? Math.floor(parsed.tabSwitchesSinceReset)
+          : 0,
+      formats: {
+        banner: sanitizeMetrics(parsed.formats?.banner),
+        interstitial: sanitizeMetrics(parsed.formats?.interstitial),
+        appOpen: sanitizeMetrics(parsed.formats?.appOpen),
+        rewarded: sanitizeMetrics(parsed.formats?.rewarded),
+      },
+    };
+  } catch {
+    return createEmptyAnalyticsStore();
+  }
+}
+
+function writeAnalyticsStore(store: StoredAdAnalytics): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(AD_ANALYTICS_STORAGE_KEY, JSON.stringify(store));
+    window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function recordAdEvent(
+  format: TrackedAdFormat,
+  kind: 'request' | 'impression' | 'failure',
+  options?: {source?: TrackedAdSource; error?: string}
+): void {
+  const store = readAnalyticsStore();
+  const entry = store.formats[format];
+  const now = Date.now();
+  if (kind === 'request') {
+    entry.requests += 1;
+    entry.lastRequestAt = now;
+  } else if (kind === 'impression') {
+    if (entry.requests === 0) {
+      entry.requests = 1;
+      entry.lastRequestAt = now;
+    }
+    entry.impressions += 1;
+    entry.lastImpressionAt = now;
+    entry.lastError = null;
+  } else {
+    if (entry.requests === 0) {
+      entry.requests = 1;
+      entry.lastRequestAt = now;
+    }
+    entry.failures += 1;
+    if (options?.error) {
+      entry.lastError = options.error.slice(0, 240);
+    }
+  }
+  if (options?.source) {
+    entry.lastSource = options.source;
+  }
+  store.updatedAt = now;
+  writeAnalyticsStore(store);
+}
+
+export function recordWebAdDisplay(
+  format: 'banner' | 'interstitial' | 'appOpen',
+  source: 'adsense' | 'fallback'
+): void {
+  recordAdEvent(format, 'request', {source});
+  recordAdEvent(format, 'impression', {source});
+}
+
+export function recordTabSwitchForAds(): void {
+  const store = readAnalyticsStore();
+  store.tabSwitchesSinceReset += 1;
+  store.updatedAt = Date.now();
+  writeAnalyticsStore(store);
+}
+
+export function resetAdAnalytics(): AdAnalyticsDashboardSnapshot {
+  const fresh = createEmptyAnalyticsStore();
+  writeAnalyticsStore(fresh);
+  return getAdAnalyticsSnapshot();
+}
+
+export function subscribeToAdAnalytics(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => listener();
+  window.addEventListener(ADS_ANALYTICS_UPDATED_EVENT, handler);
+  window.addEventListener(ADS_CONFIG_UPDATED_EVENT, handler);
+  return () => {
+    window.removeEventListener(ADS_ANALYTICS_UPDATED_EVENT, handler);
+    window.removeEventListener(ADS_CONFIG_UPDATED_EVENT, handler);
+  };
+}
+
+function getAppOpenCooldownRemainingSeconds(config: PublisherAdsConfig): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(APP_OPEN_LAST_SHOWN_KEY);
+    if (!raw) return 0;
+    const elapsedMs = Date.now() - Number(raw);
+    const cooldownMs = config.placements.appOpenCooldownMinutes * 60 * 1000;
+    return elapsedMs < cooldownMs ? Math.ceil((cooldownMs - elapsedMs) / 1000) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function getInterstitialCooldownRemainingSeconds(config: PublisherAdsConfig): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = sessionStorage.getItem(INTERSTITIAL_LAST_SHOWN_KEY);
+    if (!raw) return 0;
+    const elapsedMs = Date.now() - Number(raw);
+    const cooldownMs = config.placements.interstitialCooldownSeconds * 1000;
+    return elapsedMs < cooldownMs ? Math.ceil((cooldownMs - elapsedMs) / 1000) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function isCapacitorNative(): boolean {
   if (typeof window === 'undefined') return false;
@@ -213,6 +452,266 @@ export function getNativeAdMobDiagnostics(): NativeAdMobDiagnostics {
     interstitialPrepared,
     rewardedPrepared,
     lastError: lastNativeError,
+  };
+}
+
+function computeFillRate(requests: number, impressions: number): number {
+  if (requests <= 0) return 0;
+  const pct = (impressions / requests) * 100;
+  return Math.min(100, Math.round(pct * 10) / 10);
+}
+
+function isOfficialTestUnitId(unitId: string): boolean {
+  return unitId.startsWith('ca-app-pub-3940256099942544');
+}
+
+export function getAdAnalyticsSnapshot(): AdAnalyticsDashboardSnapshot {
+  const config = getEffectiveAdsConfig();
+  const store = readAnalyticsStore();
+  const isNative = isNativeAdMobAvailable();
+  const adFreeMin = getAdFreeRemainingMinutes();
+  const hasWebFallback = config.enableWebFallbackCreative && config.fallbackCreatives.length > 0;
+  const hasAdSenseClient = /^ca-pub-\d{10,20}$/.test(config.adSense.clientId.trim());
+
+  const appOpenCooldown = getAppOpenCooldownRemainingSeconds(config);
+  const interstitialCooldown = getInterstitialCooldownRemainingSeconds(config);
+  const everyTabs = Math.max(1, config.placements.interstitialEveryTabSwitches);
+  const modTabs = store.tabSwitchesSinceReset % everyTabs;
+  const tabsRemaining = modTabs === 0 && store.tabSwitchesSinceReset > 0 ? 0 : everyTabs - modTabs;
+
+  const buildRow = (
+    format: TrackedAdFormat,
+    labelBn: string,
+    enabled: boolean,
+    unitId: string,
+    cooldownRemainingSeconds: number
+  ): AdFormatDebugRow => {
+    const m = store.formats[format];
+    const fillRatePct = computeFillRate(m.requests, m.impressions);
+    const notes: string[] = [];
+    let readyState: AdFormatDebugRow['readyState'] = 'ready';
+    let statusBadgeBn = 'প্রস্তুত';
+
+    if (!config.enabled) {
+      readyState = 'blocked';
+      statusBadgeBn = 'বন্ধ (মাস্টার)';
+      notes.push('মূল বিজ্ঞাপন সুইচ বন্ধ রয়েছে।');
+    } else if (!enabled) {
+      readyState = 'blocked';
+      statusBadgeBn = 'প্লেসমেন্ট বন্ধ';
+      notes.push('এই বিজ্ঞাপনের প্লেসমেন্ট চেকবক্স বন্ধ আছে।');
+    } else if (adFreeMin > 0 && format !== 'rewarded') {
+      readyState = 'blocked';
+      statusBadgeBn = 'অ্যাড-ফ্রি মোড';
+      notes.push(`রিওয়ার্ডেড অ্যাড-ফ্রি মোড চালু (আর ${adFreeMin} মি. বাকি)।`);
+    } else if (!unitId) {
+      readyState = 'blocked';
+      statusBadgeBn = 'আইডি সেট নেই';
+      notes.push('AdMob Unit ID খালি রয়েছে।');
+    }
+
+    if (m.lastError && /code\s*3|no\s*fill/i.test(m.lastError)) {
+      if (readyState === 'ready') {
+        readyState = 'no-fill';
+        statusBadgeBn = 'No Fill (Code 3)';
+      }
+      notes.push(
+        'Google AdMob থেকে Code 3 (No fill) এসেছে — নতুন/অননুমোদিত AdMob অ্যাপে বা কম ইনভেন্টরিতে লাইভ অ্যাড নাও আসতে পারে।'
+      );
+    } else if (m.lastError) {
+      notes.push(`সর্বশেষ SDK ত্রুটি: ${m.lastError}`);
+    }
+
+    if (format === 'banner') {
+      if (isNative) {
+        if (nativeBannerRendered && readyState === 'ready') {
+          readyState = 'serving';
+          statusBadgeBn = 'চালু ✓';
+        }
+      } else {
+        const hasAdSenseBanner =
+          hasAdSenseClient && /^\d{6,16}$/.test(config.adSense.bannerSlotId.trim());
+        if (!hasAdSenseBanner && !hasWebFallback) {
+          readyState = 'web-only';
+          statusBadgeBn = 'ওয়েব প্রিভিউ';
+          notes.push('ওয়েবে AdSense বা প্রোমো ব্যানার না থাকলে কেবল Android APK-তে ব্যানার দেখাবে।');
+        } else if (readyState === 'ready') {
+          readyState = 'serving';
+          statusBadgeBn = hasAdSenseBanner ? 'AdSense প্রস্তুত' : 'ওয়েব ব্যানার চালু';
+        }
+      }
+    }
+
+    if (format === 'interstitial') {
+      if (isNative) {
+        if (interstitialPrepared && readyState === 'ready') {
+          statusBadgeBn = 'লোড ও প্রস্তুত ✓';
+        } else if (!interstitialPrepared && readyState === 'ready') {
+          statusBadgeBn = 'লোড অপেক্ষমাণ';
+          notes.push('নেটিভ Interstitial এখনো প্রি-লোড হয়নি বা রিলোড হচ্ছে।');
+        }
+      } else {
+        const hasAdSenseInt =
+          hasAdSenseClient && /^\d{6,16}$/.test(config.adSense.interstitialSlotId.trim());
+        if (!hasAdSenseInt && !hasWebFallback) {
+          readyState = 'web-only';
+          statusBadgeBn = 'APK প্রয়োজন';
+          notes.push(
+            'ওয়েব মোডে AdSense Interstitial Slot বা প্রোমো ব্যানার চালু নেই; AdMob শুধু Android APK-তে চলে।'
+          );
+        }
+      }
+      if (cooldownRemainingSeconds > 0 && readyState !== 'blocked') {
+        readyState = 'cooldown';
+        statusBadgeBn = `বিরতি ${cooldownRemainingSeconds} সে.`;
+        notes.push(`কুলডাউন সক্রিয়: আর ${cooldownRemainingSeconds} সেকেন্ড পর আবার দেখানো যাবে।`);
+      }
+      notes.push(
+        `ট্যাব পরিবর্তন অগ্রগতি: প্রতি ${everyTabs} ট্যাবে একবার (এখন পর্যন্ত ${store.tabSwitchesSinceReset} বার, পরবর্তী ট্রিগারে ${tabsRemaining} ট্যাব বাকি)।`
+      );
+    }
+
+    if (format === 'appOpen') {
+      if (cooldownRemainingSeconds > 0 && readyState !== 'blocked') {
+        readyState = 'cooldown';
+        statusBadgeBn = `বিরতি ${Math.ceil(cooldownRemainingSeconds / 60)} মি.`;
+        notes.push(
+          `App Open বিরতি: আর ${cooldownRemainingSeconds} সেকেন্ড (প্রতি ${config.placements.appOpenCooldownMinutes} মিনিটে ১ বার)।`
+        );
+      }
+      if (isNative) {
+        notes.push(
+          'Capacitor প্লাগইনে App Open সময়মতো Interstitial ইঞ্জিন দিয়ে চালিত হয় (অ্যাপ চালুর ১.২ সেকেন্ড পর বা ব্যাকগ্রাউন্ড থেকে ফিরলে)।'
+        );
+      } else {
+        const hasAdSenseOpen =
+          hasAdSenseClient && /^\d{6,16}$/.test(config.adSense.appOpenSlotId.trim());
+        if (!hasAdSenseOpen && !hasWebFallback) {
+          readyState = 'web-only';
+          statusBadgeBn = 'APK প্রয়োজন';
+          notes.push('ওয়েব প্রিভিউতে App Open AdSense/প্রোমো সক্রিয় নয়।');
+        }
+      }
+    }
+
+    if (format === 'rewarded') {
+      if (isNative) {
+        if (rewardedPrepared && readyState === 'ready') {
+          readyState = 'serving';
+          statusBadgeBn = 'প্রস্তুত ✓';
+        } else if (readyState === 'ready') {
+          statusBadgeBn = 'লোড অপেক্ষমাণ';
+          notes.push('Rewarded ভিডিও ব্যবহারকারী ড্যাশবোর্ডের বাটনে ক্লিক করলে চলে; এখনো প্রিলোড হয়নি।');
+        }
+      } else {
+        readyState = 'web-only';
+        statusBadgeBn = 'ওয়েবে অটো-রিওয়ার্ড';
+        notes.push(
+          'ওয়েব ব্রাউজারে Google Rewarded ভিডিও SDK চলে না — শুধু বাটনে ক্লিক করলে ১৫ মিনিট অ্যাড-ফ্রি মোড চালু হয়।'
+        );
+      }
+    }
+
+    return {
+      format,
+      labelBn,
+      enabled,
+      unitId,
+      isTestUnitId: isOfficialTestUnitId(unitId),
+      fillRatePct,
+      readyState,
+      statusBadgeBn,
+      diagnosticNotesBn: notes,
+      cooldownRemainingSeconds,
+      ...m,
+    };
+  };
+
+  const rows: AdFormatDebugRow[] = [
+    buildRow('banner', 'Banner (ব্যানার)', config.placements.showBottomBanner, config.adMob.bannerUnitId, 0),
+    buildRow(
+      'interstitial',
+      'Interstitial (পূর্ণ-স্ক্রিন)',
+      config.placements.showInterstitial,
+      config.adMob.interstitialUnitId,
+      interstitialCooldown
+    ),
+    buildRow(
+      'appOpen',
+      'App Open (অ্যাপ শুরুতে)',
+      config.placements.showAppOpenAd,
+      config.adMob.appOpenUnitId,
+      appOpenCooldown
+    ),
+    buildRow(
+      'rewarded',
+      'Rewarded (রিওয়ার্ড ভিডিও)',
+      Boolean(config.adMob.rewardedUnitId),
+      config.adMob.rewardedUnitId,
+      0
+    ),
+  ];
+
+  const totalRequests = rows.reduce((sum, r) => sum + r.requests, 0);
+  const totalImpressions = rows.reduce((sum, r) => sum + r.impressions, 0);
+  const totalFailures = rows.reduce((sum, r) => sum + r.failures, 0);
+
+  const nonBannerSummaryReasonsBn: string[] = [];
+  if (!config.enabled) {
+    nonBannerSummaryReasonsBn.push('সম্পূর্ণ বিজ্ঞাপন সিস্টেম বন্ধ করা আছে।');
+  } else {
+    if (adFreeMin > 0) {
+      nonBannerSummaryReasonsBn.push(
+        `বর্তমানে রিওয়ার্ডেড অ্যাড-ফ্রি মোড চালু (${adFreeMin} মিনিট বাকি), তাই Interstitial ও App Open সাময়িকভাবে বন্ধ।`
+      );
+    }
+    if (!isNative) {
+      nonBannerSummaryReasonsBn.push(
+        'আপনি ওয়েব ব্রাউজার প্রিভিউতে আছেন — Google AdMob-এর Interstitial/AppOpen/Rewarded বিজ্ঞাপন কেবল Android APK বিল্ডের ভেতরেই চলে।'
+      );
+    } else {
+      const nonBannerNoFill = rows
+        .slice(1)
+        .some((r) => r.lastError && /code\s*3|no\s*fill/i.test(r.lastError));
+      if (nonBannerNoFill) {
+        nonBannerSummaryReasonsBn.push(
+          'লাইভ AdMob ইউনিট থেকে "Code 3: No fill" আসছে — নতুন AdMob অ্যাকাউন্ট অনুমোদন/অ্যাপ-ads.txt বাকি থাকলে টেস্ট মোড চালু করে যাচাই করুন।'
+        );
+      }
+      if (!interstitialPrepared && config.placements.showInterstitial) {
+        nonBannerSummaryReasonsBn.push(
+          'Interstitial ইউনিট এখনো প্রি-লোড হয়নি (অথবা আগের রিকোয়েস্ট ব্যর্থ হয়েছে)। নিচের "নেটিভ ইন্টারস্টিশিয়াল টেস্ট" বাটন চাপুন।'
+        );
+      }
+      if (interstitialCooldown > 0) {
+        nonBannerSummaryReasonsBn.push(
+          `Interstitial কুলডাউন চলছে — আর ${interstitialCooldown} সেকেন্ড বাকি।`
+        );
+      }
+      if (appOpenCooldown > 0) {
+        nonBannerSummaryReasonsBn.push(
+          `App Open কুলডাউন চলছে — প্রতি ${config.placements.appOpenCooldownMinutes} মিনিটে ১ বার দেখানো হয়।`
+        );
+      }
+    }
+  }
+
+  return {
+    startedAt: store.startedAt,
+    updatedAt: store.updatedAt,
+    isNative,
+    initialized,
+    masterEnabled: config.enabled,
+    useTestIds: config.useTestIds,
+    adFreeRemainingMinutes: adFreeMin,
+    tabSwitchesSinceReset: store.tabSwitchesSinceReset,
+    interstitialEveryTabSwitches: everyTabs,
+    totalRequests,
+    totalImpressions,
+    totalFailures,
+    overallFillRatePct: computeFillRate(totalRequests, totalImpressions),
+    formats: rows,
+    nonBannerSummaryReasonsBn,
   };
 }
 
@@ -383,6 +882,7 @@ function attachNativeAdMobListeners(): void {
   listen('bannerAdLoaded', () => {
     nativeBannerRendered = true;
     lastNativeError = null;
+    recordAdEvent('banner', 'impression', {source: 'native'});
     if (modalSuppressionCount > 0) {
       void getCapacitorAdMob()?.hideBanner?.()?.catch?.(() => {});
       nativeBannerHiddenForModal = true;
@@ -398,12 +898,14 @@ function attachNativeAdMobListeners(): void {
         ? data.message
         : 'Banner failed to load';
     lastNativeError = `Banner${code}: ${msg}`;
+    recordAdEvent('banner', 'failure', {source: 'native', error: lastNativeError});
     notifyAdsConfigUpdated();
   });
 
   listen('interstitialAdLoaded', () => {
     interstitialPrepared = true;
     lastNativeError = null;
+    window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
   });
 
   listen('interstitialAdFailedToLoad', (data) => {
@@ -414,11 +916,13 @@ function attachNativeAdMobListeners(): void {
         ? data.message
         : 'Interstitial failed to load';
     lastNativeError = `Interstitial${code}: ${msg}`;
+    recordAdEvent('interstitial', 'failure', {source: 'native', error: lastNativeError});
   });
 
   listen('onRewardedVideoAdLoaded', () => {
     rewardedPrepared = true;
     lastNativeError = null;
+    window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
   });
 
   listen('onRewardedVideoAdFailedToLoad', (data) => {
@@ -429,9 +933,15 @@ function attachNativeAdMobListeners(): void {
         ? data.message
         : 'Rewarded failed to load';
     lastNativeError = `Rewarded${code}: ${msg}`;
+    recordAdEvent('rewarded', 'failure', {source: 'native', error: lastNativeError});
   });
 
   listen('onRewardedVideoAdReward', () => {
+    const now = Date.now();
+    if (now - lastRewardedImpressionTs > 3000) {
+      lastRewardedImpressionTs = now;
+      recordAdEvent('rewarded', 'impression', {source: 'native'});
+    }
     grantAdFreeRewardMinutes(15);
   });
 }
@@ -450,6 +960,7 @@ async function prepareNativeInterstitialAndRewarded(
     } catch (err) {
       interstitialPrepared = false;
       lastNativeError = `Interstitial: ${formatAdError(err)}`;
+      recordAdEvent('interstitial', 'failure', {source: 'native', error: lastNativeError});
     }
   }
 
@@ -463,6 +974,7 @@ async function prepareNativeInterstitialAndRewarded(
     } catch (err) {
       rewardedPrepared = false;
       lastNativeError = `Rewarded: ${formatAdError(err)}`;
+      recordAdEvent('rewarded', 'failure', {source: 'native', error: lastNativeError});
     }
   }
 }
@@ -584,6 +1096,7 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
 
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showBanner) {
+    recordAdEvent('banner', 'request', {source: 'native'});
     try {
       if (nativeBannerRendered) {
         await (capAdMob.removeBanner?.() ?? capAdMob.hideBanner?.())?.catch?.(() => {});
@@ -609,20 +1122,24 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
     } catch (err) {
       nativeBannerRendered = false;
       lastNativeError = `Banner: ${formatAdError(err)}`;
+      recordAdEvent('banner', 'failure', {source: 'native', error: lastNativeError});
       return false;
     }
   }
 
   const androidBridge = getAndroidBridge();
   if (androidBridge?.showBanner) {
+    recordAdEvent('banner', 'request', {source: 'native'});
     try {
       androidBridge.showBanner(config.adMob.bannerUnitId);
       nativeBannerRendered = true;
       lastNativeError = null;
+      recordAdEvent('banner', 'impression', {source: 'native'});
       return true;
     } catch (err) {
       nativeBannerRendered = false;
       lastNativeError = `BridgeBanner: ${formatAdError(err)}`;
+      recordAdEvent('banner', 'failure', {source: 'native', error: lastNativeError});
       return false;
     }
   }
@@ -635,15 +1152,7 @@ export function canShowAppOpenAd(): boolean {
   if (!config.enabled || !config.placements.showAppOpenAd || isAdFreeRewardActive()) {
     return false;
   }
-  try {
-    const raw = localStorage.getItem(APP_OPEN_LAST_SHOWN_KEY);
-    if (!raw) return true;
-    const elapsedMs = Date.now() - Number(raw);
-    const cooldownMs = config.placements.appOpenCooldownMinutes * 60 * 1000;
-    return elapsedMs >= cooldownMs;
-  } catch {
-    return true;
-  }
+  return getAppOpenCooldownRemainingSeconds(config) === 0;
 }
 
 export function markAppOpenAdShown(): void {
@@ -660,19 +1169,25 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
 
   const androidBridge = getAndroidBridge();
   if (androidBridge?.showAppOpenAd) {
+    recordAdEvent('appOpen', 'request', {source: 'native'});
     try {
       const handled = androidBridge.showAppOpenAd(config.adMob.appOpenUnitId);
       if (handled !== false) {
         markAppOpenAdShown();
+        recordAdEvent('appOpen', 'impression', {source: 'native'});
         return;
       }
-    } catch {
-      // fall through
+    } catch (err) {
+      recordAdEvent('appOpen', 'failure', {
+        source: 'native',
+        error: `AppOpenBridge: ${formatAdError(err)}`,
+      });
     }
   }
 
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showInterstitial) {
+    recordAdEvent('appOpen', 'request', {source: 'native'});
     try {
       if (!interstitialPrepared && capAdMob.prepareInterstitial) {
         await capAdMob.prepareInterstitial({
@@ -684,6 +1199,7 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
       await capAdMob.showInterstitial();
       interstitialPrepared = false;
       markAppOpenAdShown();
+      recordAdEvent('appOpen', 'impression', {source: 'native'});
       void capAdMob
         .prepareInterstitial?.({
           adId: config.adMob.interstitialUnitId,
@@ -697,6 +1213,7 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
     } catch (err) {
       interstitialPrepared = false;
       lastNativeError = `AppOpen: ${formatAdError(err)}`;
+      recordAdEvent('appOpen', 'failure', {source: 'native', error: lastNativeError});
     }
   }
 
@@ -709,14 +1226,7 @@ export function canShowInterstitialAd(): boolean {
   if (!config.enabled || !config.placements.showInterstitial || isAdFreeRewardActive()) {
     return false;
   }
-  try {
-    const raw = sessionStorage.getItem(INTERSTITIAL_LAST_SHOWN_KEY);
-    if (!raw) return true;
-    const elapsedMs = Date.now() - Number(raw);
-    return elapsedMs >= config.placements.interstitialCooldownSeconds * 1000;
-  } catch {
-    return true;
-  }
+  return getInterstitialCooldownRemainingSeconds(config) === 0;
 }
 
 export function markInterstitialAdShown(): void {
@@ -733,6 +1243,7 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
   if (!capAdMob) {
     return {ok: false, message: 'নেটিভ AdMob প্লাগইন পাওয়া যায়নি।'};
   }
+  recordAdEvent('interstitial', 'request', {source: 'native'});
   try {
     if (!initialized) {
       await initializePublisherAds();
@@ -747,6 +1258,7 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
     if (capAdMob.showInterstitial) {
       await capAdMob.showInterstitial();
       interstitialPrepared = false;
+      recordAdEvent('interstitial', 'impression', {source: 'native'});
       void capAdMob
         .prepareInterstitial?.({
           adId: config.adMob.interstitialUnitId,
@@ -758,10 +1270,15 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
         .catch(() => {});
       return {ok: true, message: 'নেটিভ Interstitial বিজ্ঞাপন দেখানো হয়েছে।'};
     }
+    recordAdEvent('interstitial', 'failure', {
+      source: 'native',
+      error: 'Interstitial method unavailable',
+    });
     return {ok: false, message: 'Interstitial মেথড অনুপলব্ধ।'};
   } catch (err) {
     const msg = formatAdError(err);
     lastNativeError = `TestInterstitial: ${msg}`;
+    recordAdEvent('interstitial', 'failure', {source: 'native', error: lastNativeError});
     return {ok: false, message: msg};
   }
 }
@@ -774,6 +1291,8 @@ export async function triggerRewardedAd(): Promise<{ok: boolean; message: string
 
   const capAdMob = getCapacitorAdMob();
   if (!capAdMob?.showRewardVideoAd || !capAdMob?.prepareRewardVideoAd) {
+    recordAdEvent('rewarded', 'request', {source: 'fallback'});
+    recordAdEvent('rewarded', 'impression', {source: 'fallback'});
     grantAdFreeRewardMinutes(15);
     return {
       ok: true,
@@ -781,6 +1300,7 @@ export async function triggerRewardedAd(): Promise<{ok: boolean; message: string
     };
   }
 
+  recordAdEvent('rewarded', 'request', {source: 'native'});
   try {
     if (!initialized) {
       await initializePublisherAds();
@@ -794,6 +1314,11 @@ export async function triggerRewardedAd(): Promise<{ok: boolean; message: string
     }
     await capAdMob.showRewardVideoAd();
     rewardedPrepared = false;
+    const now = Date.now();
+    if (now - lastRewardedImpressionTs > 3000) {
+      lastRewardedImpressionTs = now;
+      recordAdEvent('rewarded', 'impression', {source: 'native'});
+    }
     grantAdFreeRewardMinutes(15);
     void capAdMob
       .prepareRewardVideoAd({
@@ -812,6 +1337,7 @@ export async function triggerRewardedAd(): Promise<{ok: boolean; message: string
     rewardedPrepared = false;
     const msg = formatAdError(err);
     lastNativeError = `Rewarded: ${msg}`;
+    recordAdEvent('rewarded', 'failure', {source: 'native', error: lastNativeError});
     return {ok: false, message: msg};
   }
 }
@@ -822,6 +1348,7 @@ export async function testNativeRewardedNow(): Promise<{ok: boolean; message: st
   if (!capAdMob?.prepareRewardVideoAd || !capAdMob?.showRewardVideoAd) {
     return {ok: false, message: 'নেটিভ Rewarded Ad প্লাগইন পাওয়া যায়নি।'};
   }
+  recordAdEvent('rewarded', 'request', {source: 'native'});
   try {
     if (!initialized) {
       await initializePublisherAds();
@@ -835,6 +1362,11 @@ export async function testNativeRewardedNow(): Promise<{ok: boolean; message: st
     }
     await capAdMob.showRewardVideoAd();
     rewardedPrepared = false;
+    const now = Date.now();
+    if (now - lastRewardedImpressionTs > 3000) {
+      lastRewardedImpressionTs = now;
+      recordAdEvent('rewarded', 'impression', {source: 'native'});
+    }
     void capAdMob
       .prepareRewardVideoAd({
         adId: config.adMob.rewardedUnitId,
@@ -849,6 +1381,7 @@ export async function testNativeRewardedNow(): Promise<{ok: boolean; message: st
     rewardedPrepared = false;
     const msg = formatAdError(err);
     lastNativeError = `TestRewarded: ${msg}`;
+    recordAdEvent('rewarded', 'failure', {source: 'native', error: lastNativeError});
     return {ok: false, message: msg};
   }
 }
@@ -859,6 +1392,7 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
 
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showInterstitial) {
+    recordAdEvent('interstitial', 'request', {source: 'native'});
     try {
       if (!interstitialPrepared && capAdMob.prepareInterstitial) {
         await capAdMob.prepareInterstitial({
@@ -870,6 +1404,7 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
       await capAdMob.showInterstitial();
       interstitialPrepared = false;
       markInterstitialAdShown();
+      recordAdEvent('interstitial', 'impression', {source: 'native'});
       if (capAdMob.prepareInterstitial) {
         void capAdMob
           .prepareInterstitial({
@@ -885,6 +1420,7 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
     } catch (err) {
       interstitialPrepared = false;
       lastNativeError = `InterstitialShow: ${formatAdError(err)}`;
+      recordAdEvent('interstitial', 'failure', {source: 'native', error: lastNativeError});
       if (capAdMob.prepareInterstitial) {
         void capAdMob
           .prepareInterstitial({
@@ -901,14 +1437,19 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
 
   const androidBridge = getAndroidBridge();
   if (androidBridge?.showInterstitial) {
+    recordAdEvent('interstitial', 'request', {source: 'native'});
     try {
       const handled = androidBridge.showInterstitial(config.adMob.interstitialUnitId);
       if (handled !== false) {
         markInterstitialAdShown();
+        recordAdEvent('interstitial', 'impression', {source: 'native'});
         return;
       }
-    } catch {
-      // fallback
+    } catch (err) {
+      recordAdEvent('interstitial', 'failure', {
+        source: 'native',
+        error: `BridgeInterstitial: ${formatAdError(err)}`,
+      });
     }
   }
 

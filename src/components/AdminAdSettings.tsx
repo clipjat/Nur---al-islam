@@ -1,15 +1,21 @@
 import React, {useEffect, useState} from 'react';
 import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Eye,
   EyeOff,
   Info,
   Lock,
   LogOut,
+  Mail,
   Megaphone,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -18,17 +24,22 @@ import {
   hasValidAdSenseConfig,
 } from '../config/adsConfig';
 import {
+  AdAnalyticsDashboardSnapshot,
   NativeAdMobDiagnostics,
   applyAdminAdOverrides,
   getActiveAdsConfig,
+  getAdAnalyticsSnapshot,
   getNativeAdMobDiagnostics,
   getStoredAdminAdOverrides,
   isNativeAdMobAvailable,
   refreshNativeBanner,
+  resetAdAnalytics,
   resetAdminAdOverrides,
+  subscribeToAdAnalytics,
   testNativeInterstitialNow,
   testNativeRewardedNow,
 } from '../services/adMobService';
+import {toBengaliDigits} from '../utils/bengali';
 
 interface AdminAdSettingsProps {
   isOpen: boolean;
@@ -44,6 +55,19 @@ interface AuthStatus {
 }
 
 const LOCAL_ADMIN_AUTH_KEY = 'noor_local_admin_auth_v1';
+
+const ALLOWED_ADMIN_EMAILS = [
+  'salimdis24@gmail.com',
+  'salimdis25@gmail.com',
+] as const;
+
+function normalizeAdminEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function isAllowedAdminEmail(email: string): boolean {
+  return (ALLOWED_ADMIN_EMAILS as readonly string[]).includes(email);
+}
 
 interface StoredLocalAuth {
   salt: string;
@@ -101,12 +125,14 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
 }) => {
   // Admin bearer token kept strictly in React memory (never persisted to localStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [authenticatedEmail, setAuthenticatedEmail] = useState<string | null>(null);
   const [authMode, setAuthMode] = useState<'server' | 'local'>('server');
   const [authStatus, setAuthStatus] = useState<AuthStatus>({
     loading: true,
     configured: true,
     usingEnvPasscode: false,
   });
+  const [adminEmail, setAdminEmail] = useState('');
   const [passcode, setPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -114,6 +140,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
   const [submittingAuth, setSubmittingAuth] = useState(false);
   const [nativeDiag, setNativeDiag] = useState<NativeAdMobDiagnostics>(() =>
     getNativeAdMobDiagnostics()
+  );
+  const [adAnalytics, setAdAnalytics] = useState<AdAnalyticsDashboardSnapshot>(() =>
+    getAdAnalyticsSnapshot()
   );
 
   // Editable form state
@@ -209,6 +238,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setSaveMessage(null);
     loadFormFromActiveConfig();
     setNativeDiag(getNativeAdMobDiagnostics());
+    setAdAnalytics(getAdAnalyticsSnapshot());
 
     if (isNativeAdMobAvailable()) {
       const localAuth = readLocalAdminAuth();
@@ -256,6 +286,21 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || !adminToken) return;
+    const sync = () => {
+      setAdAnalytics(getAdAnalyticsSnapshot());
+      setNativeDiag(getNativeAdMobDiagnostics());
+    };
+    sync();
+    const unsub = subscribeToAdAnalytics(sync);
+    const timer = window.setInterval(sync, 2000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [isOpen, adminToken]);
+
   if (!isOpen) return null;
 
   const handleAdMobFieldChange = (
@@ -277,6 +322,12 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     e.preventDefault();
     setAuthError(null);
 
+    const normalizedEmail = normalizeAdminEmail(adminEmail);
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setAuthError('সঠিক অ্যাডমিন ইমেইল লিখুন।');
+      return;
+    }
+
     if (!authStatus.configured) {
       if (passcode.trim().length < 6) {
         setAuthError('কমপক্ষে ৬ অক্ষরের অ্যাডমিন পাসওয়ার্ড দিন।');
@@ -294,6 +345,12 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setSubmittingAuth(true);
     try {
       if (authMode === 'local') {
+        if (!isAllowedAdminEmail(normalizedEmail)) {
+          setAuthError(
+            'অনুমোদিত অ্যাডমিন ইমেইল নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন ইমেইল ও পাসওয়ার্ড দিয়েই প্রবেশ করা যাবে।'
+          );
+          return;
+        }
         const trimmedPass = passcode.trim();
         const existing = readLocalAdminAuth();
         if (!existing) {
@@ -308,11 +365,13 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
           }
         }
         setAdminToken('local-device-admin');
+        setAuthenticatedEmail(normalizedEmail);
         setAuthStatus((prev) => ({...prev, configured: true}));
         setPasscode('');
         setConfirmPasscode('');
         loadFormFromActiveConfig();
         setNativeDiag(getNativeAdMobDiagnostics());
+        setAdAnalytics(getAdAnalyticsSnapshot());
         return;
       }
 
@@ -322,10 +381,14 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({passcode: passcode.trim()}),
+        body: JSON.stringify({
+          email: normalizedEmail,
+          passcode: passcode.trim(),
+        }),
       });
       const data = (await res.json()) as {
         token?: string;
+        email?: string;
         error?: string;
         needsSetup?: boolean;
       };
@@ -334,18 +397,20 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
         if (data.needsSetup) {
           setAuthStatus((prev) => ({...prev, configured: false}));
         }
-        setAuthError(data.error || 'পাসওয়ার্ড যাচাই করা যায়নি।');
+        setAuthError(data.error || 'ইমেইল বা পাসওয়ার্ড যাচাই করা যায়নি।');
         return;
       }
 
       setAdminToken(data.token);
+      setAuthenticatedEmail(data.email || normalizedEmail);
       setAuthStatus((prev) => ({...prev, configured: true}));
       setPasscode('');
       setConfirmPasscode('');
       loadFormFromActiveConfig();
       setNativeDiag(getNativeAdMobDiagnostics());
+      setAdAnalytics(getAdAnalyticsSnapshot());
     } catch {
-      setAuthError('পাসওয়ার্ড যাচাইয়ে সমস্যা হয়েছে।');
+      setAuthError('যাচাইয়ে সমস্যা হয়েছে।');
     } finally {
       setSubmittingAuth(false);
     }
@@ -552,6 +617,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                 type="button"
                 onClick={() => {
                   setAdminToken(null);
+                  setAuthenticatedEmail(null);
                   setSaveMessage(null);
                 }}
                 className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-stone-200 dark:border-emerald-900 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50"
@@ -583,19 +649,37 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                     {authStatus.loading
                       ? 'যাচাই করা হচ্ছে...'
                       : authStatus.configured
-                        ? 'অ্যাডমিন পাসওয়ার্ড দিয়ে আনলক করুন'
-                        : 'প্রথমবার অ্যাডমিন পাসওয়ার্ড সেট করুন'}
+                        ? 'অ্যাডমিন ইমেইল ও পাসওয়ার্ড দিয়ে আনলক করুন'
+                        : 'অ্যাডমিন ইমেইল ও প্রথমবার পাসওয়ার্ড সেট করুন'}
                   </h3>
                   <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
                     {authStatus.configured
-                      ? 'সাধারণ ব্যবহারকারীরা এই অংশে প্রবেশ করতে পারবেন না।'
-                      : 'অ্যাপের মালিক হিসেবে একটি গোপন পাসওয়ার্ড নির্ধারণ করুন (কমপক্ষে ৬ অক্ষর)।'}
+                      ? 'শুধুমাত্র অনুমোদিত অ্যাডমিন ইমেইল ও সঠিক পাসওয়ার্ড ছাড়া প্রবেশ করা যাবে না।'
+                      : 'অনুমোদিত অ্যাডমিন ইমেইল যাচাই করে একটি গোপন পাসওয়ার্ড নির্ধারণ করুন (কমপক্ষে ৬ অক্ষর)।'}
                   </p>
                 </div>
               </div>
 
               {!authStatus.loading && (
                 <>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
+                      অ্যাডমিন ইমেইল
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="email"
+                        required
+                        value={adminEmail}
+                        onChange={(e) => setAdminEmail(e.target.value)}
+                        autoComplete="email"
+                        placeholder="admin@example.com"
+                        className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-sm"
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
                       অ্যাডমিন পাসওয়ার্ড
@@ -738,6 +822,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                             const ok = await refreshNativeBanner();
                             const diag = getNativeAdMobDiagnostics();
                             setNativeDiag(diag);
+                            setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: ok ? 'success' : 'error',
                               text: ok
@@ -754,6 +839,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           onClick={async () => {
                             const res = await testNativeInterstitialNow();
                             setNativeDiag(getNativeAdMobDiagnostics());
+                            setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: res.ok ? 'success' : 'error',
                               text: res.message,
@@ -768,6 +854,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           onClick={async () => {
                             const res = await testNativeRewardedNow();
                             setNativeDiag(getNativeAdMobDiagnostics());
+                            setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: res.ok ? 'success' : 'error',
                               text: res.message,
@@ -780,9 +867,180 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                       </div>
                     </div>
                   )}
+                  {authenticatedEmail && (
+                    <p className="text-[11px] text-amber-800/90 dark:text-amber-200/80 pt-1">
+                      লগইনকৃত অ্যাডমিন: <span className="font-mono font-semibold">{authenticatedEmail}</span>
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
+
+            {/* Ad Impressions, Fill Rate & Non-Banner Debugging Dashboard */}
+            <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-900/80 bg-stone-50/90 dark:bg-[#0F1815] p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <div>
+                    <h3 className="text-sm font-bold">
+                      বিজ্ঞাপনের বিস্তারিত, ইম্প্রেশন ও Fill Rate ডিবাগ
+                    </h3>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      নন-ব্যানার অ্যাড কেন চলছে বা আটকাচ্ছে তা রিয়েল-টাইমে দেখুন
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdAnalytics(getAdAnalyticsSnapshot());
+                      setNativeDiag(getNativeAdMobDiagnostics());
+                    }}
+                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900 bg-white dark:bg-[#121C19] text-[11px] font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>রিফ্রেশ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdAnalytics(resetAdAnalytics());
+                    }}
+                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900 bg-white dark:bg-[#121C19] text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>স্ট্যাটস রিসেট</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Top KPI Summary Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/70 p-2.5">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400">মোট রিকোয়েস্ট</p>
+                  <p className="text-lg font-bold text-stone-900 dark:text-stone-100 mt-0.5">
+                    {toBengaliDigits(adAnalytics.totalRequests)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/70 p-2.5">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400">মোট ইম্প্রেশন</p>
+                  <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                    {toBengaliDigits(adAnalytics.totalImpressions)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/70 p-2.5">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400">গড় Fill Rate</p>
+                  <p className="text-lg font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                    {toBengaliDigits(adAnalytics.overallFillRatePct)}%
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/70 p-2.5">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400">ব্যর্থতা (Failures)</p>
+                  <p className="text-lg font-bold text-rose-700 dark:text-rose-400 mt-0.5">
+                    {toBengaliDigits(adAnalytics.totalFailures)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Non-Banner Serving Diagnostics Summary */}
+              {adAnalytics.nonBannerSummaryReasonsBn.length > 0 && (
+                <div className="rounded-xl border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>নন-ব্যানার অ্যাড (Interstitial / App Open / Rewarded) ডায়াগনস্টিকস</span>
+                  </p>
+                  <ul className="space-y-1 text-[11px] text-amber-900/90 dark:text-amber-100/85 list-disc pl-4">
+                    {adAnalytics.nonBannerSummaryReasonsBn.map((reason, idx) => (
+                      <li key={idx}>{reason}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Per-Format Metrics & Fill Rate Breakdown */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {adAnalytics.formats.map((row) => {
+                  const badgeClass =
+                    row.readyState === 'serving' || row.readyState === 'ready'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+                      : row.readyState === 'no-fill' || row.readyState === 'blocked'
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200';
+                  const shortUnitId = row.unitId
+                    ? `...${row.unitId.slice(-14)}`
+                    : 'সেট করা নেই';
+
+                  return (
+                    <div
+                      key={row.format}
+                      className="rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/70 p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                            <Activity className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                            <span className="truncate">{row.labelBn}</span>
+                          </p>
+                          <p className="text-[10px] font-mono text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                            {row.isTestUnitId ? 'Test ID' : 'Live ID'} · {shortUnitId}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap ${badgeClass}`}
+                        >
+                          {row.statusBadgeBn}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1 text-center rounded-lg bg-stone-50 dark:bg-[#0F1815] p-1.5 text-[10px]">
+                        <div>
+                          <span className="block text-stone-400">রিকোয়েস্ট</span>
+                          <span className="font-bold text-stone-800 dark:text-stone-100">
+                            {toBengaliDigits(row.requests)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-stone-400">ইম্প্রেশন</span>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                            {toBengaliDigits(row.impressions)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-stone-400">ব্যর্থ</span>
+                          <span className="font-bold text-rose-700 dark:text-rose-400">
+                            {toBengaliDigits(row.failures)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-stone-400">Fill Rate</span>
+                          <span className="font-bold text-amber-700 dark:text-amber-300">
+                            {toBengaliDigits(row.fillRatePct)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-full bg-stone-100 dark:bg-emerald-950/80 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all"
+                          style={{width: `${row.fillRatePct}%`}}
+                        />
+                      </div>
+
+                      {row.diagnosticNotesBn.length > 0 && (
+                        <ul className="space-y-0.5 text-[10px] leading-relaxed text-stone-600 dark:text-stone-300">
+                          {row.diagnosticNotesBn.map((note, idx) => (
+                            <li key={idx} className="break-words">
+                              • {note}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
 
             {/* Master & Mode Controls */}
             <div className="rounded-2xl border border-stone-200/80 dark:border-emerald-950/60 bg-stone-50 dark:bg-[#0F1815] p-4 space-y-3">

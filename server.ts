@@ -13,6 +13,19 @@ const SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 
+const ALLOWED_ADMIN_EMAILS = [
+  'salimdis24@gmail.com',
+  'salimdis25@gmail.com',
+] as const;
+
+function normalizeAdminEmail(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+function isAllowedAdminEmail(email: string): boolean {
+  return (ALLOWED_ADMIN_EMAILS as readonly string[]).includes(email);
+}
+
 interface StoredCredential {
   salt: string;
   hash: string;
@@ -110,10 +123,11 @@ function verifyScryptPasscode(passcode: string, stored: StoredCredential): boole
   }
 }
 
-function signAdminToken(): string {
+function signAdminToken(email: string): string {
   const payload = Buffer.from(
     JSON.stringify({
       role: 'admin',
+      email,
       exp: Date.now() + SESSION_TTL_MS,
       jti: crypto.randomBytes(8).toString('hex'),
     })
@@ -144,9 +158,16 @@ function verifyAdminToken(token: string): boolean {
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       role?: string;
+      email?: string;
       exp?: number;
     };
-    return decoded.role === 'admin' && typeof decoded.exp === 'number' && decoded.exp > Date.now();
+    return (
+      decoded.role === 'admin' &&
+      typeof decoded.email === 'string' &&
+      isAllowedAdminEmail(decoded.email) &&
+      typeof decoded.exp === 'number' &&
+      decoded.exp > Date.now()
+    );
   } catch {
     return false;
   }
@@ -255,7 +276,7 @@ function sanitizeOverrides(raw: unknown): AdminAdOverridesPayload | null {
     ) {
       nextPlacements.interstitialEveryTabSwitches = Math.min(
         20,
-        Math.max(2, Math.round(pl.interstitialEveryTabSwitches))
+        Math.max(1, Math.round(pl.interstitialEveryTabSwitches))
       );
     }
     if (
@@ -264,7 +285,7 @@ function sanitizeOverrides(raw: unknown): AdminAdOverridesPayload | null {
     ) {
       nextPlacements.interstitialCooldownSeconds = Math.min(
         600,
-        Math.max(15, Math.round(pl.interstitialCooldownSeconds))
+        Math.max(10, Math.round(pl.interstitialCooldownSeconds))
       );
     }
     result.placements = nextPlacements;
@@ -323,6 +344,18 @@ async function startServer() {
       return;
     }
 
+    const email = normalizeAdminEmail(req.body?.email);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({error: 'সঠিক অ্যাডমিন ইমেইল দিন।'});
+      return;
+    }
+    if (!isAllowedAdminEmail(email)) {
+      res.status(403).json({
+        error: 'অনুমোদিত অ্যাডমিন ইমেইল নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন ইমেইল দিয়েই প্রবেশ করা যাবে।',
+      });
+      return;
+    }
+
     if (getEnvPasscode() || readStoredCredential()) {
       res.status(409).json({error: 'অ্যাডমিন পাসওয়ার্ড ইতিমধ্যেই নির্ধারিত আছে।'});
       return;
@@ -350,7 +383,8 @@ async function startServer() {
     }
 
     res.json({
-      token: signAdminToken(),
+      token: signAdminToken(email),
+      email,
       expiresInSec: Math.floor(SESSION_TTL_MS / 1000),
     });
   });
@@ -359,6 +393,18 @@ async function startServer() {
     const ip = req.ip || 'unknown';
     if (isRateLimited(ip)) {
       res.status(429).json({error: 'অনেকবার ভুল চেষ্টা করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।'});
+      return;
+    }
+
+    const email = normalizeAdminEmail(req.body?.email);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({error: 'সঠিক অ্যাডমিন ইমেইল দিন।'});
+      return;
+    }
+    if (!isAllowedAdminEmail(email)) {
+      res.status(403).json({
+        error: 'অনুমোদিত অ্যাডমিন ইমেইল নয়। শুধুমাত্র নির্ধারিত অ্যাডমিন ইমেইল দিয়েই প্রবেশ করা যাবে।',
+      });
       return;
     }
 
@@ -374,7 +420,11 @@ async function startServer() {
         res.status(401).json({error: 'ভুল অ্যাডমিন পাসওয়ার্ড।'});
         return;
       }
-      res.json({token: signAdminToken(), expiresInSec: Math.floor(SESSION_TTL_MS / 1000)});
+      res.json({
+        token: signAdminToken(email),
+        email,
+        expiresInSec: Math.floor(SESSION_TTL_MS / 1000),
+      });
       return;
     }
 
@@ -389,7 +439,11 @@ async function startServer() {
       return;
     }
 
-    res.json({token: signAdminToken(), expiresInSec: Math.floor(SESSION_TTL_MS / 1000)});
+    res.json({
+      token: signAdminToken(email),
+      email,
+      expiresInSec: Math.floor(SESSION_TTL_MS / 1000),
+    });
   });
 
   app.get('/api/ad-settings', (_req: Request, res: Response) => {

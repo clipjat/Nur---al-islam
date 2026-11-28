@@ -5,7 +5,11 @@ import {
   PublisherAdsConfig,
   hasValidAdSenseConfig,
 } from '../config/adsConfig';
-import {getActiveAdsConfig, subscribeToAdsConfig} from '../services/adMobService';
+import {
+  getActiveAdsConfig,
+  recordWebAdDisplay,
+  subscribeToAdsConfig,
+} from '../services/adMobService';
 import {toBengaliDigits} from '../utils/bengali';
 
 interface AdBannerProps {
@@ -132,6 +136,21 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         : config.adSense.inlineSlotId;
 
   const canRenderAdSense = hasValidAdSenseConfig(config.adSense.clientId, slotId);
+  const placementEnabled =
+    config.enabled &&
+    (variant === 'bottom-sticky'
+      ? config.placements.showBottomBanner && !nativeBannerTakenOver
+      : variant === 'sidebar'
+        ? config.placements.showSidebarBanner
+        : config.placements.showDashboardInlineBanner);
+  const willRenderWebBanner =
+    placementEnabled &&
+    (canRenderAdSense || (config.enableWebFallbackCreative && Boolean(creative)));
+
+  useEffect(() => {
+    if (!willRenderWebBanner) return;
+    recordWebAdDisplay('banner', canRenderAdSense ? 'adsense' : 'fallback');
+  }, [willRenderWebBanner, canRenderAdSense, slotId, variant]);
 
   if (!canRenderAdSense && (!config.enableWebFallbackCreative || !creative)) {
     return null;
@@ -331,12 +350,21 @@ export const InterstitialAdModal: React.FC<{
     return () => window.clearInterval(timer);
   }, [isOpen, delaySec]);
 
-  if (!isOpen || (!config.enabled && !forcePreview)) return null;
-
   const canRenderAdSense = hasValidAdSenseConfig(
     config.adSense.clientId,
     config.adSense.interstitialSlotId
   );
+  const canRenderModal =
+    isOpen &&
+    (config.enabled || forcePreview) &&
+    (canRenderAdSense || forcePreview || (config.enableWebFallbackCreative && Boolean(creative)));
+
+  useEffect(() => {
+    if (!canRenderModal) return;
+    recordWebAdDisplay('interstitial', canRenderAdSense ? 'adsense' : 'fallback');
+  }, [canRenderModal, canRenderAdSense]);
+
+  if (!isOpen || (!config.enabled && !forcePreview)) return null;
 
   if (
     !canRenderAdSense &&
@@ -436,12 +464,21 @@ export const AppOpenAdModal: React.FC<{
     return () => window.clearInterval(timer);
   }, [isOpen, delaySec]);
 
-  if (!isOpen || (!config.enabled && !forcePreview)) return null;
-
   const canRenderAdSense = hasValidAdSenseConfig(
     config.adSense.clientId,
     config.adSense.appOpenSlotId
   );
+  const canRenderModal =
+    isOpen &&
+    (config.enabled || forcePreview) &&
+    (canRenderAdSense || forcePreview || (config.enableWebFallbackCreative && Boolean(creative)));
+
+  useEffect(() => {
+    if (!canRenderModal) return;
+    recordWebAdDisplay('appOpen', canRenderAdSense ? 'adsense' : 'fallback');
+  }, [canRenderModal, canRenderAdSense]);
+
+  if (!isOpen || (!config.enabled && !forcePreview)) return null;
 
   if (
     !canRenderAdSense &&

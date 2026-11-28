@@ -57,6 +57,7 @@ import {
   getActiveAdsConfig,
   initializePublisherAds,
   mountNativeBannerIfSupported,
+  recordTabSwitchForAds,
   setNativeBannerSuppressedForModal,
   subscribeToAdsConfig,
   syncAdminAdOverridesFromServer,
@@ -638,6 +639,7 @@ export default function App() {
     }
     if (tab !== activeTab) {
       tabSwitchCountRef.current += 1;
+      recordTabSwitchForAds();
       const currentConfig = getActiveAdsConfig();
       if (
         currentConfig.enabled &&
