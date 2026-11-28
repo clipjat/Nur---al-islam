@@ -74,12 +74,20 @@ jobs:
             convert "$SRC_ICON" -resize "${size}x${size}!" \( +clone -threshold -1 -negate -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
             convert "$MASK_ICON" -resize "${fg_size}x${fg_size}!" "$dir/ic_launcher_foreground.png"
           done
-          if [ -f "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" ]; then
-            sed -i 's/@color\/ic_launcher_background/#064E3B/g' "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" || true
-          fi
-          if [ -f "$RES_DIR/values/ic_launcher_background.xml" ]; then
-            sed -i 's/#FFFFFF/#064E3B/Ig' "$RES_DIR/values/ic_launcher_background.xml" || true
-          fi
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const resDir = "android/app/src/main/res";
+            fs.mkdirSync(path.join(resDir, "values"), { recursive: true });
+            fs.mkdirSync(path.join(resDir, "mipmap-anydpi-v26"), { recursive: true });
+            fs.writeFileSync(
+              path.join(resDir, "values/ic_launcher_background.xml"),
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#064E3B</color>\n</resources>\n"
+            );
+            const adaptiveXml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <background android:drawable=\"@color/ic_launcher_background\"/>\n    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\"/>\n</adaptive-icon>\n";
+            fs.writeFileSync(path.join(resDir, "mipmap-anydpi-v26/ic_launcher.xml"), adaptiveXml);
+            fs.writeFileSync(path.join(resDir, "mipmap-anydpi-v26/ic_launcher_round.xml"), adaptiveXml);
+          '
 
       - name: Configure AdMob App ID & Location Permissions in AndroidManifest.xml
         env:
