@@ -55,6 +55,173 @@ jobs:
           grep -q "LocalNotifications" android/app/src/main/assets/capacitor.plugins.json
           grep -q "admob" android/capacitor.settings.gradle
 
+      - name: Add Native Google AdMob AppOpenAd Plugin (NoorAppOpenAd)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const admobGradlePath = "node_modules/@capacitor-community/admob/android/build.gradle";
+            if (fs.existsSync(admobGradlePath)) {
+              let gradle = fs.readFileSync(admobGradlePath, "utf8");
+              gradle = gradle.replace(/implementation(\s*\(?\s*[\x27"]com\.google\.android\.gms:play-services-ads)/g, "api$1");
+              fs.writeFileSync(admobGradlePath, gradle);
+            }
+
+            const javaDir = "android/app/src/main/java/com/noor/alislam";
+            fs.mkdirSync(javaDir, { recursive: true });
+
+            const pluginJava = [
+              "package com.noor.alislam;",
+              "",
+              "import android.app.Activity;",
+              "import androidx.annotation.NonNull;",
+              "import com.getcapacitor.JSObject;",
+              "import com.getcapacitor.Plugin;",
+              "import com.getcapacitor.PluginCall;",
+              "import com.getcapacitor.PluginMethod;",
+              "import com.getcapacitor.annotation.CapacitorPlugin;",
+              "import com.google.android.gms.ads.AdError;",
+              "import com.google.android.gms.ads.AdRequest;",
+              "import com.google.android.gms.ads.FullScreenContentCallback;",
+              "import com.google.android.gms.ads.LoadAdError;",
+              "import com.google.android.gms.ads.appopen.AppOpenAd;",
+              "import java.util.Date;",
+              "",
+              "@CapacitorPlugin(name = \"NoorAppOpenAd\")",
+              "public class NoorAppOpenAdPlugin extends Plugin {",
+              "    private AppOpenAd appOpenAd = null;",
+              "    private String loadedAdUnitId = \"\";",
+              "    private boolean isLoading = false;",
+              "    private boolean isShowing = false;",
+              "    private long loadTime = 0L;",
+              "",
+              "    private boolean isAdAvailable() {",
+              "        return appOpenAd != null && (new Date().getTime() - loadTime) < (4L * 3600L * 1000L);",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void isAppOpenLoaded(PluginCall call) {",
+              "        JSObject ret = new JSObject();",
+              "        ret.put(\"value\", isAdAvailable());",
+              "        call.resolve(ret);",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void loadAppOpen(PluginCall call) {",
+              "        String adId = call.getString(\"adId\");",
+              "        if (adId == null || adId.trim().isEmpty()) {",
+              "            call.reject(\"Missing App Open Ad Unit ID\");",
+              "            return;",
+              "        }",
+              "        final String cleanAdId = adId.trim();",
+              "        Activity activity = getActivity();",
+              "        if (activity == null) {",
+              "            call.reject(\"Activity unavailable\");",
+              "            return;",
+              "        }",
+              "        activity.runOnUiThread(() -> {",
+              "            if (isAdAvailable() && cleanAdId.equals(loadedAdUnitId)) {",
+              "                JSObject ret = new JSObject();",
+              "                ret.put(\"loaded\", true);",
+              "                ret.put(\"adUnitId\", loadedAdUnitId);",
+              "                call.resolve(ret);",
+              "                return;",
+              "            }",
+              "            if (isLoading) {",
+              "                call.reject(\"App Open Ad is already loading\");",
+              "                return;",
+              "            }",
+              "            isLoading = true;",
+              "            AdRequest request = new AdRequest.Builder().build();",
+              "            AppOpenAd.load(",
+              "                activity,",
+              "                cleanAdId,",
+              "                request,",
+              "                new AppOpenAd.AppOpenAdLoadCallback() {",
+              "                    @Override",
+              "                    public void onAdLoaded(@NonNull AppOpenAd ad) {",
+              "                        appOpenAd = ad;",
+              "                        loadedAdUnitId = cleanAdId;",
+              "                        loadTime = new Date().getTime();",
+              "                        isLoading = false;",
+              "                        JSObject ret = new JSObject();",
+              "                        ret.put(\"loaded\", true);",
+              "                        ret.put(\"adUnitId\", cleanAdId);",
+              "                        call.resolve(ret);",
+              "                    }",
+              "",
+              "                    @Override",
+              "                    public void onAdFailedToLoad(@NonNull LoadAdError loadAdError) {",
+              "                        appOpenAd = null;",
+              "                        isLoading = false;",
+              "                        call.reject(\"Code \" + loadAdError.getCode() + \": \" + loadAdError.getMessage());",
+              "                    }",
+              "                }",
+              "            );",
+              "        });",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void showAppOpen(PluginCall call) {",
+              "        Activity activity = getActivity();",
+              "        if (activity == null) {",
+              "            call.reject(\"Activity unavailable\");",
+              "            return;",
+              "        }",
+              "        activity.runOnUiThread(() -> {",
+              "            if (isShowing) {",
+              "                call.reject(\"App Open Ad is already showing\");",
+              "                return;",
+              "            }",
+              "            if (!isAdAvailable()) {",
+              "                appOpenAd = null;",
+              "                call.reject(\"App Open Ad not loaded\");",
+              "                return;",
+              "            }",
+              "            isShowing = true;",
+              "            appOpenAd.setFullScreenContentCallback(new FullScreenContentCallback() {",
+              "                @Override",
+              "                public void onAdDismissedFullScreenContent() {",
+              "                    appOpenAd = null;",
+              "                    isShowing = false;",
+              "                    JSObject ret = new JSObject();",
+              "                    ret.put(\"shown\", true);",
+              "                    ret.put(\"dismissed\", true);",
+              "                    call.resolve(ret);",
+              "                }",
+              "",
+              "                @Override",
+              "                public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {",
+              "                    appOpenAd = null;",
+              "                    isShowing = false;",
+              "                    call.reject(\"ShowError \" + adError.getCode() + \": \" + adError.getMessage());",
+              "                }",
+              "            });",
+              "            appOpenAd.show(activity);",
+              "        });",
+              "    }",
+              "}"
+            ].join("\n") + "\n";
+
+            const mainActivityJava = [
+              "package com.noor.alislam;",
+              "",
+              "import android.os.Bundle;",
+              "import com.getcapacitor.BridgeActivity;",
+              "",
+              "public class MainActivity extends BridgeActivity {",
+              "    @Override",
+              "    public void onCreate(Bundle savedInstanceState) {",
+              "        registerPlugin(NoorAppOpenAdPlugin.class);",
+              "        super.onCreate(savedInstanceState);",
+              "    }",
+              "}"
+            ].join("\n") + "\n";
+
+            fs.writeFileSync(path.join(javaDir, "NoorAppOpenAdPlugin.java"), pluginJava);
+            fs.writeFileSync(path.join(javaDir, "MainActivity.java"), mainActivityJava);
+          '
+
       - name: Apply Custom Islamic App Icon to Android APK
         run: |
           if ! command -v convert >/dev/null 2>&1; then

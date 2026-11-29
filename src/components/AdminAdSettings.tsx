@@ -36,6 +36,7 @@ import {
   resetAdAnalytics,
   resetAdminAdOverrides,
   subscribeToAdAnalytics,
+  testNativeAppOpenNow,
   testNativeInterstitialNow,
   testNativeRewardedNow,
 } from '../services/adMobService';
@@ -802,7 +803,8 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                         }`}
                       >
                         Native SDK: {nativeDiag.initialized ? 'চালু ✓' : 'অপেক্ষমাণ'} · ব্যানার:{' '}
-                        {nativeDiag.bannerRendered ? 'সক্রিয় ✓' : 'অপেক্ষমাণ'} · ইন্টারস্টিশিয়াল:{' '}
+                        {nativeDiag.bannerRendered ? 'সক্রিয় ✓' : 'অপেক্ষমাণ'} · অ্যাপ ওপেন:{' '}
+                        {nativeDiag.appOpenPrepared ? 'প্রস্তুত ✓' : 'লোডিং'} · ইন্টারস্টিশিয়াল:{' '}
                         {nativeDiag.interstitialPrepared ? 'প্রস্তুত ✓' : 'লোডিং'} · রিওয়ার্ডেড:{' '}
                         {nativeDiag.rewardedPrepared ? 'প্রস্তুত ✓' : 'লোডিং'}
                       </span>
@@ -833,6 +835,21 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           className="min-h-[32px] px-3 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold"
                         >
                           নেটিভ ব্যানার রিফ্রেশ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await testNativeAppOpenNow();
+                            setNativeDiag(getNativeAdMobDiagnostics());
+                            setAdAnalytics(getAdAnalyticsSnapshot());
+                            setSaveMessage({
+                              type: res.ok ? 'success' : 'error',
+                              text: res.message,
+                            });
+                          }}
+                          className="min-h-[32px] px-3 rounded-lg border border-sky-400 dark:border-sky-700 bg-white/80 dark:bg-black/30 text-sky-900 dark:text-sky-200 text-[11px] font-semibold"
+                        >
+                          নেটিভ অ্যাপ ওপেন টেস্ট
                         </button>
                         <button
                           type="button"

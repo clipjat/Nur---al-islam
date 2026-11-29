@@ -27,11 +27,18 @@ interface AndroidAdMobBridge {
   showAppOpenAd?: (unitId: string) => boolean | void;
 }
 
+interface NoorAppOpenAdPlugin {
+  loadAppOpen?: (options: {adId: string}) => Promise<{loaded?: boolean; adUnitId?: string}>;
+  isAppOpenLoaded?: () => Promise<{value?: boolean}>;
+  showAppOpen?: () => Promise<{shown?: boolean; dismissed?: boolean}>;
+}
+
 interface CapacitorRuntime {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
   Plugins?: Record<string, unknown> & {
     AdMob?: CapacitorAdMobPlugin;
+    NoorAppOpenAd?: NoorAppOpenAdPlugin;
   };
   PluginHeaders?: Array<{
     name?: string;
@@ -66,6 +73,7 @@ export interface NativeAdMobDiagnostics {
   initialized: boolean;
   bannerRendered: boolean;
   interstitialPrepared: boolean;
+  appOpenPrepared: boolean;
   rewardedPrepared: boolean;
   lastError: string | null;
 }
@@ -127,9 +135,11 @@ let nativeBannerRendered = false;
 let nativeBannerHiddenForModal = false;
 let modalSuppressionCount = 0;
 let interstitialPrepared = false;
+let appOpenPrepared = false;
 let rewardedPrepared = false;
 let lastNativeError: string | null = null;
 let cachedNativePromiseProxy: CapacitorAdMobPlugin | null = null;
+let cachedAppOpenPluginProxy: NoorAppOpenAdPlugin | null = null;
 let listenersAttached = false;
 let lastRewardedImpressionTs = 0;
 
@@ -394,6 +404,53 @@ function getCapacitorAdMob(): CapacitorAdMobPlugin | null {
   return null;
 }
 
+function getNoorAppOpenAdPlugin(): NoorAppOpenAdPlugin | null {
+  if (typeof window === 'undefined') return null;
+  const cap = window.Capacitor;
+  if (!cap || !isCapacitorNative()) return null;
+
+  const headers = Array.isArray(cap.PluginHeaders) ? cap.PluginHeaders : null;
+  const headerExists = headers ? headers.some((h) => h?.name === 'NoorAppOpenAd') : false;
+
+  const existing = cap.Plugins?.NoorAppOpenAd;
+  if (existing && typeof existing.loadAppOpen === 'function') {
+    return existing;
+  }
+
+  if (cachedAppOpenPluginProxy) {
+    return cachedAppOpenPluginProxy;
+  }
+
+  if (headerExists && typeof cap.registerPlugin === 'function') {
+    try {
+      const registered = cap.registerPlugin<NoorAppOpenAdPlugin>('NoorAppOpenAd');
+      if (registered && typeof registered.loadAppOpen === 'function') {
+        cap.Plugins = cap.Plugins || {};
+        cap.Plugins.NoorAppOpenAd = registered;
+        cachedAppOpenPluginProxy = registered;
+        return registered;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  if (headerExists && typeof cap.nativePromise === 'function') {
+    const invoke = cap.nativePromise.bind(cap);
+    const proxy: NoorAppOpenAdPlugin = {
+      loadAppOpen: (options) => invoke('NoorAppOpenAd', 'loadAppOpen', options),
+      isAppOpenLoaded: () => invoke('NoorAppOpenAd', 'isAppOpenLoaded', {}),
+      showAppOpen: () => invoke('NoorAppOpenAd', 'showAppOpen', {}),
+    };
+    cap.Plugins = cap.Plugins || {};
+    cap.Plugins.NoorAppOpenAd = proxy;
+    cachedAppOpenPluginProxy = proxy;
+    return proxy;
+  }
+
+  return null;
+}
+
 function getAndroidBridge(): AndroidAdMobBridge | null {
   if (typeof window === 'undefined') return null;
   return window.AndroidAdMob || null;
@@ -450,6 +507,7 @@ export function getNativeAdMobDiagnostics(): NativeAdMobDiagnostics {
     initialized,
     bannerRendered: nativeBannerRendered,
     interstitialPrepared,
+    appOpenPrepared,
     rewardedPrepared,
     lastError: lastNativeError,
   };
@@ -580,9 +638,21 @@ export function getAdAnalyticsSnapshot(): AdAnalyticsDashboardSnapshot {
         );
       }
       if (isNative) {
-        notes.push(
-          'Capacitor প্লাগইনে App Open সময়মতো Interstitial ইঞ্জিন দিয়ে চালিত হয় (অ্যাপ চালুর ১.২ সেকেন্ড পর বা ব্যাকগ্রাউন্ড থেকে ফিরলে)।'
-        );
+        const hasDedicatedAppOpen = Boolean(getNoorAppOpenAdPlugin());
+        if (hasDedicatedAppOpen) {
+          if (appOpenPrepared && readyState === 'ready') {
+            statusBadgeBn = 'প্রস্তুত ✓';
+          } else if (readyState === 'ready') {
+            statusBadgeBn = 'লোড অপেক্ষমাণ';
+          }
+          notes.push(
+            'নেটিভ Google AdMob AppOpenAd প্লাগইন (NoorAppOpenAd) সক্রিয় রয়েছে — প্রকৃত App Open বিজ্ঞাপন দেখাবে।'
+          );
+        } else {
+          notes.push(
+            'বর্তমান APK-তে আলাদা AppOpenAd প্লাগইন না থাকলে Interstitial ইঞ্জিন দিয়ে App Open দেখানো হয়।'
+          );
+        }
       } else {
         const hasAdSenseOpen =
           hasAdSenseClient && /^\d{6,16}$/.test(config.adSense.appOpenSlotId.trim());
@@ -781,6 +851,7 @@ export async function applyAdminAdOverrides(
   }
   initialized = false;
   interstitialPrepared = false;
+  appOpenPrepared = false;
   rewardedPrepared = false;
   lastNativeError = null;
   await initializePublisherAds();
@@ -802,6 +873,7 @@ export async function resetAdminAdOverrides(): Promise<PublisherAdsConfig> {
   }
   initialized = false;
   interstitialPrepared = false;
+  appOpenPrepared = false;
   rewardedPrepared = false;
   lastNativeError = null;
   await initializePublisherAds();
@@ -979,6 +1051,26 @@ async function prepareNativeInterstitialAndRewarded(
   }
 }
 
+export async function prepareNativeAppOpenAd(): Promise<boolean> {
+  const config = getEffectiveAdsConfig();
+  if (!config.enabled || !config.placements.showAppOpenAd || !config.adMob.appOpenUnitId) {
+    return false;
+  }
+  const appOpenPlugin = getNoorAppOpenAdPlugin();
+  if (!appOpenPlugin?.loadAppOpen) return false;
+  try {
+    await appOpenPlugin.loadAppOpen({adId: config.adMob.appOpenUnitId});
+    appOpenPrepared = true;
+    window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+    return true;
+  } catch (err) {
+    appOpenPrepared = false;
+    lastNativeError = `AppOpen: ${formatAdError(err)}`;
+    recordAdEvent('appOpen', 'failure', {source: 'native', error: lastNativeError});
+    return false;
+  }
+}
+
 export async function initializePublisherAds(): Promise<void> {
   const config = getEffectiveAdsConfig();
   if (typeof window === 'undefined') return;
@@ -1002,6 +1094,7 @@ export async function initializePublisherAds(): Promise<void> {
     }
 
     await prepareNativeInterstitialAndRewarded(capAdMob, config);
+    void prepareNativeAppOpenAd();
     return;
   }
 
@@ -1185,6 +1278,27 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
     }
   }
 
+  const appOpenPlugin = getNoorAppOpenAdPlugin();
+  if (appOpenPlugin?.loadAppOpen && appOpenPlugin?.showAppOpen && config.adMob.appOpenUnitId) {
+    recordAdEvent('appOpen', 'request', {source: 'native'});
+    try {
+      const loadedCheck = await appOpenPlugin.isAppOpenLoaded?.().catch(() => ({value: false}));
+      if (!loadedCheck?.value) {
+        await appOpenPlugin.loadAppOpen({adId: config.adMob.appOpenUnitId});
+      }
+      await appOpenPlugin.showAppOpen();
+      appOpenPrepared = false;
+      markAppOpenAdShown();
+      recordAdEvent('appOpen', 'impression', {source: 'native'});
+      void prepareNativeAppOpenAd();
+      return;
+    } catch (err) {
+      appOpenPrepared = false;
+      lastNativeError = `AppOpen: ${formatAdError(err)}`;
+      recordAdEvent('appOpen', 'failure', {source: 'native', error: lastNativeError});
+    }
+  }
+
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showInterstitial) {
     recordAdEvent('appOpen', 'request', {source: 'native'});
@@ -1219,6 +1333,42 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
 
   markAppOpenAdShown();
   onWebFallback();
+}
+
+export async function testNativeAppOpenNow(): Promise<{ok: boolean; message: string}> {
+  const config = getEffectiveAdsConfig();
+  if (!config.adMob.appOpenUnitId) {
+    return {ok: false, message: 'App Open Unit ID সেট করা নেই।'};
+  }
+  const appOpenPlugin = getNoorAppOpenAdPlugin();
+  if (!appOpenPlugin?.loadAppOpen || !appOpenPlugin?.showAppOpen) {
+    return {
+      ok: false,
+      message: 'নতুন APK বিল্ডে NoorAppOpenAd নেটিভ প্লাগইন যুক্ত হলে আসল App Open অ্যাড টেস্ট করা যাবে।',
+    };
+  }
+  recordAdEvent('appOpen', 'request', {source: 'native'});
+  try {
+    if (!initialized) {
+      await initializePublisherAds();
+    }
+    const loadedCheck = await appOpenPlugin.isAppOpenLoaded?.().catch(() => ({value: false}));
+    if (!loadedCheck?.value) {
+      await appOpenPlugin.loadAppOpen({adId: config.adMob.appOpenUnitId});
+    }
+    await appOpenPlugin.showAppOpen();
+    appOpenPrepared = false;
+    lastNativeError = null;
+    recordAdEvent('appOpen', 'impression', {source: 'native'});
+    void prepareNativeAppOpenAd();
+    return {ok: true, message: 'নেটিভ Google App Open বিজ্ঞাপন দেখানো হয়েছে।'};
+  } catch (err) {
+    appOpenPrepared = false;
+    const msg = formatAdError(err);
+    lastNativeError = `TestAppOpen: ${msg}`;
+    recordAdEvent('appOpen', 'failure', {source: 'native', error: lastNativeError});
+    return {ok: false, message: msg};
+  }
 }
 
 export function canShowInterstitialAd(): boolean {

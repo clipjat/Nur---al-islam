@@ -76,6 +76,7 @@ import {
   getActiveAdsConfig,
   initializePublisherAds,
   mountNativeBannerIfSupported,
+  prepareNativeAppOpenAd,
   recordTabSwitchForAds,
   setNativeBannerSuppressedForModal,
   subscribeToAdsConfig,
@@ -167,7 +168,9 @@ export default function App() {
   const [appOpenForcePreview, setAppOpenForcePreview] = useState(false);
   const [adsConfig, setAdsConfig] = useState<PublisherAdsConfig>(() => getActiveAdsConfig());
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
-  const [launchSplashOpen, setLaunchSplashOpen] = useState(true);
+  const [hasEnteredApp, setHasEnteredApp] = useState(false);
+  const hasEnteredAppRef = useRef(false);
+  hasEnteredAppRef.current = hasEnteredApp;
   const [activeAlarmBanner, setActiveAlarmBanner] = useState<{
     title: string;
     message: string;
@@ -299,16 +302,9 @@ export default function App() {
       if (!latest.enabled) return;
 
       await initializePublisherAds();
-      const takenOver = await mountNativeBannerIfSupported();
-      if (active) setNativeBannerTakenOver(takenOver);
 
       if (latest.placements.appOpenOnColdStart) {
-        window.setTimeout(() => {
-          if (!active) return;
-          void triggerAppOpenAd(() => {
-            if (active) setAppOpenAdOpen(true);
-          });
-        }, 2200);
+        void prepareNativeAppOpenAd();
       }
     };
 
@@ -322,6 +318,7 @@ export default function App() {
       if (backgroundHiddenAtRef.current !== null) {
         const awayMs = Date.now() - backgroundHiddenAtRef.current;
         backgroundHiddenAtRef.current = null;
+        if (!hasEnteredAppRef.current) return;
         const currentConfig = getActiveAdsConfig();
         if (awayMs >= currentConfig.placements.appOpenOnResumeSeconds * 1000) {
           void triggerAppOpenAd(() => setAppOpenAdOpen(true));
@@ -336,7 +333,21 @@ export default function App() {
     };
   }, []);
 
-  const overlayActive = launchSplashOpen || mobileMenuOpen || interstitialOpen || appOpenAdOpen;
+  // Mount native bottom banner only after the user enters the main app
+  useEffect(() => {
+    if (!hasEnteredApp) return;
+    let active = true;
+    const config = getActiveAdsConfig();
+    if (!config.enabled || !config.placements.showBottomBanner) return;
+    void mountNativeBannerIfSupported().then((takenOver) => {
+      if (active) setNativeBannerTakenOver(takenOver);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hasEnteredApp]);
+
+  const overlayActive = mobileMenuOpen || interstitialOpen || appOpenAdOpen;
   useEffect(() => {
     if (!overlayActive) return;
     void setNativeBannerSuppressedForModal(true);
@@ -459,6 +470,7 @@ export default function App() {
     void registerNativeNotificationTapListener((tab, surahId) => {
       if (surahId) setQuranInitialSurah(surahId);
       setActiveTab(tab);
+      setHasEnteredApp(true);
     }).then((fn) => {
       cleanupTap = fn;
     });
@@ -474,8 +486,18 @@ export default function App() {
     void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone);
   }, [now, currentCity.timeZone]);
 
-  const handleDismissLaunchSplash = useCallback(() => {
-    setLaunchSplashOpen(false);
+  const handleEnterFromSplash = useCallback(() => {
+    setHasEnteredApp(true);
+    const latest = getActiveAdsConfig();
+    if (
+      latest.enabled &&
+      latest.placements.showAppOpenAd &&
+      latest.placements.appOpenOnColdStart
+    ) {
+      window.setTimeout(() => {
+        void triggerAppOpenAd(() => setAppOpenAdOpen(true));
+      }, 220);
+    }
   }, []);
 
   const handleTestAlarm = useCallback(async () => {
@@ -706,6 +728,17 @@ export default function App() {
     setMobileMenuOpen(false);
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
+
+  if (!hasEnteredApp) {
+    return (
+      <AppLaunchSplash
+        city={currentCity}
+        schedule={schedule}
+        use24Hour={prefs.use24Hour}
+        onEnter={handleEnterFromSplash}
+      />
+    );
+  }
 
   const navItems: {id: AppTab; label: string; icon: React.ReactNode}[] = [
     {id: 'dashboard', label: 'ড্যাশবোর্ড', icon: <LayoutDashboard className="w-4 h-4" />},
@@ -1204,15 +1237,6 @@ export default function App() {
       />
 
       <OfflineIndicator />
-
-      {launchSplashOpen && (
-        <AppLaunchSplash
-          city={currentCity}
-          schedule={schedule}
-          use24Hour={prefs.use24Hour}
-          onDismiss={handleDismissLaunchSplash}
-        />
-      )}
     </div>
   );
 
