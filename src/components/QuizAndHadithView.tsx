@@ -1,8 +1,11 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Award,
   BookOpen,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Flame,
   HelpCircle,
@@ -11,9 +14,11 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  Timer,
   Trash2,
   Trophy,
   User,
+  XCircle,
 } from 'lucide-react';
 import {
   HADITH_COLLECTION,
@@ -32,13 +37,23 @@ const PLAYER_NAME_KEY = 'noor_quiz_player_name_v1';
 
 type QuizCategoryFilter = 'সকল বিষয়' | QuizCategory;
 type QuizRoundMode = 'quick10' | 'full';
+type QuizChallengeMode = 'standard' | 'timed';
 type LeaderboardSortMode = 'top' | 'recent';
+
+const TIMED_SECONDS = 30;
+
+interface RoundAnswerRecord {
+  question: QuizQuestion;
+  selectedIndex: number | null; // -1 means timed out
+  isCorrect: boolean;
+}
 
 interface QuizLeaderboardEntry {
   id: string;
   playerName: string;
   category: QuizCategoryFilter;
   mode: QuizRoundMode;
+  timedChallenge?: boolean;
   score: number;
   total: number;
   accuracy: number;
@@ -149,12 +164,16 @@ export const QuizAndHadithView: React.FC = () => {
   // Quiz state
   const [quizCategory, setQuizCategory] = useState<QuizCategoryFilter>('সকল বিষয়');
   const [roundMode, setRoundMode] = useState<QuizRoundMode>('quick10');
+  const [challengeMode, setChallengeMode] = useState<QuizChallengeMode>('standard');
   const [deck, setDeck] = useState<QuizQuestion[]>(() => buildQuizDeck('সকল বিষয়', 'quick10'));
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [timeLeft, setTimeLeft] = useState<number>(TIMED_SECONDS);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [roundMaxStreak, setRoundMaxStreak] = useState(0);
+  const [roundAnswers, setRoundAnswers] = useState<RoundAnswerRecord[]>([]);
+  const [showReview, setShowReview] = useState(false);
   const [finished, setFinished] = useState(false);
 
   // Player & local session leaderboard state
@@ -197,23 +216,73 @@ export const QuizAndHadithView: React.FC = () => {
     }
   };
 
-  const startNewRound = (nextCat: QuizCategoryFilter, nextMode: QuizRoundMode) => {
+  const startNewRound = (
+    nextCat: QuizCategoryFilter,
+    nextMode: QuizRoundMode,
+    nextChallenge: QuizChallengeMode = challengeMode
+  ) => {
     setQuizCategory(nextCat);
     setRoundMode(nextMode);
+    setChallengeMode(nextChallenge);
     setDeck(buildQuizDeck(nextCat, nextMode));
     setCurrentIdx(0);
     setSelectedIdx(null);
+    setTimeLeft(TIMED_SECONDS);
     setScore(0);
     setStreak(0);
     setRoundMaxStreak(0);
+    setRoundAnswers([]);
+    setShowReview(false);
     setFinished(false);
     setLastSavedEntryId(null);
   };
 
+  // Countdown tick for Timed Challenge mode
+  useEffect(() => {
+    if (
+      challengeMode !== 'timed' ||
+      subTab !== 'quiz' ||
+      finished ||
+      selectedIdx !== null
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [challengeMode, subTab, finished, selectedIdx, currentIdx]);
+
+  // Auto-mark question timed out when countdown reaches 0
+  useEffect(() => {
+    if (
+      challengeMode === 'timed' &&
+      subTab === 'quiz' &&
+      !finished &&
+      selectedIdx === null &&
+      timeLeft === 0 &&
+      currentQuestion
+    ) {
+      setSelectedIdx(-1);
+      setStreak(0);
+      setRoundAnswers((prev) => [
+        ...prev,
+        {question: currentQuestion, selectedIndex: -1, isCorrect: false},
+      ]);
+    }
+  }, [challengeMode, subTab, finished, selectedIdx, timeLeft, currentQuestion]);
+
   const handleSelectOption = (optIdx: number) => {
     if (selectedIdx !== null || !currentQuestion) return;
+    const isCorrect = optIdx === currentQuestion.correctIndex;
     setSelectedIdx(optIdx);
-    if (optIdx === currentQuestion.correctIndex) {
+    setRoundAnswers((prev) => [
+      ...prev,
+      {question: currentQuestion, selectedIndex: optIdx, isCorrect},
+    ]);
+    if (isCorrect) {
       setScore((prev) => prev + 1);
       setStreak((prev) => {
         const nextStreak = prev + 1;
@@ -237,6 +306,7 @@ export const QuizAndHadithView: React.FC = () => {
     if (currentIdx + 1 < deck.length) {
       setCurrentIdx((i) => i + 1);
       setSelectedIdx(null);
+      setTimeLeft(TIMED_SECONDS);
     } else {
       setFinished(true);
       const total = deck.length;
@@ -252,13 +322,15 @@ export const QuizAndHadithView: React.FC = () => {
 
       // Record completed session to local leaderboard
       const cleanName = playerName.trim() || getDefaultPlayerName();
-      const points = score * 10 + roundMaxStreak * 2;
+      const timedBonus = challengeMode === 'timed' ? score * 3 : 0;
+      const points = score * 10 + roundMaxStreak * 2 + timedBonus;
       const entryId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const entry: QuizLeaderboardEntry = {
         id: entryId,
         playerName: cleanName,
         category: quizCategory,
         mode: roundMode,
+        timedChallenge: challengeMode === 'timed',
         score,
         total,
         accuracy: pct,
@@ -353,6 +425,8 @@ export const QuizAndHadithView: React.FC = () => {
 
   const roundAccuracyPct =
     deck.length > 0 ? Math.round((score / deck.length) * 100) : 0;
+  const roundEarnedPoints =
+    score * 10 + roundMaxStreak * 2 + (challengeMode === 'timed' ? score * 3 : 0);
 
   return (
     <div className="space-y-6">
@@ -432,10 +506,10 @@ export const QuizAndHadithView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => startNewRound(quizCategory, 'quick10')}
+                  onClick={() => startNewRound(quizCategory, 'quick10', challengeMode)}
                   className={`min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                     roundMode === 'quick10'
                       ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -447,7 +521,7 @@ export const QuizAndHadithView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startNewRound(quizCategory, 'full')}
+                  onClick={() => startNewRound(quizCategory, 'full', challengeMode)}
                   className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                     roundMode === 'full'
                       ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -455,6 +529,25 @@ export const QuizAndHadithView: React.FC = () => {
                   }`}
                 >
                   সব প্রশ্ন
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    startNewRound(
+                      quizCategory,
+                      roundMode,
+                      challengeMode === 'timed' ? 'standard' : 'timed'
+                    )
+                  }
+                  className={`min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                    challengeMode === 'timed'
+                      ? 'bg-amber-600 border-amber-600 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:border-amber-500/60'
+                  }`}
+                  title="প্রতি প্রশ্নে ৩০ সেকেন্ড সময় এবং সঠিক উত্তরে +৩ বোনাস পয়েন্ট"
+                >
+                  <Timer className="w-3.5 h-3.5" />
+                  <span>৩০ সে. চ্যালেঞ্জ</span>
                 </button>
               </div>
             </div>
@@ -485,37 +578,109 @@ export const QuizAndHadithView: React.FC = () => {
 
           <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
             {finished ? (
-              <div className="text-center py-6 space-y-4 max-w-md mx-auto">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
-                  <Award className="w-7 h-7" />
+              <div className="py-4 space-y-5">
+                <div className="text-center space-y-4 max-w-md mx-auto">
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
+                    <Award className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {quizCategory}
+                      {challengeMode === 'timed' ? ' · ৩০ সে. চ্যালেঞ্জ' : ''} · কুইজ সম্পন্ন হয়েছে
+                    </p>
+                    <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-50 tabular-nums">
+                      স্কোর: {toBengaliDigits(score)} / {toBengaliDigits(deck.length)} ({toBengaliDigits(roundAccuracyPct)}%)
+                    </h2>
+                    <p className="text-xs font-medium text-stone-600 dark:text-stone-300 tabular-nums">
+                      অর্জিত পয়েন্ট: {toBengaliDigits(roundEarnedPoints)} · সর্বোচ্চ ধারা: {toBengaliDigits(roundMaxStreak)}
+                      {lastSavedRank !== null && ` · লিডারবোর্ড র‍্যাংক: #${toBengaliDigits(lastSavedRank)}`}
+                    </p>
+                    <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 pt-1">
+                      {roundAccuracyPct >= 80
+                        ? 'মাশাআল্লাহ! আপনার ইসলামিক জ্ঞান চমৎকার।'
+                        : roundAccuracyPct >= 50
+                          ? 'জাযাকাল্লাহু খাইরান! নিয়মিত চর্চা অব্যাহত রাখুন।'
+                          : 'আরও পড়ুন ও জানতে থাকুন, ইনশাআল্লাহ পরের রাউন্ডে আরও ভালো করবেন।'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => startNewRound(quizCategory, roundMode, challengeMode)}
+                      className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>নতুন সেট খেলুন</span>
+                    </button>
+                    {roundAnswers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowReview((v) => !v)}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200 text-sm font-medium hover:border-emerald-600/50 transition-colors tabular-nums"
+                      >
+                        <span>উত্তর পর্যালোচনা ({toBengaliDigits(roundAnswers.length)})</span>
+                        {showReview ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    {quizCategory} · কুইজ সম্পন্ন হয়েছে
-                  </p>
-                  <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-50 tabular-nums">
-                    স্কোর: {toBengaliDigits(score)} / {toBengaliDigits(deck.length)} ({toBengaliDigits(roundAccuracyPct)}%)
-                  </h2>
-                  <p className="text-xs font-medium text-stone-600 dark:text-stone-300 tabular-nums">
-                    অর্জিত পয়েন্ট: {toBengaliDigits(score * 10 + roundMaxStreak * 2)} · সর্বোচ্চ ধারা: {toBengaliDigits(roundMaxStreak)}
-                    {lastSavedRank !== null && ` · লিডারবোর্ড র‍্যাংক: #${toBengaliDigits(lastSavedRank)}`}
-                  </p>
-                  <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 pt-1">
-                    {roundAccuracyPct >= 80
-                      ? 'মাশাআল্লাহ! আপনার ইসলামিক জ্ঞান চমৎকার।'
-                      : roundAccuracyPct >= 50
-                        ? 'জাযাকাল্লাহু খাইরান! নিয়মিত চর্চা অব্যাহত রাখুন।'
-                        : 'আরও পড়ুন ও জানতে থাকুন, ইনশাআল্লাহ পরের রাউন্ডে আরও ভালো করবেন।'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => startNewRound(quizCategory, roundMode)}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>নতুন সেট খেলুন</span>
-                </button>
+
+                {showReview && roundAnswers.length > 0 && (
+                  <div className="pt-3 border-t border-stone-100 dark:border-emerald-950/60 space-y-3 text-left">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                      প্রশ্ন ও সঠিক উত্তরের বিস্তারিত পর্যালোচনা
+                    </h3>
+                    <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                      {roundAnswers.map((item, idx) => {
+                        const timedOut = item.selectedIndex === -1;
+                        const userOpt =
+                          item.selectedIndex !== null && item.selectedIndex >= 0
+                            ? item.question.options[item.selectedIndex]
+                            : null;
+                        const correctOpt = item.question.options[item.question.correctIndex];
+                        return (
+                          <div
+                            key={`${item.question.id}-${idx}`}
+                            className={`rounded-xl border p-3.5 space-y-1.5 ${
+                              item.isCorrect
+                                ? 'border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20'
+                                : 'border-rose-200/80 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2">
+                              {item.isCorrect ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                              )}
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <p className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100">
+                                  {toBengaliDigits(idx + 1)}. {item.question.question}
+                                </p>
+                                {!item.isCorrect && (
+                                  <p className="text-xs text-rose-700 dark:text-rose-300">
+                                    আপনার উত্তর:{' '}
+                                    {timedOut ? 'সময় শেষ হয়ে গিয়েছিল' : userOpt || '—'}
+                                  </p>
+                                )}
+                                <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                                  সঠিক উত্তর: {correctOpt}
+                                </p>
+                                <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                                  {item.question.explanation}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               currentQuestion && (
@@ -526,6 +691,18 @@ export const QuizAndHadithView: React.FC = () => {
                       {toBengaliDigits(deck.length)}
                     </span>
                     <div className="flex items-center gap-3">
+                      {challengeMode === 'timed' && (
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            timeLeft <= 8
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          <Timer className="w-3.5 h-3.5" />
+                          {toBengaliDigits(timeLeft)} সে.
+                        </span>
+                      )}
                       <span>স্কোর: {toBengaliDigits(score)}</span>
                       {streak > 0 && (
                         <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
@@ -585,10 +762,28 @@ export const QuizAndHadithView: React.FC = () => {
                   </div>
 
                   {selectedIdx !== null && (
-                    <div className="rounded-xl bg-emerald-50/70 dark:bg-[#0E1A16] border border-emerald-200/70 dark:border-emerald-900/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div
+                      className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        selectedIdx === -1
+                          ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-900/60'
+                          : 'bg-emerald-50/70 dark:bg-[#0E1A16] border-emerald-200/70 dark:border-emerald-900/60'
+                      }`}
+                    >
                       <div className="space-y-1">
-                        <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                          {selectedIdx === currentQuestion.correctIndex ? 'সঠিক উত্তর!' : 'ব্যাখ্যা'}
+                        <p
+                          className={`text-xs font-semibold ${
+                            selectedIdx === -1
+                              ? 'text-rose-700 dark:text-rose-300'
+                              : 'text-emerald-800 dark:text-emerald-300'
+                          }`}
+                        >
+                          {selectedIdx === -1
+                            ? 'সময় শেষ! সঠিক উত্তর ও ব্যাখ্যা'
+                            : selectedIdx === currentQuestion.correctIndex
+                              ? challengeMode === 'timed'
+                                ? 'সঠিক উত্তর! (+৩ চ্যালেঞ্জ বোনাস)'
+                                : 'সঠিক উত্তর!'
+                              : 'ব্যাখ্যা'}
                         </p>
                         <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
                           {currentQuestion.explanation}
@@ -721,7 +916,8 @@ export const QuizAndHadithView: React.FC = () => {
                             )}
                           </p>
                           <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate tabular-nums">
-                            {entry.category} · {entry.mode === 'quick10' ? '১০টি র‍্যান্ডম' : 'সব প্রশ্ন'} · {formatSessionDateBn(entry.completedAt)}
+                            {entry.category} · {entry.mode === 'quick10' ? '১০টি র‍্যান্ডম' : 'সব প্রশ্ন'}
+                            {entry.timedChallenge ? ' · ৩০ সে. চ্যালেঞ্জ' : ''} · {formatSessionDateBn(entry.completedAt)}
                           </p>
                         </div>
                       </div>
