@@ -1,7 +1,9 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  BookCheck,
   Bookmark,
   BookOpen,
+  CalendarRange,
   Loader2,
   Pause,
   Play,
@@ -18,6 +20,7 @@ import {
 import {QURAN_SURAHS} from '../data/quranData';
 import {SurahInfo} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
+import {QuranPlannerPanel} from './QuranPlannerPanel';
 
 interface QuranViewProps {
   initialSurahId?: number;
@@ -75,6 +78,7 @@ function formatAudioTimeBn(seconds: number): string {
 }
 
 export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
+  const [quranSubTab, setQuranSubTab] = useState<'reader' | 'khatam' | 'hifz'>('reader');
   const [selectedSurahId, setSelectedSurahId] = useState<number>(initialSurahId || 1);
   const [searchQuery, setSearchQuery] = useState('');
   const [fontSize, setFontSize] = useState<number>(26);
@@ -287,8 +291,47 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left: Surah List */}
+    <div className="space-y-5">
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-2 flex flex-wrap gap-2">
+        {(
+          [
+            {id: 'reader', label: 'তিলাওয়াত ও অডিও', icon: <BookOpen className="w-4 h-4" />},
+            {id: 'khatam', label: 'খতম প্ল্যানার', icon: <CalendarRange className="w-4 h-4" />},
+            {id: 'hifz', label: 'হিফজ ট্র্যাকার', icon: <BookCheck className="w-4 h-4" />},
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setQuranSubTab(tab.id)}
+            className={`min-h-[42px] flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+              quranSubTab === tab.id
+                ? 'bg-emerald-700 text-white shadow-sm'
+                : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+            }`}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {quranSubTab !== 'reader' && (
+        <QuranPlannerPanel
+          mode={quranSubTab}
+          onOpenSurah={(id) => {
+            handleSelectSurah(id);
+            setQuranSubTab('reader');
+          }}
+        />
+      )}
+
+      <div
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-6 items-start ${
+          quranSubTab === 'reader' ? '' : 'hidden'
+        }`}
+      >
+        {/* Left: Surah List */}
       <aside className="lg:col-span-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] overflow-hidden">
         <div className="p-4 border-b border-stone-100 dark:border-emerald-950/60 space-y-3">
           <div className="flex items-center justify-between">
@@ -757,6 +800,7 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
           ))}
         </div>
       </section>
+      </div>
     </div>
   );
 };

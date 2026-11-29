@@ -1,8 +1,10 @@
 import React from 'react';
 import {
   ArrowRight,
+  BarChart3,
   Bell,
   BellOff,
+  BookMarked,
   BookOpen,
   BookOpenCheck,
   Calendar,
@@ -13,10 +15,13 @@ import {
   Compass,
   HandHeart,
   HelpCircle,
+  Image as ImageIcon,
   ListChecks,
   MapPin,
+  Milestone,
   Moon,
   RotateCw,
+  Scale,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -56,6 +61,7 @@ interface DashboardViewProps {
   schedule: ComputedPrayerSchedule;
   use24Hour: boolean;
   amalRecord: AmalDayRecord;
+  amalByDate: Record<string, AmalDayRecord>;
   onToggleAmal: (key: keyof AmalDayRecord) => void;
   widgets: DashboardWidgetsConfig;
   alarmEnabled: boolean;
@@ -83,6 +89,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   schedule,
   use24Hour,
   amalRecord,
+  amalByDate,
   onToggleAmal,
   widgets,
   alarmEnabled,
@@ -94,6 +101,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const hijri = getHijriDateBn(now, city.timeZone);
   const banglaCal = getBengaliCalendarDate(now, city.timeZone);
 
+  const [analyticsRange, setAnalyticsRange] = React.useState<'7d' | '30d'>('7d');
   const [tasbihHistory, setTasbihHistory] = React.useState<Record<string, TasbihDayLog>>(() =>
     loadTasbihHistory()
   );
@@ -119,6 +127,79 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     () => Math.max(1, ...tasbihStats.last7DaysSeries.map((d) => d.count)),
     [tasbihStats.last7DaysSeries]
   );
+
+  const amalAnalytics = React.useMemo(() => {
+    const daysCount = analyticsRange === '7d' ? 7 : 30;
+    const fardKeys: (keyof AmalDayRecord)[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+    let fardCount = 0;
+    let quranDays = 0;
+    let zikrDays = 0;
+    let sadaqahDays = 0;
+    let tasbihTotalPeriod = 0;
+    let activeDays = 0;
+
+    const series: {
+      dateKey: string;
+      dayNum: string;
+      completedCount: number;
+      isToday: boolean;
+    }[] = [];
+
+    for (let offset = daysCount - 1; offset >= 0; offset -= 1) {
+      const d = new Date(now.getTime() - offset * 86400000);
+      const {year, month, day} = getDatePartsInTimeZone(d, city.timeZone);
+      const dateKey = `${year}-${month}-${day}`;
+      const rec = amalByDate[dateKey];
+      const tasbihDay = tasbihHistory[dateKey]?.totalCount || 0;
+      tasbihTotalPeriod += tasbihDay;
+
+      let completedCount = 0;
+      if (rec) {
+        for (const k of fardKeys) {
+          if (rec[k]) {
+            fardCount += 1;
+            completedCount += 1;
+          }
+        }
+        if (rec.quran) {
+          quranDays += 1;
+          completedCount += 1;
+        }
+        if (rec.zikr) {
+          zikrDays += 1;
+          completedCount += 1;
+        }
+        if (rec.sadaqah) {
+          sadaqahDays += 1;
+          completedCount += 1;
+        }
+      }
+      if (completedCount > 0 || tasbihDay > 0) {
+        activeDays += 1;
+      }
+
+      series.push({
+        dateKey,
+        dayNum: toBengaliDigits(Number(day)),
+        completedCount,
+        isToday: offset === 0,
+      });
+    }
+
+    const prayerConsistencyPct = Math.round((fardCount / (daysCount * 5)) * 100);
+    return {
+      daysCount,
+      fardCount,
+      possibleFard: daysCount * 5,
+      prayerConsistencyPct,
+      quranDays,
+      zikrDays,
+      sadaqahDays,
+      tasbihTotalPeriod,
+      activeDays,
+      series,
+    };
+  }, [analyticsRange, amalByDate, tasbihHistory, now, city.timeZone]);
 
   const completedAmals = Object.values(amalRecord).filter(Boolean).length;
   const totalAmals = AMAL_ITEMS.length;
@@ -545,6 +626,141 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </div>
 
+      {/* Weekly & Monthly Amal Analytics */}
+      {widgets.showAmalAnalytics !== false && (
+        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                <BarChart3 className="w-4 h-4" />
+                <span>সাপ্তাহিক ও মাসিক আমল অ্যানালিটিক্স</span>
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100 mt-0.5 tabular-nums">
+                গত {toBengaliDigits(amalAnalytics.daysCount)} দিনের আমল ধারাবাহিকতা ({toBengaliDigits(amalAnalytics.activeDays)} দিন সক্রিয়)
+              </h2>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] p-1 self-start">
+              <button
+                type="button"
+                onClick={() => setAnalyticsRange('7d')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  analyticsRange === '7d'
+                    ? 'bg-emerald-700 text-white'
+                    : 'text-stone-600 dark:text-stone-300'
+                }`}
+              >
+                ৭ দিন
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnalyticsRange('30d')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  analyticsRange === '30d'
+                    ? 'bg-emerald-700 text-white'
+                    : 'text-stone-600 dark:text-stone-300'
+                }`}
+              >
+                ৩০ দিন
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-3.5">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">৫ ওয়াক্ত নামাজ</p>
+              <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+                {toBengaliDigits(amalAnalytics.prayerConsistencyPct)}%
+              </p>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                {toBengaliDigits(amalAnalytics.fardCount)} / {toBengaliDigits(amalAnalytics.possibleFard)} ওয়াক্ত
+              </p>
+            </div>
+            <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-3.5">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">কুরআন তিলাওয়াত</p>
+              <p className="text-lg font-bold text-stone-900 dark:text-stone-100 tabular-nums mt-0.5">
+                {toBengaliDigits(amalAnalytics.quranDays)} দিন
+              </p>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                জিকির: {toBengaliDigits(amalAnalytics.zikrDays)} দিন
+              </p>
+            </div>
+            <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-3.5">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">সদকা ও উত্তম আচরণ</p>
+              <p className="text-lg font-bold text-stone-900 dark:text-stone-100 tabular-nums mt-0.5">
+                {toBengaliDigits(amalAnalytics.sadaqahDays)} দিন
+              </p>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                মোট {toBengaliDigits(amalAnalytics.daysCount)} দিনে
+              </p>
+            </div>
+            <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-3.5">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">মোট তাসবিহ গণনা</p>
+              <p className="text-lg font-bold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
+                {toBengaliDigits(amalAnalytics.tasbihTotalPeriod)} বার
+              </p>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                {analyticsRange === '7d' ? 'সাপ্তাহিক' : 'মাসিক'} জিকির
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-stone-50/80 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-4 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+              <span>দৈনিক আমল সম্পূর্ণতা (সর্বোচ্চ ৮টি)</span>
+              <span className="tabular-nums">আজকের স্কোর: {toBengaliDigits(completedAmals)}/{toBengaliDigits(totalAmals)}</span>
+            </div>
+            <div
+              className={`grid gap-1 sm:gap-1.5 items-end h-24 pt-2 ${
+                analyticsRange === '7d'
+                  ? 'grid-cols-7'
+                  : 'grid-cols-[repeat(15,minmax(0,1fr))] sm:grid-cols-[repeat(30,minmax(0,1fr))]'
+              }`}
+            >
+              {amalAnalytics.series.map((day) => {
+                const ratio =
+                  day.completedCount > 0
+                    ? Math.max(15, Math.round((day.completedCount / 8) * 100))
+                    : 8;
+                return (
+                  <div
+                    key={day.dateKey}
+                    title={`${day.dateKey}: ${toBengaliDigits(day.completedCount)}/${toBengaliDigits(8)}`}
+                    className="flex flex-col items-center justify-end h-full gap-1"
+                  >
+                    <div className="w-full flex-1 flex items-end justify-center">
+                      <div
+                        className={`w-full max-w-[24px] rounded-t-sm transition-all ${
+                          day.isToday
+                            ? 'bg-emerald-600 dark:bg-emerald-400'
+                            : day.completedCount >= 6
+                              ? 'bg-emerald-500/85 dark:bg-emerald-500/80'
+                              : day.completedCount > 0
+                                ? 'bg-emerald-300 dark:bg-emerald-800'
+                                : 'bg-stone-200 dark:bg-emerald-950/60'
+                        }`}
+                        style={{height: `${ratio}%`}}
+                      />
+                    </div>
+                    {(analyticsRange === '7d' || day.isToday || Number(day.dayNum) % 5 === 0) && (
+                      <span
+                        className={`text-[9px] tabular-nums ${
+                          day.isToday
+                            ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                            : 'text-stone-400 dark:text-stone-500'
+                        }`}
+                      >
+                        {day.dayNum}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* New Islamic Knowledge & Practice Strip */}
       {widgets.showQuickGrid && (
         <section>
@@ -574,8 +790,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               },
               {
                 id: 'salahguide' as AppTab,
-                title: 'নামাজ ও ওজু শিক্ষা',
-                subtitle: 'ওজু, গোসল ও রাকাত',
+                title: 'নামাজ ও জানাযা গাইড',
+                subtitle: 'ওজু, নামাজ ও জানাযা-কাফন',
                 icon: <BookOpenCheck className="w-5 h-5" />,
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
               },
@@ -601,6 +817,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
               {
+                id: 'faraid' as AppTab,
+                title: 'উত্তরাধিকার (ফারায়েজ)',
+                subtitle: 'ইসলামী মীরাস বণ্টন ক্যালকুলেটর',
+                icon: <Scale className="w-5 h-5" />,
+                accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
+              {
+                id: 'seerah' as AppTab,
+                title: 'সীরাত ও নবীগণের জীবনী',
+                subtitle: 'মাক্কী ও মাদানী যুগ এবং নবীগণ',
+                icon: <Milestone className="w-5 h-5" />,
+                accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+              },
+              {
+                id: 'masail' as AppTab,
+                title: 'দৈনন্দিন মাসআলা ও ফতোয়া',
+                subtitle: 'প্রশ্নোত্তর ও প্রামাণিক সমাধান',
+                icon: <BookMarked className="w-5 h-5" />,
+                accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+              },
+              {
+                id: 'cardmaker' as AppTab,
+                title: 'ইসলামিক কার্ড মেকার',
+                subtitle: 'আয়াত ও হাদিস কার্ড তৈরি ও ডাউনলোড',
+                icon: <ImageIcon className="w-5 h-5" />,
+                accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
+              },
+              {
                 id: 'sunnah' as AppTab,
                 title: 'সুন্নাহ ও নফল ওয়াক্ত',
                 subtitle: 'ইশরাক, তাহাজ্জুদ, নিষিদ্ধ ওয়াক্ত ও দৈনিক সুন্নাহ চেকলিস্ট',
@@ -614,7 +858,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 className={`group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left ${
-                  item.spanWide ? 'col-span-2 sm:col-span-3 lg:col-span-2' : ''
+                  item.spanWide ? 'col-span-2 sm:col-span-2 lg:col-span-2' : ''
                 }`}
               >
                 <span

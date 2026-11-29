@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {APIProvider} from '@vis.gl/react-google-maps';
 import {
   Bell,
+  BookMarked,
   BookOpen,
   BookOpenCheck,
   Calendar,
@@ -11,12 +12,15 @@ import {
   Compass,
   HandHeart,
   HelpCircle,
+  Image as ImageIcon,
   LayoutDashboard,
   ListChecks,
   MapPin,
   Menu,
+  Milestone,
   Moon,
   RotateCw,
+  Scale,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -29,8 +33,11 @@ import {AppLaunchSplash} from './components/AppLaunchSplash';
 import {AsmaUlHusnaView} from './components/AsmaUlHusnaView';
 import {DashboardView} from './components/DashboardView';
 import {DuasView} from './components/DuasView';
+import {FaraidCalculatorView} from './components/FaraidCalculatorView';
 import {HajjFitraGuideView} from './components/HajjFitraGuideView';
 import {IslamicCalendarView} from './components/IslamicCalendarView';
+import {IslamicCardMakerView} from './components/IslamicCardMakerView';
+import {MasailView} from './components/MasailView';
 import {MosqueFinderView} from './components/MosqueFinderView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
@@ -41,6 +48,7 @@ import {QuizAndHadithView} from './components/QuizAndHadithView';
 import {QuranView} from './components/QuranView';
 import {RamadanView} from './components/RamadanView';
 import {SalahGuideView} from './components/SalahGuideView';
+import {SeerahAndProphetsView} from './components/SeerahAndProphetsView';
 import {SunnahRoutineView} from './components/SunnahRoutineView';
 import {TasbihView} from './components/TasbihView';
 import {ZakatView} from './components/ZakatView';
@@ -75,6 +83,7 @@ import {
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
 import {PRESET_CITIES, calculatePrayerSchedule} from './utils/prayerTimes';
+import {TASBIH_HISTORY_EVENT} from './utils/tasbihHistory';
 import {PublisherAdsConfig} from './config/adsConfig';
 import {
   getActiveAdsConfig,
@@ -106,6 +115,7 @@ const DEFAULT_PREFS: UserPreferences = {
     showAdFreeSupport: true,
     showQuickGrid: true,
     showAmalTracker: true,
+    showAmalAnalytics: true,
     showTasbihSummary: true,
     showDailyHadith: true,
   },
@@ -598,6 +608,57 @@ export default function App() {
     setTimeout(() => setLocationNotice(null), 4000);
   }, []);
 
+  const handleBackupRestored = useCallback(() => {
+    try {
+      const savedPrefs = localStorage.getItem('noor_user_prefs');
+      if (savedPrefs) {
+        const parsed = JSON.parse(savedPrefs);
+        const {adConfig: _ignoredLegacyAdConfig, ...safeParsed} = parsed;
+        setPrefs({
+          ...DEFAULT_PREFS,
+          ...safeParsed,
+          widgets: {...DEFAULT_PREFS.widgets, ...(safeParsed.widgets || {})},
+          alarmConfig: {
+            ...DEFAULT_PREFS.alarmConfig,
+            ...(safeParsed.alarmConfig || {}),
+            prayers: {
+              ...DEFAULT_PREFS.alarmConfig.prayers,
+              ...(safeParsed.alarmConfig?.prayers || {}),
+            },
+            prayerSounds: {
+              ...(DEFAULT_PREFS.alarmConfig.prayerSounds || {}),
+              ...(safeParsed.alarmConfig?.prayerSounds || {}),
+            },
+            prayerMinutesBefore: {
+              ...(DEFAULT_PREFS.alarmConfig.prayerMinutesBefore || {}),
+              ...(safeParsed.alarmConfig?.prayerMinutesBefore || {}),
+            },
+          },
+          ramadanAlarmConfig: {
+            ...DEFAULT_PREFS.ramadanAlarmConfig,
+            ...(safeParsed.ramadanAlarmConfig || {}),
+            sehri: {
+              ...DEFAULT_PREFS.ramadanAlarmConfig.sehri,
+              ...(safeParsed.ramadanAlarmConfig?.sehri || {}),
+            },
+            iftar: {
+              ...DEFAULT_PREFS.ramadanAlarmConfig.iftar,
+              ...(safeParsed.ramadanAlarmConfig?.iftar || {}),
+            },
+          },
+        });
+      }
+      const savedAmal = localStorage.getItem('noor_amal_tracker');
+      if (savedAmal) {
+        setAmalByDate(JSON.parse(savedAmal));
+      }
+    } catch {
+      // ignore parse errors
+    }
+    window.dispatchEvent(new Event(TASBIH_HISTORY_EVENT));
+    window.dispatchEvent(new Event('storage'));
+  }, []);
+
   const handleToggleAmal = (key: keyof AmalDayRecord) => {
     setAmalByDate((prev) => {
       const current = prev[todayKey] || EMPTY_AMAL;
@@ -754,11 +815,15 @@ export default function App() {
     {id: 'duas', label: 'প্রতিদিনের দোয়া', icon: <HandHeart className="w-4 h-4" />},
     {id: 'asmaulhusna', label: 'আল্লাহর ৯৯ নাম', icon: <Sparkles className="w-4 h-4" />},
     {id: 'qaza', label: 'কাযা হিসাব', icon: <ListChecks className="w-4 h-4" />},
-    {id: 'salahguide', label: 'নামাজ ও ওজু শিক্ষা', icon: <BookOpenCheck className="w-4 h-4" />},
+    {id: 'salahguide', label: 'নামাজ ও জানাযা গাইড', icon: <BookOpenCheck className="w-4 h-4" />},
     {id: 'quizhadith', label: 'কুইজ ও হাদিস', icon: <HelpCircle className="w-4 h-4" />},
     {id: 'hajjguide', label: 'হজ, উমরাহ ও ফিতরা', icon: <Tent className="w-4 h-4" />},
     {id: 'calendar', label: 'হিজরি ক্যালেন্ডার', icon: <Calendar className="w-4 h-4" />},
     {id: 'sunnah', label: 'সুন্নাহ ও নফল ওয়াক্ত', icon: <SunMedium className="w-4 h-4" />},
+    {id: 'faraid', label: 'উত্তরাধিকার (ফারায়েজ)', icon: <Scale className="w-4 h-4" />},
+    {id: 'seerah', label: 'সীরাত ও নবীগণের জীবনী', icon: <Milestone className="w-4 h-4" />},
+    {id: 'masail', label: 'মাসআলা ও ফতোয়া', icon: <BookMarked className="w-4 h-4" />},
+    {id: 'cardmaker', label: 'ইসলামিক কার্ড মেকার', icon: <ImageIcon className="w-4 h-4" />},
     {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
     {id: 'zakat', label: 'যাকাত ক্যালকুলেটর', icon: <Coins className="w-4 h-4" />},
     {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
@@ -990,6 +1055,7 @@ export default function App() {
               schedule={schedule}
               use24Hour={prefs.use24Hour}
               amalRecord={todayAmal}
+              amalByDate={amalByDate}
               onToggleAmal={handleToggleAmal}
               widgets={prefs.widgets}
               alarmEnabled={prefs.alarmConfig.enabled}
@@ -1099,6 +1165,14 @@ export default function App() {
               use24Hour={prefs.use24Hour}
             />
           )}
+
+          {activeTab === 'faraid' && <FaraidCalculatorView />}
+
+          {activeTab === 'seerah' && <SeerahAndProphetsView />}
+
+          {activeTab === 'masail' && <MasailView />}
+
+          {activeTab === 'cardmaker' && <IslamicCardMakerView />}
 
           {activeTab === 'mosques' && (
             <MosqueFinderView
@@ -1234,6 +1308,7 @@ export default function App() {
           setInterstitialForcePreview(true);
           setInterstitialOpen(true);
         }}
+        onBackupRestored={handleBackupRestored}
       />
 
       {/* Publisher Full-Screen Interstitial Ad Slot */}

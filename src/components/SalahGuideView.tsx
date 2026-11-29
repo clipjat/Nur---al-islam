@@ -1,8 +1,8 @@
 import React, {useState} from 'react';
-import {BookOpenCheck, Droplets, Sparkles} from 'lucide-react';
+import {BookOpenCheck, Droplets, HeartHandshake, Sparkles} from 'lucide-react';
 import {toBengaliDigits} from '../utils/bengali';
 
-type GuideSection = 'wudu' | 'ghusl' | 'salah';
+type GuideSection = 'wudu' | 'ghusl' | 'salah' | 'janazah';
 
 const WUDU_STEPS: {step: number; title: string; detail: string}[] = [
   {
@@ -86,6 +86,7 @@ export const SalahGuideView: React.FC = () => {
     {id: 'wudu', label: 'ওজুর নিয়ম', icon: <Droplets className="w-4 h-4" />},
     {id: 'ghusl', label: 'গোসল ও তায়াম্মুম', icon: <Sparkles className="w-4 h-4" />},
     {id: 'salah', label: 'নামাজ শিক্ষা', icon: <BookOpenCheck className="w-4 h-4" />},
+    {id: 'janazah', label: 'জানাযা ও দাফন', icon: <HeartHandshake className="w-4 h-4" />},
   ];
 
   return (
@@ -97,11 +98,11 @@ export const SalahGuideView: React.FC = () => {
             পবিত্রতা ও ইবাদতের পূর্ণাঙ্গ নির্দেশিকা
           </p>
           <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-0.5">
-            ওজু, গোসল ও নামাজ শিক্ষা গাইড
+            ওজু, গোসল, নামাজ ও জানাযা গাইড
           </h1>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {tabs.map((t) => {
             const active = section === t.id;
             return (
@@ -302,6 +303,85 @@ export const SalahGuideView: React.FC = () => {
               </p>
             </section>
           </div>
+        </div>
+      )}
+      {section === 'janazah' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3">
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                মুমূর্ষু ব্যক্তির সেবা ও মৃত্যু-পরবর্তী করণীয়
+              </h2>
+              <ul className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 space-y-2 list-disc pl-4 leading-relaxed">
+                <li>
+                  <strong>তালকীন:</strong> মুমূর্ষু ব্যক্তির পাশে বসে নম্রভাবে “লা ইলাহা ইল্লাল্লাহ” পড়তে থাকা (জোর না করে স্মরণ করিয়ে দেওয়া)।
+                </li>
+                <li>
+                  <strong>ইন্তেকালের পর:</strong> চোখ বন্ধ করে দেওয়া, থুতনি কাপড় দিয়ে হালকা বেঁধে দেওয়া, জোড়াগুলো নরম করে চাদর দিয়ে ঢেকে দেওয়া এবং “ইন্নালিল্লাহি ওয়া ইন্না ইলাইহি রাজিউন” পড়া।
+                </li>
+                <li>
+                  <strong>মৃতের গোসল ও কাফন:</strong> বরই পাতা মিশ্রিত হালকা গরম পানি দিয়ে ওজু ও সুন্নাত অনুযায়ী ৩/৫ বার গোসল দিয়ে সুগন্ধি লাগানো। পুরুষের সুন্নাত কাফন ৩টি কাপড় (ইজার, কামিস ও লিফাফা) এবং নারীর জন্য ৫টি কাপড়।
+                </li>
+              </ul>
+            </section>
+
+            <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3">
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                জানাযার নামাজের নিয়ম (৪ তাকবীর · ফরজে কিফায়া)
+              </h2>
+              <ol className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 space-y-2 list-decimal pl-4 leading-relaxed">
+                <li>কাতার সোজা করে কিবলামুখী হয়ে দাঁড়িয়ে জানাযার নিয়ত করা।</li>
+                <li><strong>১ম তাকবীর (“আল্লাহু আকবার”):</strong> কান পর্যন্ত হাত তুলে নাভির নিচে বেঁধে ছানা (“সুবহানাকা আল্লাহুম্মা... ওয়া জাল্লা ছানাউকা...”) পড়া।</li>
+                <li><strong>২য় তাকবীর:</strong> হাত না তুলে “আল্লাহু আকবার” বলে দরূদে ইবরাহিম পড়া।</li>
+                <li><strong>৩য় তাকবীর:</strong> “আল্লাহু আকবার” বলে প্রাপ্তবয়স্ক বা শিশুর নির্দিষ্ট জানাযার দোয়া পড়া।</li>
+                <li><strong>৪র্থ তাকবীর ও সালাম:</strong> “আল্লাহু আকবার” বলে ডানে ও বামে সালাম ফিরিয়ে নামাজ শেষ করা।</li>
+              </ol>
+            </section>
+          </div>
+
+          <section className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-[#0E1A16] p-5 space-y-4">
+            <h2 className="text-base font-bold text-emerald-900 dark:text-emerald-200">
+              জানাযার নামাজের দোয়া (৩য় তাকবীরের পর)
+            </h2>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                প্রাপ্তবয়স্ক পুরুষ ও নারীর জন্য দোয়া:
+              </p>
+              <p className="font-arabic text-xl text-right text-stone-900 dark:text-stone-100 leading-loose">
+                اللَّهُمَّ اغْفِرْ لِحَيِّنَا وَمَيِّتِنَا وَشَاهِدِنَا وَغَائِبِنَا وَصَغِيرِنَا وَكَبِيرِنَا وَذَكَرِنَا وَأُنْثَانَا، اللَّهُمَّ مَنْ أَحْيَيْتَهُ مِنَّا فَأَحْيِهِ عَلَى الْإِسْلَامِ وَمَنْ تَوَفَّيْتَهُ مِنَّا فَتَوَفَّهُ عَلَى الْإِيمَانِ
+              </p>
+              <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
+                <strong>উচ্চারণ:</strong> আল্লাহুম্মাগফির লিহাইয়্যিনা ওয়া মাইয়্যিতিনা ওয়া শা-হিদিনা ওয়া গা-ইবিনা ওয়া সাগীরিনা ওয়া কাবীরিনা ওয়া যাকারিনা ওয়া উনসা-না। আল্লাহুম্মা মান আহইয়াইতাহু মিন্না ফাআহয়িহী আলাল ইসলা-ম, ওয়া মান তাওয়াফফাইতাহু মিন্না ফাতাওয়াফফাহু আলাল ঈমা-ন।
+              </p>
+              <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                <strong>অর্থ:</strong> হে আল্লাহ! আমাদের জীবিত ও মৃত, উপস্থিত ও অনুপস্থিত, ছোট ও বড় এবং পুরুষ ও নারী সকলকে ক্ষমা করুন। হে আল্লাহ! আমাদের মধ্যে যাকে আপনি জীবিত রাখেন তাকে ইসলামের ওপর জীবিত রাখুন এবং যাকে মৃত্যু দান করেন তাকে ঈমানের ওপর মৃত্যু দান করুন।
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-emerald-200/60 dark:border-emerald-900/50 space-y-2">
+              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                নাবালেগ শিশুর জানাযার দোয়া (ছেলে হলে “লাহু” ও মেয়ে হলে “লাহা”):
+              </p>
+              <p className="font-arabic text-xl text-right text-stone-900 dark:text-stone-100 leading-loose">
+                اللَّهُمَّ اجْعَلْهُ (اجْعَلْهَا) لَنَا فَرَطًا وَاجْعَلْهُ لَنَا أَجْرًا وَذُخْرًا وَاجْعَلْهُ لَنَا شَافِعًا وَمُشَفَّعًا
+              </p>
+              <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
+                <strong>উচ্চারণ:</strong> আল্লাহুম্মাজআলহু (মেয়ে হলে: জআলহা) লানা ফারাতাও ওয়াজআলহু লানা আজরাও ওয়া যুখরাও ওয়াজআলহু লানা শা-ফিআও ওয়া মুশাফফাআ।
+              </p>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-2">
+            <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+              দাফন ও কবর জিয়ারতের দোয়া
+            </h2>
+            <p className="font-arabic text-lg text-right text-emerald-900 dark:text-emerald-200 leading-loose">
+              بِسْمِ اللَّهِ وَعَلَىٰ مِلَّةِ رَسُولِ اللَّهِ · السَّلَامُ عَلَيْكُمْ أَهْلَ الدِّيَارِ مِنَ الْمُؤْمِنِينَ وَالْمُسْلِمِينَ
+            </p>
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              কবরে মাটি দেওয়ার সময় ৩ মুঠো মাটি দিয়ে পড়া: <em>মিনহা খালাকনাকুম, ওয়া ফীহা নুঈদুকুম, ওয়া মিনহা নুখরিজুকুম তা-রাতান উখরা</em>। কবরস্থানে প্রবেশে: <em>আসসালামু আলাইকুম আহলাদ দিয়ারি মিনাল মু’মিনীনা ওয়াল মুসলিমীন...</em>।
+            </p>
+          </section>
         </div>
       )}
     </div>

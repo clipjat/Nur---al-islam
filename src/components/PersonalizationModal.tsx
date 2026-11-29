@@ -1,5 +1,15 @@
 import React, {useRef, useState} from 'react';
-import {Bell, Moon, SlidersHorizontal, Sun, User, X} from 'lucide-react';
+import {
+  Bell,
+  Download,
+  HardDrive,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+  Upload,
+  User,
+  X,
+} from 'lucide-react';
 import {
   AlarmSoundType,
   CalculationMethodKey,
@@ -9,6 +19,7 @@ import {
   PrayerAlarmConfig,
   UserPreferences,
 } from '../types/islamic';
+import {downloadNoorBackupFile, restoreNoorBackupJson} from '../utils/backupRestore';
 import {toBengaliDigits} from '../utils/bengali';
 import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
 import {CALCULATION_METHODS, PRESET_CITIES} from '../utils/prayerTimes';
@@ -23,6 +34,7 @@ interface PersonalizationModalProps {
   customSounds?: CustomAlarmSound[];
   onPreviewAppOpen?: () => void;
   onPreviewInterstitial?: () => void;
+  onBackupRestored?: () => void;
 }
 
 const WIDGET_LABELS: {key: keyof DashboardWidgetsConfig; label: string}[] = [
@@ -32,6 +44,7 @@ const WIDGET_LABELS: {key: keyof DashboardWidgetsConfig; label: string}[] = [
   {key: 'showAdFreeSupport', label: 'অ্যাড-ফ্রি রিডিং ও অ্যাপ সাপোর্ট'},
   {key: 'showQuickGrid', label: 'ইলম ও আমল শর্টকাট গ্রিড'},
   {key: 'showAmalTracker', label: 'দৈনিক আমল ট্র্যাকার উইজেট'},
+  {key: 'showAmalAnalytics', label: 'সাপ্তাহিক ও মাসিক আমল অ্যানালিটিক্স'},
   {key: 'showTasbihSummary', label: 'দৈনিক জিকির ও তাসবিহ লগ উইজেট'},
   {key: 'showDailyHadith', label: 'প্রতিদিনের হাদীস উইজেট'},
 ];
@@ -44,8 +57,14 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   customSounds = [],
   onPreviewAppOpen,
   onPreviewInterstitial,
+  onBackupRestored,
 }) => {
   const [adminPanelOpen, setAdminPanelOpen] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const tapCountRef = useRef(0);
   const lastTapAtRef = useRef(0);
 
@@ -246,7 +265,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             </h3>
             <div className="space-y-2">
               {WIDGET_LABELS.map((w) => {
-                const enabled = prefs.widgets[w.key];
+                const enabled = prefs.widgets[w.key] !== false;
                 return (
                   <label
                     key={w.key}
@@ -376,6 +395,87 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            )}
+          </section>
+
+          {/* Data Backup & Restore */}
+          <section className="space-y-3 pt-4 border-t border-stone-100 dark:border-emerald-950/70">
+            <h3 className="text-sm font-bold text-stone-800 dark:text-stone-200 flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>ডেটা ব্যাকআপ ও রিস্টোর</span>
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+              আপনার আমল, তাসবিহ, কাযা হিসাব, খতম-হিফজ অগ্রগতি ও সেটিংস একটি JSON ফাইল হিসেবে সংরক্ষণ করুন এবং প্রয়োজনে যেকোনো ডিভাইসে ফিরিয়ে আনুন।
+            </p>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const count = downloadNoorBackupFile();
+                  setBackupNotice({
+                    type: 'success',
+                    text: `${toBengaliDigits(count)}টি ডেটা সেট ব্যাকআপ ফাইল হিসেবে ডাউনলোড হয়েছে।`,
+                  });
+                }}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-medium transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span>ব্যাকআপ ডাউনলোড (JSON)</span>
+              </button>
+
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const res = restoreNoorBackupJson(text);
+                    if (res.ok) {
+                      onBackupRestored?.();
+                      setBackupNotice({
+                        type: 'success',
+                        text: `সফলভাবে ${toBengaliDigits(res.restoredCount)}টি ডেটা রিস্টোর করা হয়েছে।`,
+                      });
+                    } else {
+                      setBackupNotice({
+                        type: 'error',
+                        text: res.error || 'ফাইল রিস্টোর করা যায়নি।',
+                      });
+                    }
+                  } catch {
+                    setBackupNotice({
+                      type: 'error',
+                      text: 'ব্যাকআপ ফাইলটি পড়া যায়নি।',
+                    });
+                  }
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 text-xs sm:text-sm font-medium transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+                <span>ব্যাকআপ রিস্টোর করুন</span>
+              </button>
+            </div>
+
+            {backupNotice && (
+              <div
+                className={`rounded-xl px-3.5 py-2.5 text-xs font-medium border ${
+                  backupNotice.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-700 dark:text-rose-200'
+                }`}
+              >
+                {backupNotice.text}
               </div>
             )}
           </section>

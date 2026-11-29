@@ -7,9 +7,13 @@ export type AppTab =
   | 'duas'
   | 'ramadan'
   | 'zakat'
+  | 'faraid'
   | 'asmaulhusna'
   | 'qaza'
   | 'salahguide'
+  | 'seerah'
+  | 'masail'
+  | 'cardmaker'
   | 'quizhadith'
   | 'hajjguide'
   | 'calendar'
@@ -146,6 +150,7 @@ export interface DashboardWidgetsConfig {
   showDuaOfTheDay: boolean;
   showAdFreeSupport: boolean;
   showAmalTracker: boolean;
+  showAmalAnalytics?: boolean;
   showTasbihSummary: boolean;
   showDailyHadith: boolean;
   showQuickGrid: boolean;
