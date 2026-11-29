@@ -423,30 +423,50 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
 
       {/* Sehri & Iftar Duas */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-2">
+        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
             <Moon className="w-4 h-4" />
-            <span>রোজার নিয়ত (সাহরীর সময়)</span>
+            <span>রোজার পূর্ণাঙ্গ নিয়ত (সাহরীর সময়)</span>
           </div>
-          <p className="font-arabic text-xl text-right text-stone-900 dark:text-stone-100">
-            نَوَيْتُ أَنْ أَصُومَ غَدًا مِنْ شَهْرِ رَمَضَانَ الْمُبَارَكِ فَرْضًا لَكَ يَا اللَّهُ فَتَقَبَّلْ مِنِّي
+          <p className="font-arabic text-xl text-right text-stone-900 dark:text-stone-100 leading-loose">
+            نَوَيْتُ أَنْ أَصُومَ غَدًا مِنْ شَهْرِ رَمَضَانَ الْمُبَارَكِ فَرْضًا لَكَ يَا اللَّهُ فَتَقَبَّلْ مِنِّي إِنَّكَ أَنْتَ السَّمِيعُ الْعَلِيمُ
+          </p>
+          <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
+            <strong>উচ্চারণ:</strong> নাওয়াইতু আন আসূমা গাদাম মিন শাহরি রামাদা-নাল মুবা-রাকি ফারদাল লাকা ইয়া আল্লাহু ফাতাকাব্বাল মিন্নী ইন্নাকা আনতাস সামীউল আলীম।
           </p>
           <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-            <strong>উচ্চারণ:</strong> নাওয়াইতু আন আসূমা গাদাম মিন শাহরি রামাদা-নাল মুবারাকি ফারদাল লাকা ইয়া আল্লাহু ফাতাকাব্বাল মিন্নী।
+            <strong>অর্থ:</strong> হে আল্লাহ! আগামীকাল পবিত্র রমজান মাসের ফরজ রোজা রাখার নিয়ত করলাম, আপনি আমার পক্ষ থেকে তা কবুল করুন। নিশ্চয়ই আপনি সর্বশ্রোতা ও সর্বজ্ঞ।
+          </p>
+          <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 leading-relaxed pt-1 border-t border-stone-100 dark:border-emerald-950/60">
+            <strong>নোট:</strong> রোজার জন্য অন্তরের সংকল্পই মূল নিয়ত; বাংলায় মনে মনে নিয়ত করলেও রোজা শুদ্ধ হয়। প্রচলিত সংক্ষিপ্ত আরবি: <em>বিসাওমি গাদিন নাওয়াইতু মিন শাহরি রামাদান</em> (بِصَوْمِ غَدٍ نَوَيْتُ مِنْ شَهْرِ رَمَضَانَ)।
           </p>
         </div>
 
-        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-2">
+        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
             <Sunset className="w-4 h-4" />
             <span>ইফতারের সুন্নাহ দোয়া</span>
           </div>
-          <p className="font-arabic text-xl text-right text-stone-900 dark:text-stone-100">
+          <p className="font-arabic text-xl text-right text-stone-900 dark:text-stone-100 leading-loose">
             ذَهَبَ الظَّمَأُ وَابْتَلَّتِ الْعُرُوقُ وَثَبَتَ الْأَجْرُ إِنْ شَاءَ اللَّهُ
           </p>
-          <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+          <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
             <strong>উচ্চারণ:</strong> যাহাবায যামাউ ওয়াবতাল্লাতিল উরূকু ওয়া সাবাতাল আজরু ইন শা-আল্লাহ।
           </p>
+          <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+            <strong>অর্থ:</strong> পিপাসা দূর হয়েছে, শিরা-উপশিরা সিক্ত হয়েছে এবং ইনশাআল্লাহ সওয়াব নির্ধারিত হয়ে গেছে। (সুনানে আবু দাউদ: ২৩৫৭)
+          </p>
+          <div className="pt-2 border-t border-stone-100 dark:border-emerald-950/60 space-y-1">
+            <p className="text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+              অপর পরিচিত ইফতারের দোয়া:
+            </p>
+            <p className="font-arabic text-lg text-right text-stone-900 dark:text-stone-100 leading-loose">
+              اللَّهُمَّ لَكَ صُمْتُ وَعَلَىٰ رِزْقِكَ أَفْطَرْتُ
+            </p>
+            <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+              <strong>উচ্চারণ:</strong> আল্লাহুম্মা লাকা সুমতু ওয়া আলা রিযকিকা আফতারতু। <strong>অর্থ:</strong> হে আল্লাহ! আপনারই জন্য রোজা রেখেছি এবং আপনার দেওয়া রিজিক দিয়েই ইফতার করছি।
+            </p>
+          </div>
         </div>
       </div>
 
