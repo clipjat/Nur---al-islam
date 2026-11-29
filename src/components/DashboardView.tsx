@@ -5,6 +5,7 @@ import {
   BellOff,
   BookOpen,
   BookOpenCheck,
+  Calendar,
   CalendarDays,
   Check,
   Clock,
@@ -19,8 +20,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  SunMedium,
   Tent,
-  Video,
 } from 'lucide-react';
 import {DAILY_HADITHS} from '../data/duasAndZikr';
 import {
@@ -44,14 +45,8 @@ import {
   getHijriDateBn,
   toBengaliDigits,
 } from '../utils/bengali';
-import {
-  getActiveAdsConfig,
-  getAdFreeRemainingMinutes,
-  isNativeAdMobAvailable,
-  subscribeToAdsConfig,
-  triggerRewardedAd,
-} from '../services/adMobService';
 import {AdBanner} from './AdBanner';
+import {AdFreeSupportCard} from './AdFreeSupportCard';
 import {DuaOfTheDayCard} from './DuaOfTheDayCard';
 
 interface DashboardViewProps {
@@ -99,34 +94,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const hijri = getHijriDateBn(now, city.timeZone);
   const banglaCal = getBengaliCalendarDate(now, city.timeZone);
 
-  const [rewardLoading, setRewardLoading] = React.useState(false);
-  const [rewardStatusMsg, setRewardStatusMsg] = React.useState<string | null>(null);
-  const [adFreeMins, setAdFreeMins] = React.useState<number>(() => getAdFreeRemainingMinutes());
-  const [adsEnabled, setAdsEnabled] = React.useState<boolean>(() => getActiveAdsConfig().enabled);
   const [tasbihHistory, setTasbihHistory] = React.useState<Record<string, TasbihDayLog>>(() =>
     loadTasbihHistory()
   );
-  const nativeAdMob = isNativeAdMobAvailable();
 
   React.useEffect(() => {
-    const sync = () => {
-      setAdsEnabled(getActiveAdsConfig().enabled);
-      setAdFreeMins(getAdFreeRemainingMinutes());
-    };
     const syncTasbih = () => {
       setTasbihHistory(loadTasbihHistory());
     };
-    sync();
     syncTasbih();
-    const unsub = subscribeToAdsConfig(sync);
     window.addEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
     window.addEventListener('storage', syncTasbih);
-    const timer = window.setInterval(sync, 30000);
     return () => {
-      unsub();
       window.removeEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
       window.removeEventListener('storage', syncTasbih);
-      window.clearInterval(timer);
     };
   }, []);
 
@@ -138,15 +119,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     () => Math.max(1, ...tasbihStats.last7DaysSeries.map((d) => d.count)),
     [tasbihStats.last7DaysSeries]
   );
-
-  const handleWatchRewardedAd = async () => {
-    setRewardLoading(true);
-    setRewardStatusMsg(null);
-    const res = await triggerRewardedAd();
-    setRewardLoading(false);
-    setAdFreeMins(getAdFreeRemainingMinutes());
-    setRewardStatusMsg(res.message);
-  };
 
   const completedAmals = Object.values(amalRecord).filter(Boolean).length;
   const totalAmals = AMAL_ITEMS.length;
@@ -477,6 +449,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <DuaOfTheDayCard timeZone={city.timeZone} onNavigate={onNavigate} />
       )}
 
+      {/* Quick-Access Dashboard Ad-Free Reading & App Support Strip */}
+      {widgets.showAdFreeSupport !== false && (
+        <AdFreeSupportCard variant="compact" onNavigate={onNavigate} />
+      )}
+
       {/* Middle 2-Column Personalized Grid: Ilm & Amal Shortcuts + Amal Tracker */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {widgets.showQuickGrid && (
@@ -579,7 +556,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               গাইড, হিসাব ও জ্ঞান চর্চা
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {[
               {
                 id: 'asmaulhusna' as AppTab,
@@ -605,7 +582,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {
                 id: 'quizhadith' as AppTab,
                 title: 'কুইজ ও হাদিস',
-                subtitle: 'ইসলামিক প্রশ্নোত্তর',
+                subtitle: 'প্রশ্নোত্তর ও লিডারবোর্ড',
                 icon: <HelpCircle className="w-5 h-5" />,
                 accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
               },
@@ -616,12 +593,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 icon: <Tent className="w-5 h-5" />,
                 accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
               },
+              {
+                id: 'calendar' as AppTab,
+                title: 'হিজরি ক্যালেন্ডার',
+                subtitle: 'মাসিক দিনপঞ্জি ও তারিখ রূপান্তর',
+                icon: <Calendar className="w-5 h-5" />,
+                accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+              },
+              {
+                id: 'sunnah' as AppTab,
+                title: 'সুন্নাহ ও নফল ওয়াক্ত',
+                subtitle: 'ইশরাক, তাহাজ্জুদ, নিষিদ্ধ ওয়াক্ত ও দৈনিক সুন্নাহ চেকলিস্ট',
+                icon: <SunMedium className="w-5 h-5" />,
+                accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
+                spanWide: true,
+              },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className="group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left"
+                className={`group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left ${
+                  item.spanWide ? 'col-span-2 sm:col-span-3 lg:col-span-2' : ''
+                }`}
               >
                 <span
                   className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${item.accent}`}
@@ -740,35 +734,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       )}
 
-      {/* Opt-in Rewarded Ad Card (Native AdMob Rewarded Video) */}
-      {adsEnabled && nativeAdMob && (
-        <section className="rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-gradient-to-r from-emerald-50/90 to-amber-50/60 dark:from-emerald-950/40 dark:to-[#121C19] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-              <Video className="w-4 h-4 shrink-0" />
-              <span>অ্যাড-ফ্রি রিডিং ও অ্যাপ সাপোর্ট</span>
-            </div>
-            <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
-              {adFreeMins > 0
-                ? `বর্তমানে অ্যাড-ফ্রি মোড চালু আছে (আরও প্রায় ${toBengaliDigits(adFreeMins)} মিনিট বাকি)।`
-                : 'একটি ছোট ভিডিও বিজ্ঞাপন দেখে ১৫ মিনিটের জন্য বিরতিহীন অ্যাড-ফ্রি মোড চালু করুন।'}
-            </p>
-            {rewardStatusMsg && (
-              <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                {rewardStatusMsg}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={rewardLoading}
-            onClick={() => void handleWatchRewardedAd()}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Video className="w-4 h-4" />
-            <span>{rewardLoading ? 'লোড হচ্ছে...' : 'ভিডিও বিজ্ঞাপন দেখুন'}</span>
-          </button>
-        </section>
+      {/* Enhanced Bottom Ad-Free Reading & App Support Section */}
+      {widgets.showAdFreeSupport !== false && (
+        <AdFreeSupportCard variant="full" onNavigate={onNavigate} />
       )}
 
       {/* Publisher Ad Placement */}

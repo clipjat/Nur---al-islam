@@ -29,6 +29,7 @@ const WIDGET_LABELS: {key: keyof DashboardWidgetsConfig; label: string}[] = [
   {key: 'showPrayerArc', label: 'নামাজের সময় ও লাইভ কাউন্টডাউন কার্ড'},
   {key: 'showSpecialAmal', label: 'জুমুআ / সূরা কাহফ বিশেষ আমল কার্ড'},
   {key: 'showDuaOfTheDay', label: 'আজকের দোয়া ও দৈনিক আমল নোটিফিকেশন'},
+  {key: 'showAdFreeSupport', label: 'অ্যাড-ফ্রি রিডিং ও অ্যাপ সাপোর্ট'},
   {key: 'showQuickGrid', label: 'ইলম ও আমল শর্টকাট গ্রিড'},
   {key: 'showAmalTracker', label: 'দৈনিক আমল ট্র্যাকার উইজেট'},
   {key: 'showTasbihSummary', label: 'দৈনিক জিকির ও তাসবিহ লগ উইজেট'},

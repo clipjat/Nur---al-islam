@@ -12,6 +12,8 @@ export type AppTab =
   | 'salahguide'
   | 'quizhadith'
   | 'hajjguide'
+  | 'calendar'
+  | 'sunnah'
   | 'mosques';
 
 export type MazhabType = 'hanafi' | 'shafi';
@@ -142,6 +144,7 @@ export interface DashboardWidgetsConfig {
   showPrayerArc: boolean;
   showSpecialAmal: boolean;
   showDuaOfTheDay: boolean;
+  showAdFreeSupport: boolean;
   showAmalTracker: boolean;
   showTasbihSummary: boolean;
   showDailyHadith: boolean;

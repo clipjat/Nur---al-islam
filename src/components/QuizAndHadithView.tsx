@@ -6,9 +6,14 @@ import {
   Copy,
   Flame,
   HelpCircle,
+  History,
+  Medal,
   RefreshCw,
   Search,
   Shuffle,
+  Trash2,
+  Trophy,
+  User,
 } from 'lucide-react';
 import {
   HADITH_COLLECTION,
@@ -22,9 +27,100 @@ import {toBengaliDigits} from '../utils/bengali';
 
 const HIGH_SCORE_KEY = 'noor_quiz_highscore_v2';
 const BEST_STREAK_KEY = 'noor_quiz_best_streak_v1';
+const LEADERBOARD_KEY = 'noor_quiz_leaderboard_v1';
+const PLAYER_NAME_KEY = 'noor_quiz_player_name_v1';
 
 type QuizCategoryFilter = 'সকল বিষয়' | QuizCategory;
 type QuizRoundMode = 'quick10' | 'full';
+type LeaderboardSortMode = 'top' | 'recent';
+
+interface QuizLeaderboardEntry {
+  id: string;
+  playerName: string;
+  category: QuizCategoryFilter;
+  mode: QuizRoundMode;
+  score: number;
+  total: number;
+  accuracy: number;
+  maxStreak: number;
+  points: number;
+  completedAt: number;
+}
+
+function getDefaultPlayerName(): string {
+  try {
+    const savedPlayer = localStorage.getItem(PLAYER_NAME_KEY);
+    if (savedPlayer && savedPlayer.trim()) {
+      return savedPlayer.trim();
+    }
+    const prefsRaw = localStorage.getItem('noor_user_prefs');
+    if (prefsRaw) {
+      const parsed = JSON.parse(prefsRaw);
+      if (typeof parsed?.userName === 'string' && parsed.userName.trim()) {
+        return parsed.userName.trim();
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'শিক্ষার্থী';
+}
+
+function loadLeaderboard(): QuizLeaderboardEntry[] {
+  try {
+    const raw = localStorage.getItem(LEADERBOARD_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is QuizLeaderboardEntry =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.playerName === 'string' &&
+        typeof item.score === 'number' &&
+        typeof item.total === 'number' &&
+        typeof item.accuracy === 'number' &&
+        typeof item.points === 'number' &&
+        typeof item.completedAt === 'number'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveLeaderboard(entries: QuizLeaderboardEntry[]): void {
+  try {
+    localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(entries.slice(0, 50)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatSessionDateBn(timestamp: number): string {
+  try {
+    const d = new Date(timestamp);
+    const months = [
+      'জানু',
+      'ফেব্রু',
+      'মার্চ',
+      'এপ্রিল',
+      'মে',
+      'জুন',
+      'জুলাই',
+      'আগস্ট',
+      'সেপ্টে',
+      'অক্টো',
+      'নভে',
+      'ডিসে',
+    ];
+    const hh = d.getHours() % 12 || 12;
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const period = d.getHours() >= 12 ? 'PM' : 'AM';
+    return `${toBengaliDigits(d.getDate())} ${months[d.getMonth()]} · ${toBengaliDigits(hh)}:${toBengaliDigits(mm)} ${period}`;
+  } catch {
+    return '';
+  }
+}
 
 function shuffleQuestions(items: QuizQuestion[]): QuizQuestion[] {
   const copy = [...items];
@@ -58,7 +154,15 @@ export const QuizAndHadithView: React.FC = () => {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [roundMaxStreak, setRoundMaxStreak] = useState(0);
   const [finished, setFinished] = useState(false);
+
+  // Player & local session leaderboard state
+  const [playerName, setPlayerName] = useState<string>(() => getDefaultPlayerName());
+  const [leaderboard, setLeaderboard] = useState<QuizLeaderboardEntry[]>(() => loadLeaderboard());
+  const [leaderboardSort, setLeaderboardSort] = useState<LeaderboardSortMode>('top');
+  const [lastSavedEntryId, setLastSavedEntryId] = useState<string | null>(null);
+  const [confirmClearBoard, setConfirmClearBoard] = useState(false);
 
   const [highScorePct, setHighScorePct] = useState<number>(() => {
     try {
@@ -84,6 +188,15 @@ export const QuizAndHadithView: React.FC = () => {
 
   const currentQuestion = deck[currentIdx] || deck[0];
 
+  const handlePlayerNameChange = (val: string) => {
+    setPlayerName(val);
+    try {
+      localStorage.setItem(PLAYER_NAME_KEY, val);
+    } catch {
+      // ignore
+    }
+  };
+
   const startNewRound = (nextCat: QuizCategoryFilter, nextMode: QuizRoundMode) => {
     setQuizCategory(nextCat);
     setRoundMode(nextMode);
@@ -92,7 +205,9 @@ export const QuizAndHadithView: React.FC = () => {
     setSelectedIdx(null);
     setScore(0);
     setStreak(0);
+    setRoundMaxStreak(0);
     setFinished(false);
+    setLastSavedEntryId(null);
   };
 
   const handleSelectOption = (optIdx: number) => {
@@ -102,6 +217,7 @@ export const QuizAndHadithView: React.FC = () => {
       setScore((prev) => prev + 1);
       setStreak((prev) => {
         const nextStreak = prev + 1;
+        setRoundMaxStreak((maxPrev) => Math.max(maxPrev, nextStreak));
         if (nextStreak > bestStreak) {
           setBestStreak(nextStreak);
           try {
@@ -123,7 +239,8 @@ export const QuizAndHadithView: React.FC = () => {
       setSelectedIdx(null);
     } else {
       setFinished(true);
-      const pct = deck.length > 0 ? Math.round((score / deck.length) * 100) : 0;
+      const total = deck.length;
+      const pct = total > 0 ? Math.round((score / total) * 100) : 0;
       if (pct > highScorePct) {
         setHighScorePct(pct);
         try {
@@ -132,8 +249,78 @@ export const QuizAndHadithView: React.FC = () => {
           // ignore
         }
       }
+
+      // Record completed session to local leaderboard
+      const cleanName = playerName.trim() || getDefaultPlayerName();
+      const points = score * 10 + roundMaxStreak * 2;
+      const entryId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const entry: QuizLeaderboardEntry = {
+        id: entryId,
+        playerName: cleanName,
+        category: quizCategory,
+        mode: roundMode,
+        score,
+        total,
+        accuracy: pct,
+        maxStreak: roundMaxStreak,
+        points,
+        completedAt: Date.now(),
+      };
+      setLeaderboard((prev) => {
+        const next = [entry, ...prev].slice(0, 50);
+        saveLeaderboard(next);
+        return next;
+      });
+      setLastSavedEntryId(entryId);
     }
   };
+
+  const handleClearLeaderboard = () => {
+    setLeaderboard([]);
+    setLastSavedEntryId(null);
+    setConfirmClearBoard(false);
+    try {
+      localStorage.removeItem(LEADERBOARD_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const sortedLeaderboard = useMemo(() => {
+    const copy = [...leaderboard];
+    if (leaderboardSort === 'top') {
+      return copy.sort((a, b) => {
+        if (b.points !== a.points) return b.points - a.points;
+        if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+        return b.completedAt - a.completedAt;
+      });
+    }
+    return copy.sort((a, b) => b.completedAt - a.completedAt);
+  }, [leaderboard, leaderboardSort]);
+
+  const leaderboardStats = useMemo(() => {
+    if (leaderboard.length === 0) {
+      return {totalSessions: 0, avgAccuracy: 0, topPoints: 0};
+    }
+    const sumAcc = leaderboard.reduce((acc, item) => acc + item.accuracy, 0);
+    const topPts = leaderboard.reduce((max, item) => Math.max(max, item.points), 0);
+    return {
+      totalSessions: leaderboard.length,
+      avgAccuracy: Math.round(sumAcc / leaderboard.length),
+      topPoints: topPts,
+    };
+  }, [leaderboard]);
+
+  const lastSavedRank = useMemo(() => {
+    if (!lastSavedEntryId) return null;
+    const ranked = [...leaderboard].sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+      return b.completedAt - a.completedAt;
+    });
+    const idx = ranked.findIndex((item) => item.id === lastSavedEntryId);
+    return idx >= 0 ? idx + 1 : null;
+  }, [leaderboard, lastSavedEntryId]);
 
   const categories = useMemo(
     () => ['সকল', ...Array.from(new Set(HADITH_COLLECTION.map((h) => h.category)))],
@@ -226,17 +413,30 @@ export const QuizAndHadithView: React.FC = () => {
 
       {subTab === 'quiz' ? (
         <div className="space-y-4">
-          {/* Category & Round Mode Filter Bar */}
+          {/* Category, Player Name & Round Mode Filter Bar */}
           <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-medium text-stone-600 dark:text-stone-300">
-                বিষয় অনুযায়ী কুইজ বেছে নিন:
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <label htmlFor="quiz-player-name" className="text-xs font-medium text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                  অংশগ্রহণকারী:
+                </label>
+                <input
+                  id="quiz-player-name"
+                  type="text"
+                  maxLength={24}
+                  value={playerName}
+                  onChange={(e) => handlePlayerNameChange(e.target.value)}
+                  placeholder="আপনার নাম লিখুন"
+                  className="min-h-[36px] w-40 sm:w-48 px-3 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => startNewRound(quizCategory, 'quick10')}
-                  className={`min-h-[34px] inline-flex items-center gap-1 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                  className={`min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                     roundMode === 'quick10'
                       ? 'bg-emerald-700 border-emerald-700 text-white'
                       : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
@@ -248,7 +448,7 @@ export const QuizAndHadithView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => startNewRound(quizCategory, 'full')}
-                  className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium transition-colors ${
+                  className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                     roundMode === 'full'
                       ? 'bg-emerald-700 border-emerald-700 text-white'
                       : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
@@ -289,14 +489,18 @@ export const QuizAndHadithView: React.FC = () => {
                 <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
                   <Award className="w-7 h-7" />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                     {quizCategory} · কুইজ সম্পন্ন হয়েছে
                   </p>
                   <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-50 tabular-nums">
                     স্কোর: {toBengaliDigits(score)} / {toBengaliDigits(deck.length)} ({toBengaliDigits(roundAccuracyPct)}%)
                   </h2>
-                  <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
+                  <p className="text-xs font-medium text-stone-600 dark:text-stone-300 tabular-nums">
+                    অর্জিত পয়েন্ট: {toBengaliDigits(score * 10 + roundMaxStreak * 2)} · সর্বোচ্চ ধারা: {toBengaliDigits(roundMaxStreak)}
+                    {lastSavedRank !== null && ` · লিডারবোর্ড র‍্যাংক: #${toBengaliDigits(lastSavedRank)}`}
+                  </p>
+                  <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 pt-1">
                     {roundAccuracyPct >= 80
                       ? 'মাশাআল্লাহ! আপনার ইসলামিক জ্ঞান চমৎকার।'
                       : roundAccuracyPct >= 50
@@ -401,6 +605,139 @@ export const QuizAndHadithView: React.FC = () => {
                   )}
                 </>
               )
+            )}
+          </section>
+
+          {/* Local Session Leaderboard */}
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>স্থানীয় লিডারবোর্ড ও সেশন স্কোর</span>
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+                  মোট সেশন: {toBengaliDigits(leaderboardStats.totalSessions)} · গড় নির্ভুলতা: {toBengaliDigits(leaderboardStats.avgAccuracy)}% · সর্বোচ্চ পয়েন্ট: {toBengaliDigits(leaderboardStats.topPoints)}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815]">
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardSort('top')}
+                    className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      leaderboardSort === 'top'
+                        ? 'bg-white dark:bg-emerald-800 text-stone-900 dark:text-white shadow-sm'
+                        : 'text-stone-600 dark:text-stone-300'
+                    }`}
+                  >
+                    <Medal className="w-3.5 h-3.5" />
+                    <span>শীর্ষ স্কোর</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardSort('recent')}
+                    className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      leaderboardSort === 'recent'
+                        ? 'bg-white dark:bg-emerald-800 text-stone-900 dark:text-white shadow-sm'
+                        : 'text-stone-600 dark:text-stone-300'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>সাম্প্রতিক সেশন</span>
+                  </button>
+                </div>
+
+                {leaderboard.length > 0 && (
+                  confirmClearBoard ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleClearLeaderboard}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition-colors whitespace-nowrap"
+                      >
+                        নিশ্চিত মুছুন
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearBoard(false)}
+                        className="min-h-[32px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 text-xs text-stone-600 dark:text-stone-300 whitespace-nowrap"
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearBoard(true)}
+                      className="min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 text-xs text-stone-600 dark:text-stone-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>মুছুন</span>
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            {sortedLeaderboard.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-stone-200 dark:border-emerald-900/60 p-6 text-center text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+                এখনো কোনো কুইজ সেশন সম্পন্ন হয়নি। একটি কুইজ শেষ করলেই আপনার স্কোর ও পয়েন্ট স্থানীয় লিডারবোর্ডে যুক্ত হবে।
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-100 dark:divide-emerald-950/60">
+                {sortedLeaderboard.slice(0, 10).map((entry, idx) => {
+                  const isNewest = entry.id === lastSavedEntryId;
+                  const rankNum = idx + 1;
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`py-3 px-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                        isNewest ? 'bg-emerald-50/80 dark:bg-emerald-950/40' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold tabular-nums shrink-0 ${
+                            leaderboardSort === 'top' && rankNum === 1
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                              : leaderboardSort === 'top' && rankNum === 2
+                                ? 'bg-stone-200 text-stone-800 dark:bg-stone-700 dark:text-stone-100'
+                                : leaderboardSort === 'top' && rankNum === 3
+                                  ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300'
+                                  : 'bg-stone-100 text-stone-600 dark:bg-[#0F1815] dark:text-stone-400'
+                          }`}
+                        >
+                          {toBengaliDigits(rankNum)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                            {entry.playerName}
+                            {isNewest && (
+                              <span className="ml-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                                · নতুন স্কোর
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate tabular-nums">
+                            {entry.category} · {entry.mode === 'quick10' ? '১০টি র‍্যান্ডম' : 'সব প্রশ্ন'} · {formatSessionDateBn(entry.completedAt)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 tabular-nums">
+                        <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                          {toBengaliDigits(entry.points)} পয়েন্ট
+                        </p>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          {toBengaliDigits(entry.score)}/{toBengaliDigits(entry.total)} ({toBengaliDigits(entry.accuracy)}%) · ধারা {toBengaliDigits(entry.maxStreak)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </section>
         </div>

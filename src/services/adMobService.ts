@@ -126,6 +126,7 @@ export interface AdAnalyticsDashboardSnapshot {
 const APP_OPEN_LAST_SHOWN_KEY = 'noor_admob_app_open_last_ts';
 const INTERSTITIAL_LAST_SHOWN_KEY = 'noor_admob_interstitial_last_ts';
 const AD_FREE_UNTIL_KEY = 'noor_admob_adfree_until_ts';
+const AD_FREE_SUPPORT_STATS_KEY = 'noor_adfree_support_stats_v1';
 const AD_ANALYTICS_STORAGE_KEY = 'noor_ad_analytics_v1';
 export const ADS_CONFIG_UPDATED_EVENT = 'noor:ads-config-updated';
 export const ADS_ANALYTICS_UPDATED_EVENT = 'noor:ads-analytics-updated';
@@ -142,6 +143,7 @@ let cachedNativePromiseProxy: CapacitorAdMobPlugin | null = null;
 let cachedAppOpenPluginProxy: NoorAppOpenAdPlugin | null = null;
 let listenersAttached = false;
 let lastRewardedImpressionTs = 0;
+let lastRewardGrantTs = 0;
 
 interface StoredAdAnalytics {
   version: number;
@@ -466,6 +468,40 @@ function formatAdError(err: unknown): string {
   }
 }
 
+export interface AdFreeSupportStats {
+  supportCount: number;
+  totalMinutesEarned: number;
+  lastSupportedAt: number | null;
+}
+
+export function getAdFreeSupportStats(): AdFreeSupportStats {
+  if (typeof window === 'undefined') {
+    return {supportCount: 0, totalMinutesEarned: 0, lastSupportedAt: null};
+  }
+  try {
+    const raw = localStorage.getItem(AD_FREE_SUPPORT_STATS_KEY);
+    if (!raw) return {supportCount: 0, totalMinutesEarned: 0, lastSupportedAt: null};
+    const parsed = JSON.parse(raw) as Partial<AdFreeSupportStats>;
+    return {
+      supportCount:
+        typeof parsed.supportCount === 'number' && Number.isFinite(parsed.supportCount)
+          ? Math.max(0, Math.floor(parsed.supportCount))
+          : 0,
+      totalMinutesEarned:
+        typeof parsed.totalMinutesEarned === 'number' &&
+        Number.isFinite(parsed.totalMinutesEarned)
+          ? Math.max(0, Math.floor(parsed.totalMinutesEarned))
+          : 0,
+      lastSupportedAt:
+        typeof parsed.lastSupportedAt === 'number' && Number.isFinite(parsed.lastSupportedAt)
+          ? parsed.lastSupportedAt
+          : null,
+    };
+  } catch {
+    return {supportCount: 0, totalMinutesEarned: 0, lastSupportedAt: null};
+  }
+}
+
 export function isAdFreeRewardActive(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -477,22 +513,43 @@ export function isAdFreeRewardActive(): boolean {
   }
 }
 
-export function getAdFreeRemainingMinutes(): number {
+export function getAdFreeRemainingSeconds(): number {
   if (typeof window === 'undefined') return 0;
   try {
     const raw = localStorage.getItem(AD_FREE_UNTIL_KEY);
     if (!raw) return 0;
     const diffMs = Number(raw) - Date.now();
-    return diffMs > 0 ? Math.ceil(diffMs / 60000) : 0;
+    return diffMs > 0 ? Math.ceil(diffMs / 1000) : 0;
   } catch {
     return 0;
   }
 }
 
+export function getAdFreeRemainingMinutes(): number {
+  const secs = getAdFreeRemainingSeconds();
+  return secs > 0 ? Math.ceil(secs / 60) : 0;
+}
+
 export function grantAdFreeRewardMinutes(minutes = 15): void {
   if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastRewardGrantTs < 2500) return;
+  lastRewardGrantTs = now;
+
   try {
-    localStorage.setItem(AD_FREE_UNTIL_KEY, String(Date.now() + minutes * 60 * 1000));
+    const existingRaw = Number(localStorage.getItem(AD_FREE_UNTIL_KEY) || 0);
+    const baseMs = Number.isFinite(existingRaw) && existingRaw > now ? existingRaw : now;
+    const maxCapMs = now + 120 * 60 * 1000;
+    const nextUntil = Math.min(maxCapMs, baseMs + minutes * 60 * 1000);
+    localStorage.setItem(AD_FREE_UNTIL_KEY, String(nextUntil));
+
+    const prevStats = getAdFreeSupportStats();
+    const nextStats: AdFreeSupportStats = {
+      supportCount: prevStats.supportCount + 1,
+      totalMinutesEarned: prevStats.totalMinutesEarned + minutes,
+      lastSupportedAt: now,
+    };
+    localStorage.setItem(AD_FREE_SUPPORT_STATS_KEY, JSON.stringify(nextStats));
   } catch {
     // ignore
   }
@@ -1433,20 +1490,23 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
   }
 }
 
-export async function triggerRewardedAd(): Promise<{ok: boolean; message: string}> {
+export async function triggerRewardedAd(
+  rewardMinutes = 15
+): Promise<{ok: boolean; message: string}> {
   const config = getEffectiveAdsConfig();
   if (!config.enabled) {
     return {ok: false, message: 'বিজ্ঞাপন সিস্টেম বন্ধ আছে।'};
   }
 
+  const safeMinutes = Math.max(5, Math.min(60, Math.round(rewardMinutes)));
   const capAdMob = getCapacitorAdMob();
   if (!capAdMob?.showRewardVideoAd || !capAdMob?.prepareRewardVideoAd) {
     recordAdEvent('rewarded', 'request', {source: 'fallback'});
     recordAdEvent('rewarded', 'impression', {source: 'fallback'});
-    grantAdFreeRewardMinutes(15);
+    grantAdFreeRewardMinutes(safeMinutes);
     return {
       ok: true,
-      message: '১৫ মিনিটের অ্যাড-ফ্রি রিডিং মোড চালু হয়েছে।',
+      message: `জাযাকাল্লাহু খাইরান! ${safeMinutes} মিনিটের অ্যাড-ফ্রি রিডিং মোড চালু হয়েছে।`,
     };
   }
 
@@ -1469,7 +1529,7 @@ export async function triggerRewardedAd(): Promise<{ok: boolean; message: string
       lastRewardedImpressionTs = now;
       recordAdEvent('rewarded', 'impression', {source: 'native'});
     }
-    grantAdFreeRewardMinutes(15);
+    grantAdFreeRewardMinutes(safeMinutes);
     void capAdMob
       .prepareRewardVideoAd({
         adId: config.adMob.rewardedUnitId,
@@ -1481,7 +1541,7 @@ export async function triggerRewardedAd(): Promise<{ok: boolean; message: string
       .catch(() => {});
     return {
       ok: true,
-      message: 'ধন্যবাদ! ১৫ মিনিটের অ্যাড-ফ্রি রিডিং মোড চালু হয়েছে।',
+      message: `জাযাকাল্লাহু খাইরান! ${safeMinutes} মিনিটের অ্যাড-ফ্রি রিডিং মোড চালু হয়েছে।`,
     };
   } catch (err) {
     rewardedPrepared = false;

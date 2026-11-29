@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   BookOpenCheck,
+  Calendar,
   CalendarDays,
   Clock,
   Coins,
@@ -19,6 +20,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  SunMedium,
   Tent,
   X,
 } from 'lucide-react';
@@ -28,6 +30,7 @@ import {AsmaUlHusnaView} from './components/AsmaUlHusnaView';
 import {DashboardView} from './components/DashboardView';
 import {DuasView} from './components/DuasView';
 import {HajjFitraGuideView} from './components/HajjFitraGuideView';
+import {IslamicCalendarView} from './components/IslamicCalendarView';
 import {MosqueFinderView} from './components/MosqueFinderView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
@@ -38,6 +41,7 @@ import {QuizAndHadithView} from './components/QuizAndHadithView';
 import {QuranView} from './components/QuranView';
 import {RamadanView} from './components/RamadanView';
 import {SalahGuideView} from './components/SalahGuideView';
+import {SunnahRoutineView} from './components/SunnahRoutineView';
 import {TasbihView} from './components/TasbihView';
 import {ZakatView} from './components/ZakatView';
 import {
@@ -99,6 +103,7 @@ const DEFAULT_PREFS: UserPreferences = {
     showPrayerArc: true,
     showSpecialAmal: true,
     showDuaOfTheDay: true,
+    showAdFreeSupport: true,
     showQuickGrid: true,
     showAmalTracker: true,
     showTasbihSummary: true,
@@ -752,6 +757,8 @@ export default function App() {
     {id: 'salahguide', label: 'নামাজ ও ওজু শিক্ষা', icon: <BookOpenCheck className="w-4 h-4" />},
     {id: 'quizhadith', label: 'কুইজ ও হাদিস', icon: <HelpCircle className="w-4 h-4" />},
     {id: 'hajjguide', label: 'হজ, উমরাহ ও ফিতরা', icon: <Tent className="w-4 h-4" />},
+    {id: 'calendar', label: 'হিজরি ক্যালেন্ডার', icon: <Calendar className="w-4 h-4" />},
+    {id: 'sunnah', label: 'সুন্নাহ ও নফল ওয়াক্ত', icon: <SunMedium className="w-4 h-4" />},
     {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
     {id: 'zakat', label: 'যাকাত ক্যালকুলেটর', icon: <Coins className="w-4 h-4" />},
     {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
@@ -1079,6 +1086,19 @@ export default function App() {
           {activeTab === 'quizhadith' && <QuizAndHadithView />}
 
           {activeTab === 'hajjguide' && <HajjFitraGuideView />}
+
+          {activeTab === 'calendar' && (
+            <IslamicCalendarView now={now} city={currentCity} />
+          )}
+
+          {activeTab === 'sunnah' && (
+            <SunnahRoutineView
+              now={now}
+              city={currentCity}
+              schedule={schedule}
+              use24Hour={prefs.use24Hour}
+            />
+          )}
 
           {activeTab === 'mosques' && (
             <MosqueFinderView
