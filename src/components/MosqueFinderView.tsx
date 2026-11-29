@@ -590,12 +590,14 @@ export const MosqueFinderView: React.FC<MosqueFinderViewProps> = ({
                   </p>
                 </div>
               ) : (
-                mosques.map((mosque) => {
+                mosques.map((mosque, index) => {
                   const active = selectedMosque?.id === mosque.id;
+                  const delayMs = Math.min(index, 14) * 55;
                   return (
                     <div
-                      key={mosque.id}
-                      className={`p-4 transition-colors ${
+                      key={`${searchTrigger}-${mosque.id}`}
+                      style={{animationDelay: `${delayMs}ms`}}
+                      className={`p-4 transition-colors animate-mosque-fade-in motion-reduce:animate-none ${
                         active
                           ? 'bg-emerald-50/80 dark:bg-emerald-950/50'
                           : 'hover:bg-stone-50 dark:hover:bg-emerald-950/25'

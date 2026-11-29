@@ -1,182 +1,76 @@
 import React, {useMemo, useState} from 'react';
-import {Award, BookOpen, Check, Copy, HelpCircle, RefreshCw, Search} from 'lucide-react';
+import {
+  Award,
+  BookOpen,
+  Check,
+  Copy,
+  Flame,
+  HelpCircle,
+  RefreshCw,
+  Search,
+  Shuffle,
+} from 'lucide-react';
+import {
+  HADITH_COLLECTION,
+  HadithCollectionItem,
+  ISLAMIC_QUIZ_QUESTIONS,
+  QUIZ_CATEGORIES,
+  QuizCategory,
+  QuizQuestion,
+} from '../data/islamicQuizAndHadith';
 import {toBengaliDigits} from '../utils/bengali';
 
-interface QuizQuestion {
-  id: number;
-  question: string;
-  options: string[];
-  correctIndex: number;
-  explanation: string;
+const HIGH_SCORE_KEY = 'noor_quiz_highscore_v2';
+const BEST_STREAK_KEY = 'noor_quiz_best_streak_v1';
+
+type QuizCategoryFilter = 'সকল বিষয়' | QuizCategory;
+type QuizRoundMode = 'quick10' | 'full';
+
+function shuffleQuestions(items: QuizQuestion[]): QuizQuestion[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
-interface HadithCollectionItem {
-  id: string;
-  category: string;
-  arabic: string;
-  bangla: string;
-  reference: string;
+function buildQuizDeck(
+  category: QuizCategoryFilter,
+  mode: QuizRoundMode
+): QuizQuestion[] {
+  const pool =
+    category === 'সকল বিষয়'
+      ? ISLAMIC_QUIZ_QUESTIONS
+      : ISLAMIC_QUIZ_QUESTIONS.filter((q) => q.category === category);
+  const shuffled = shuffleQuestions(pool);
+  return mode === 'quick10' ? shuffled.slice(0, Math.min(10, shuffled.length)) : shuffled;
 }
-
-const QUIZ_QUESTIONS: QuizQuestion[] = [
-  {
-    id: 1,
-    question: 'পবিত্র কুরআনের কোন সূরায় “বিসমিল্লাহির রাহমানির রাহীম” নেই?',
-    options: ['সূরা আল-আনফাল', 'সূরা আত-তাওবাহ', 'সূরা আল-মুমতাহিনা', 'সূরা আল-ফীল'],
-    correctIndex: 1,
-    explanation: 'সূরা আত-তাওবাহ (সূরা নং ৯) এর শুরুতে বিসমিল্লাহ নেই। আর সূরা নামলের ৩০ নম্বর আয়াতে ২য় বার বিসমিল্লাহ রয়েছে।',
-  },
-  {
-    id: 2,
-    question: 'ইসলামের সর্বপ্রথম মুয়াজ্জিন কে ছিলেন?',
-    options: ['হযরত আবু বকর (রা.)', 'হযরত বেলাল (রা.)', 'হযরত যায়েদ (রা.)', 'হযরত সালমান ফারসি (রা.)'],
-    correctIndex: 1,
-    explanation: 'মদিনায় মসজিদে নববীতে রাসূলুল্লাহ (সা.)-এর নির্দেশে হযরত বেলাল ইবনে রাবাহ (রা.) সর্বপ্রথম আজান দিয়েছিলেন।',
-  },
-  {
-    id: 3,
-    question: 'পবিত্র কুরআনের সবচেয়ে ছোট সূরা কোনটি?',
-    options: ['সূরা ইখলাস', 'সূরা নাস', 'সূরা কাউসার', 'সূরা আসর'],
-    correctIndex: 2,
-    explanation: 'সূরা আল-কাউসার মাত্র ৩টি আয়াত বিশিষ্ট কুরআনের ক্ষুদ্রতম সূরা।',
-  },
-  {
-    id: 4,
-    question: 'কত হিজরিতে পবিত্র রমজানের রোজা ফরজ হয়?',
-    options: ['১ম হিজরি', '২য় হিজরি', '৪র্থ হিজরি', '৫ম হিজরি'],
-    correctIndex: 1,
-    explanation: 'হিজরতের দ্বিতীয় বর্ষে শাবান মাসে রমজান মাসের রোজা ফরজ করা হয়।',
-  },
-  {
-    id: 5,
-    question: '“খাতামুন নাবিয়্যীন” শব্দের অর্থ কী?',
-    options: ['প্রথম নবী', 'নবীদের শিক্ষক', 'সর্বশেষ নবী', 'শ্রেষ্ঠ বাদশাহ'],
-    correctIndex: 2,
-    explanation: 'সূরা আহযাবের ৪০ নম্বর আয়াতে রাসূলুল্লাহ (সা.)-কে খাতামুন নাবিয়্যীন বা সর্বশেষ নবী বলা হয়েছে।',
-  },
-  {
-    id: 6,
-    question: 'যাকাত ফরজ হওয়ার জন্য রূপার নিসাব পরিমাণ কত তোলা/ভরি?',
-    options: ['সাড়ে ৭ ভরি', 'সাড়ে ৫২ তোলা', '২৫ তোলা', '৪০ তোলা'],
-    correctIndex: 1,
-    explanation: 'স্বর্ণের নিসাব সাড়ে ৭ ভরি (৮৭.৪৮ গ্রাম) এবং রূপার নিসাব সাড়ে ৫২ তোলা (৬১২.৩৬ গ্রাম)।',
-  },
-  {
-    id: 7,
-    question: 'কোন সূরাকে “কুরআনের হৃদয়” (ক্বলবুল কুরআন) বলা হয়?',
-    options: ['সূরা আর-রাহমান', 'সূরা মুলক', 'সূরা ইয়াসীন', 'সূরা কাহফ'],
-    correctIndex: 2,
-    explanation: 'হাদীসে সূরা ইয়াসীনকে কুরআনের হৃদয় হিসেবে বর্ণনা করা হয়েছে।',
-  },
-  {
-    id: 8,
-    question: 'মিরাজের রাতে রাসূলুল্লাহ (সা.) প্রথম পর্যায়ে কয় ওয়াক্ত নামাজের আদেশ পেয়েছিলেন?',
-    options: ['৫ ওয়াক্ত', '১০ ওয়াক্ত', '২৫ ওয়াক্ত', '৫০ ওয়াক্ত'],
-    correctIndex: 3,
-    explanation: 'প্রথমে ৫০ ওয়াক্ত নামাজ ফরজ করা হয়েছিল, পরে তা কমিয়ে ৫ ওয়াক্ত করা হয় তবে সওয়াব ৫০ ওয়াক্তের সমান রাখা হয়।',
-  },
-  {
-    id: 9,
-    question: '“আসমাউল হুসনা” বলতে কী বোঝায়?',
-    options: ['ফেরেশতাদের নাম', 'আল্লাহর সুন্দরতম গুণবাচক নামসমূহ', 'জান্নাতের দরজা', 'নবীগণের উপাধি'],
-    correctIndex: 1,
-    explanation: 'আসমাউল হুসনা অর্থ আল্লাহ তাআলার ৯৯টি উত্তম ও সুন্দরতম গুণবাচক নাম।',
-  },
-  {
-    id: 10,
-    question: 'কিবলা পরিবর্তন করে বায়তুল মুকাদ্দাস থেকে কাবা শরীফের দিকে ফেরার আদেশ কোন মাসে নাজিল হয়?',
-    options: ['মহররম', 'শাবান', 'রমজান', 'জিলহজ'],
-    correctIndex: 1,
-    explanation: '২য় হিজরির শাবান মাসে যোহর বা আসর নামাজরত অবস্থায় কিবলা পরিবর্তনের ওহী নাজিল হয়।',
-  },
-  {
-    id: 11,
-    question: 'বদরের যুদ্ধ কত হিজরিতে সংঘটিত হয়েছিল?',
-    options: ['১ম হিজরি', '২য় হিজরি', '৩য় হিজরি', '৮ম হিজরি'],
-    correctIndex: 1,
-    explanation: '২য় হিজরির ১৭ রমজান ঐতিহাসিক বদর যুদ্ধ সংঘটিত হয়, যেখানে ৩১৩ জন সাহাবী অংশ নেন।',
-  },
-  {
-    id: 12,
-    question: 'হজের সবচেয়ে গুরুত্বপূর্ণ ফরজ রুকন কোনটি, যা ছাড়া হজ আদায় হয় না?',
-    options: ['সাফা-মারওয়া সাঈ', 'আরাফাতের ময়দানে অবস্থান', 'মিনা গমন', 'কঙ্কর নিক্ষেপ'],
-    correctIndex: 1,
-    explanation: 'রাসূলুল্লাহ (সা.) বলেছেন: “আল-হাজ্জু আরাফাহ” অর্থাৎ ৯ জিলহজ আরাফাতের ময়দানে অবস্থান করাই হজের মূল রুকন।',
-  },
-];
-
-const HADITH_COLLECTION: HadithCollectionItem[] = [
-  {
-    id: 'h1',
-    category: 'নিয়ত ও ঈমান',
-    arabic: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى',
-    bangla: 'সকল কাজের ফলাফল নিয়তের ওপর নির্ভরশীল। আর প্রত্যেক ব্যক্তি তাই পাবে, যা সে নিয়ত করবে।',
-    reference: 'সহীহ বুখারী: ১ · সহীহ মুসলিম: ১৯০৭',
-  },
-  {
-    id: 'h2',
-    category: 'চরিত্র ও আচরণ',
-    arabic: 'الْمُسْلِمُ مَنْ سَلِمَ الْمُسْلِمُونَ مِنْ لِسَانِهِ وَيَدِهِ',
-    bangla: 'প্রকৃত মুসলিম সেই ব্যক্তি, যার জিহ্বা ও হাত থেকে অন্য মুসলিমরা নিরাপদ থাকে।',
-    reference: 'সহীহ বুখারী: ১০',
-  },
-  {
-    id: 'h3',
-    category: 'কুরআন ও ইলম',
-    arabic: 'خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ',
-    bangla: 'তোমাদের মধ্যে সর্বোত্তম সেই ব্যক্তি, যে নিজে কুরআন শিক্ষা করে এবং অপরকে শিক্ষা দেয়।',
-    reference: 'সহীহ বুখারী: ৫০২৭',
-  },
-  {
-    id: 'h4',
-    category: 'দোয়া ও জিকির',
-    arabic: 'كَلِمَتَانِ خَفِيفَتَانِ عَلَى اللِّسَانِ، ثَقِيلَتَانِ فِي الْمِيزَانِ، حَبِيبَتَانِ إِلَى الرَّحْمَنِ: سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ',
-    bangla: 'দুটি বাক্য উচ্চারণে খুবই সহজ, আমলনামায় অত্যন্ত ভারী এবং আল্লাহর নিকট অতীব প্রিয়: সুবহানাল্লাহি ওয়া বিহামদিহি, সুবহানাল্লাহিল আযীম।',
-    reference: 'সহীহ বুখারী: ৬৪০৬',
-  },
-  {
-    id: 'h5',
-    category: 'দয়া ও সহানুভূতি',
-    arabic: 'مَنْ لَا يَرْحَمِ النَّاسَ لَا يَرْحَمْهُ اللَّهُ',
-    bangla: 'যে ব্যক্তি মানুষের প্রতি দয়া করে না, আল্লাহও তার প্রতি দয়া করেন না।',
-    reference: 'সহীহ বুখারী: ৭৩৭৬ · সহীহ মুসলিম: ২৩১৯',
-  },
-  {
-    id: 'h6',
-    category: 'পিতামাতা ও পরিবার',
-    arabic: 'خَيْرُكُمْ خَيْرُكُمْ لِأَهْلِهِ، وَأَنَا خَيْرُكُمْ لِأَهْلِي',
-    bangla: 'তোমাদের মধ্যে সেই ব্যক্তিই সর্বোত্তম, যে তার পরিবারের কাছে উত্তম। আর আমি তোমাদের মধ্যে আমার পরিবারের কাছে সর্বোত্তম।',
-    reference: 'জামে তিরমিযী: ৩৮৯৫',
-  },
-  {
-    id: 'h7',
-    category: 'সদকা ও দান',
-    arabic: 'مَا نَقَصَتْ صَدَقَةٌ مِنْ مَالٍ',
-    bangla: 'সদকা (দান) করলে কখনো সম্পদ কমে না (বরং আল্লাহ তাতে বরকত বাড়িয়ে দেন)।',
-    reference: 'সহীহ মুসলিম: ২৫৮৮',
-  },
-  {
-    id: 'h8',
-    category: 'নামাজ ও পবিত্রতা',
-    arabic: 'الطُّهُورُ شَطْرُ الْإِيمَانِ',
-    bangla: 'পবিত্রতা হলো ঈমানের অর্ধেক।',
-    reference: 'সহীহ মুসলিম: ২২৩',
-  },
-];
-
-const HIGH_SCORE_KEY = 'noor_quiz_highscore_v1';
 
 export const QuizAndHadithView: React.FC = () => {
   const [subTab, setSubTab] = useState<'quiz' | 'hadith'>('quiz');
 
   // Quiz state
+  const [quizCategory, setQuizCategory] = useState<QuizCategoryFilter>('সকল বিষয়');
+  const [roundMode, setRoundMode] = useState<QuizRoundMode>('quick10');
+  const [deck, setDeck] = useState<QuizQuestion[]>(() => buildQuizDeck('সকল বিষয়', 'quick10'));
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
   const [finished, setFinished] = useState(false);
-  const [highScore, setHighScore] = useState<number>(() => {
+
+  const [highScorePct, setHighScorePct] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
+      return Number.isFinite(saved) ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [bestStreak, setBestStreak] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(BEST_STREAK_KEY) || 0);
       return Number.isFinite(saved) ? saved : 0;
     } catch {
       return 0;
@@ -188,38 +82,57 @@ export const QuizAndHadithView: React.FC = () => {
   const [hadithQuery, setHadithQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const currentQuestion = QUIZ_QUESTIONS[currentIdx];
+  const currentQuestion = deck[currentIdx] || deck[0];
+
+  const startNewRound = (nextCat: QuizCategoryFilter, nextMode: QuizRoundMode) => {
+    setQuizCategory(nextCat);
+    setRoundMode(nextMode);
+    setDeck(buildQuizDeck(nextCat, nextMode));
+    setCurrentIdx(0);
+    setSelectedIdx(null);
+    setScore(0);
+    setStreak(0);
+    setFinished(false);
+  };
 
   const handleSelectOption = (optIdx: number) => {
-    if (selectedIdx !== null) return;
+    if (selectedIdx !== null || !currentQuestion) return;
     setSelectedIdx(optIdx);
     if (optIdx === currentQuestion.correctIndex) {
       setScore((prev) => prev + 1);
+      setStreak((prev) => {
+        const nextStreak = prev + 1;
+        if (nextStreak > bestStreak) {
+          setBestStreak(nextStreak);
+          try {
+            localStorage.setItem(BEST_STREAK_KEY, String(nextStreak));
+          } catch {
+            // ignore
+          }
+        }
+        return nextStreak;
+      });
+    } else {
+      setStreak(0);
     }
   };
 
   const handleNextQuestion = () => {
-    if (currentIdx + 1 < QUIZ_QUESTIONS.length) {
+    if (currentIdx + 1 < deck.length) {
       setCurrentIdx((i) => i + 1);
       setSelectedIdx(null);
     } else {
       setFinished(true);
-      if (score > highScore) {
-        setHighScore(score);
+      const pct = deck.length > 0 ? Math.round((score / deck.length) * 100) : 0;
+      if (pct > highScorePct) {
+        setHighScorePct(pct);
         try {
-          localStorage.setItem(HIGH_SCORE_KEY, String(score));
+          localStorage.setItem(HIGH_SCORE_KEY, String(pct));
         } catch {
           // ignore
         }
       }
     }
-  };
-
-  const handleRestartQuiz = () => {
-    setCurrentIdx(0);
-    setSelectedIdx(null);
-    setScore(0);
-    setFinished(false);
   };
 
   const categories = useMemo(
@@ -251,6 +164,9 @@ export const QuizAndHadithView: React.FC = () => {
     }
   };
 
+  const roundAccuracyPct =
+    deck.length > 0 ? Math.round((score / deck.length) * 100) : 0;
+
   return (
     <div className="space-y-6">
       {/* Header & Tabs */}
@@ -258,15 +174,25 @@ export const QuizAndHadithView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              দ্বীনি জ্ঞান চর্চা ও সহীহ সুন্নাহ
+              দ্বীনি জ্ঞান চর্চা ও সহীহ সুন্নাহ · মোট {toBengaliDigits(ISLAMIC_QUIZ_QUESTIONS.length)}টি কুইজ প্রশ্ন
             </p>
             <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-0.5">
               ইসলামিক কুইজ ও হাদিস সংকলন
             </h1>
           </div>
 
-          <div className="text-xs text-stone-600 dark:text-stone-300 tabular-nums">
-            সর্বোচ্চ কুইজ স্কোর: <span className="font-bold text-emerald-700 dark:text-emerald-400">{toBengaliDigits(highScore)}/{toBengaliDigits(QUIZ_QUESTIONS.length)}</span>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-stone-600 dark:text-stone-300 tabular-nums">
+            <span>
+              সেরা নির্ভুলতা:{' '}
+              <strong className="text-emerald-700 dark:text-emerald-400">
+                {toBengaliDigits(highScorePct)}%
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1">
+              <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              সেরা ধারা: <strong className="text-stone-900 dark:text-stone-100">{toBengaliDigits(bestStreak)}</strong>
+            </span>
           </div>
         </div>
 
@@ -281,7 +207,7 @@ export const QuizAndHadithView: React.FC = () => {
             }`}
           >
             <HelpCircle className="w-4 h-4" />
-            <span>ইসলামিক কুইজ</span>
+            <span>ইসলামিক কুইজ ({toBengaliDigits(ISLAMIC_QUIZ_QUESTIONS.length)})</span>
           </button>
           <button
             type="button"
@@ -299,115 +225,185 @@ export const QuizAndHadithView: React.FC = () => {
       </section>
 
       {subTab === 'quiz' ? (
-        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
-          {finished ? (
-            <div className="text-center py-6 space-y-4 max-w-md mx-auto">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
-                <Award className="w-7 h-7" />
+        <div className="space-y-4">
+          {/* Category & Round Mode Filter Bar */}
+          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-stone-600 dark:text-stone-300">
+                বিষয় অনুযায়ী কুইজ বেছে নিন:
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => startNewRound(quizCategory, 'quick10')}
+                  className={`min-h-[34px] inline-flex items-center gap-1 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                    roundMode === 'quick10'
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  <Shuffle className="w-3 h-3" />
+                  <span>১০টি র‍্যান্ডম</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startNewRound(quizCategory, 'full')}
+                  className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium transition-colors ${
+                    roundMode === 'full'
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  সব প্রশ্ন
+                </button>
               </div>
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                  কুইজ সম্পন্ন হয়েছে
-                </p>
-                <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-50 tabular-nums">
-                  আপনার স্কোর: {toBengaliDigits(score)} / {toBengaliDigits(QUIZ_QUESTIONS.length)}
-                </h2>
-                <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
-                  {score >= 10
-                    ? 'মাশাআল্লাহ! আপনার ইসলামিক জ্ঞান চমৎকার।'
-                    : score >= 6
-                      ? 'জাযাকাল্লাহু খাইরান! চর্চা অব্যাহত রাখুন।'
-                      : 'আরও পড়ুন ও জানতে থাকুন, ইনশাআল্লাহ আরও ভালো করবেন।'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleRestartQuiz}
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>পুনরায় শুরু করুন</span>
-              </button>
             </div>
-          ) : (
-            <>
-              <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                <span>
-                  প্রশ্ন {toBengaliDigits(currentIdx + 1)} / {toBengaliDigits(QUIZ_QUESTIONS.length)}
-                </span>
-                <span>বর্তমান স্কোর: {toBengaliDigits(score)}</span>
-              </div>
 
-              <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
-                  style={{
-                    width: `${Math.round(((currentIdx + 1) / QUIZ_QUESTIONS.length) * 100)}%`,
-                  }}
-                />
-              </div>
-
-              <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 leading-relaxed">
-                {currentQuestion.question}
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {currentQuestion.options.map((opt, idx) => {
-                  const answered = selectedIdx !== null;
-                  const isCorrect = idx === currentQuestion.correctIndex;
-                  const isSelected = idx === selectedIdx;
-
-                  let btnClass =
-                    'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-800 dark:text-stone-200 hover:border-emerald-600/60';
-                  if (answered) {
-                    if (isCorrect) {
-                      btnClass =
-                        'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-600 text-emerald-900 dark:text-emerald-100 font-semibold';
-                    } else if (isSelected) {
-                      btnClass =
-                        'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-200';
-                    } else {
-                      btnClass =
-                        'bg-stone-50/50 dark:bg-[#0F1815]/50 border-stone-200/60 dark:border-emerald-950/40 text-stone-400';
-                    }
-                  }
-
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      disabled={answered}
-                      onClick={() => handleSelectOption(idx)}
-                      className={`min-h-[48px] px-4 py-3 rounded-xl border text-left text-xs sm:text-sm transition-colors ${btnClass}`}
-                    >
-                      {toBengaliDigits(idx + 1)}. {opt}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {selectedIdx !== null && (
-                <div className="rounded-xl bg-emerald-50/70 dark:bg-[#0E1A16] border border-emerald-200/70 dark:border-emerald-900/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                      {selectedIdx === currentQuestion.correctIndex ? 'সঠিক উত্তর!' : 'ব্যাখ্যা'}
-                    </p>
-                    <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
-                      {currentQuestion.explanation}
-                    </p>
-                  </div>
+            <div className="flex flex-wrap gap-2">
+              {(['সকল বিষয়', ...QUIZ_CATEGORIES] as QuizCategoryFilter[]).map((cat) => {
+                const count =
+                  cat === 'সকল বিষয়'
+                    ? ISLAMIC_QUIZ_QUESTIONS.length
+                    : ISLAMIC_QUIZ_QUESTIONS.filter((q) => q.category === cat).length;
+                return (
                   <button
+                    key={cat}
                     type="button"
-                    onClick={handleNextQuestion}
-                    className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
+                    onClick={() => startNewRound(cat, roundMode)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors tabular-nums ${
+                      quizCategory === cat
+                        ? 'bg-emerald-700 border-emerald-700 text-white'
+                        : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:border-emerald-600/50'
+                    }`}
                   >
-                    {currentIdx + 1 < QUIZ_QUESTIONS.length ? 'পরবর্তী প্রশ্ন' : 'ফলাফল দেখুন'}
+                    {cat} ({toBengaliDigits(count)})
                   </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
+            {finished ? (
+              <div className="text-center py-6 space-y-4 max-w-md mx-auto">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
+                  <Award className="w-7 h-7" />
                 </div>
-              )}
-            </>
-          )}
-        </section>
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    {quizCategory} · কুইজ সম্পন্ন হয়েছে
+                  </p>
+                  <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-50 tabular-nums">
+                    স্কোর: {toBengaliDigits(score)} / {toBengaliDigits(deck.length)} ({toBengaliDigits(roundAccuracyPct)}%)
+                  </h2>
+                  <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
+                    {roundAccuracyPct >= 80
+                      ? 'মাশাআল্লাহ! আপনার ইসলামিক জ্ঞান চমৎকার।'
+                      : roundAccuracyPct >= 50
+                        ? 'জাযাকাল্লাহু খাইরান! নিয়মিত চর্চা অব্যাহত রাখুন।'
+                        : 'আরও পড়ুন ও জানতে থাকুন, ইনশাআল্লাহ পরের রাউন্ডে আরও ভালো করবেন।'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => startNewRound(quizCategory, roundMode)}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>নতুন সেট খেলুন</span>
+                </button>
+              </div>
+            ) : (
+              currentQuestion && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                    <span>
+                      {currentQuestion.category} · প্রশ্ন {toBengaliDigits(currentIdx + 1)} /{' '}
+                      {toBengaliDigits(deck.length)}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span>স্কোর: {toBengaliDigits(score)}</span>
+                      {streak > 0 && (
+                        <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
+                          <Flame className="w-3.5 h-3.5" />
+                          ধারা {toBengaliDigits(streak)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
+                      style={{
+                        width: `${Math.round(((currentIdx + 1) / deck.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+
+                  <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 leading-relaxed">
+                    {currentQuestion.question}
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {currentQuestion.options.map((opt, idx) => {
+                      const answered = selectedIdx !== null;
+                      const isCorrect = idx === currentQuestion.correctIndex;
+                      const isSelected = idx === selectedIdx;
+
+                      let btnClass =
+                        'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-800 dark:text-stone-200 hover:border-emerald-600/60';
+                      if (answered) {
+                        if (isCorrect) {
+                          btnClass =
+                            'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-600 text-emerald-900 dark:text-emerald-100 font-semibold';
+                        } else if (isSelected) {
+                          btnClass =
+                            'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-200';
+                        } else {
+                          btnClass =
+                            'bg-stone-50/50 dark:bg-[#0F1815]/50 border-stone-200/60 dark:border-emerald-950/40 text-stone-400';
+                        }
+                      }
+
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          disabled={answered}
+                          onClick={() => handleSelectOption(idx)}
+                          className={`min-h-[48px] px-4 py-3 rounded-xl border text-left text-xs sm:text-sm transition-colors ${btnClass}`}
+                        >
+                          {toBengaliDigits(idx + 1)}. {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedIdx !== null && (
+                    <div className="rounded-xl bg-emerald-50/70 dark:bg-[#0E1A16] border border-emerald-200/70 dark:border-emerald-900/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                          {selectedIdx === currentQuestion.correctIndex ? 'সঠিক উত্তর!' : 'ব্যাখ্যা'}
+                        </p>
+                        <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
+                          {currentQuestion.explanation}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleNextQuestion}
+                        className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {currentIdx + 1 < deck.length ? 'পরবর্তী প্রশ্ন' : 'ফলাফল দেখুন'}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )
+            )}
+          </section>
+        </div>
       ) : (
         <div className="space-y-4">
           {/* Hadith Search & Category Strip */}

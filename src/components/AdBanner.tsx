@@ -7,6 +7,7 @@ import {
 } from '../config/adsConfig';
 import {
   getActiveAdsConfig,
+  isNativeAdMobAvailable,
   recordWebAdDisplay,
   subscribeToAdsConfig,
 } from '../services/adMobService';
@@ -115,18 +116,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
 }) => {
   const config = useActiveAdsConfig();
   const creative = useMemo(() => pickCreative(config), [config]);
-
-  if (!config.enabled) return null;
-
-  if (variant === 'bottom-sticky') {
-    if (!config.placements.showBottomBanner || nativeBannerTakenOver) {
-      return null;
-    }
-  } else if (variant === 'sidebar') {
-    if (!config.placements.showSidebarBanner) return null;
-  } else if (variant === 'inline') {
-    if (!config.placements.showDashboardInlineBanner) return null;
-  }
+  const isNativeApp = isNativeAdMobAvailable();
 
   const slotId =
     variant === 'bottom-sticky'
@@ -135,7 +125,8 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         ? config.adSense.sidebarSlotId
         : config.adSense.inlineSlotId;
 
-  const canRenderAdSense = hasValidAdSenseConfig(config.adSense.clientId, slotId);
+  const canRenderAdSense =
+    !isNativeApp && hasValidAdSenseConfig(config.adSense.clientId, slotId);
   const placementEnabled =
     config.enabled &&
     (variant === 'bottom-sticky'
@@ -151,6 +142,8 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     if (!willRenderWebBanner) return;
     recordWebAdDisplay('banner', canRenderAdSense ? 'adsense' : 'fallback');
   }, [willRenderWebBanner, canRenderAdSense, slotId, variant]);
+
+  if (!placementEnabled) return null;
 
   if (!canRenderAdSense && (!config.enableWebFallbackCreative || !creative)) {
     return null;
@@ -350,10 +343,10 @@ export const InterstitialAdModal: React.FC<{
     return () => window.clearInterval(timer);
   }, [isOpen, delaySec]);
 
-  const canRenderAdSense = hasValidAdSenseConfig(
-    config.adSense.clientId,
-    config.adSense.interstitialSlotId
-  );
+  const isNativeApp = isNativeAdMobAvailable();
+  const canRenderAdSense =
+    !isNativeApp &&
+    hasValidAdSenseConfig(config.adSense.clientId, config.adSense.interstitialSlotId);
   const canRenderModal =
     isOpen &&
     (config.enabled || forcePreview) &&
@@ -464,10 +457,10 @@ export const AppOpenAdModal: React.FC<{
     return () => window.clearInterval(timer);
   }, [isOpen, delaySec]);
 
-  const canRenderAdSense = hasValidAdSenseConfig(
-    config.adSense.clientId,
-    config.adSense.appOpenSlotId
-  );
+  const isNativeApp = isNativeAdMobAvailable();
+  const canRenderAdSense =
+    !isNativeApp &&
+    hasValidAdSenseConfig(config.adSense.clientId, config.adSense.appOpenSlotId);
   const canRenderModal =
     isOpen &&
     (config.enabled || forcePreview) &&
