@@ -21,6 +21,8 @@ const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'ঘর ও পরিবার',
   'সুস্থতা ও ইলম',
   'রোজা ও ইফতার',
+  'কুরআনের রাব্বানা দোয়া',
+  'হজ, ওমরাহ ও জানাজা',
 ];
 
 export const DuasView: React.FC<{initialSearchQuery?: string}> = ({

@@ -107,7 +107,9 @@ export interface DuaItem {
     | 'ক্ষমা ও সুরক্ষা'
     | 'ঘর ও পরিবার'
     | 'সুস্থতা ও ইলম'
-    | 'রোজা ও ইফতার';
+    | 'রোজা ও ইফতার'
+    | 'কুরআনের রাব্বানা দোয়া'
+    | 'হজ, ওমরাহ ও জানাজা';
   titleBn: string;
   arabic: string;
   pronunciationBn: string;
