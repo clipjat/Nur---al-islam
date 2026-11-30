@@ -178,13 +178,16 @@ export const SalahGuideView: React.FC = () => {
 
               <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-[#0E1A16] p-5 space-y-2">
                 <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                  ওজু শেষের দোয়া (সহীহ মুসলিম)
+                  ওজু শেষের দোয়া (সহীহ মুসলিম ও তিরমিযী)
                 </p>
                 <p className="font-arabic text-xl text-right text-emerald-950 dark:text-emerald-100 leading-loose">
-                  أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ وَأَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ
+                  أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ وَأَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ، اللَّهُمَّ اجْعَلْنِي مِنَ التَّوَّابِينَ وَاجْعَلْنِي مِنَ الْمُتَطَهِّرِينَ
                 </p>
                 <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
-                  উচ্চারণ: আশহাদু আল্লা ইলাহা ইল্লাল্লাহু ওয়াহদাহু লা শারীকা লাহু, ওয়া আশহাদু আন্না মুহাম্মাদান আবদুহু ওয়া রাসূলুহু। (এরপর “আল্লাহুম্মাজআলনী মিনাত-তাউওয়াবীনা ওয়াজআলনী মিনাল মুতাতাহহিরীন” পড়া)।
+                  <strong>উচ্চারণ:</strong> আশহাদু আল্লা ইলাহা ইল্লাল্লাহু ওয়াহদাহু লা শারীকা লাহু, ওয়া আশহাদু আন্না মুহাম্মাদান আবদুহু ওয়া রাসূলুহু। আল্লাহুম্মাজআলনী মিনাত-তাউওয়াবীনা ওয়াজআলনী মিনাল মুতাতাহহিরীন।
+                </p>
+                <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                  <strong>অর্থ:</strong> আমি সাক্ষ্য দিচ্ছি আল্লাহ ছাড়া কোনো উপাস্য নেই, তিনি এক ও অদ্বিতীয় এবং মুহাম্মদ (সা.) তাঁর বান্দা ও রাসূল। হে আল্লাহ! আমাকে তওবাকারীদের এবং পবিত্রতা অর্জনকারীদের অন্তর্ভুক্ত করুন।
                 </p>
               </div>
             </aside>
@@ -331,7 +334,10 @@ export const SalahGuideView: React.FC = () => {
               </h2>
               <ol className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 space-y-2 list-decimal pl-4 leading-relaxed">
                 <li>কাতার সোজা করে কিবলামুখী হয়ে দাঁড়িয়ে জানাযার নিয়ত করা।</li>
-                <li><strong>১ম তাকবীর (“আল্লাহু আকবার”):</strong> কান পর্যন্ত হাত তুলে নাভির নিচে বেঁধে ছানা (“সুবহানাকা আল্লাহুম্মা... ওয়া জাল্লা ছানাউকা...”) পড়া।</li>
+                <li>
+                  <strong>১ম তাকবীর (“আল্লাহু আকবার”):</strong> কান পর্যন্ত হাত তুলে নাভির নিচে বেঁধে জানাযার ছানা পড়া —{' '}
+                  <em>সুবহানাকা আল্লাহুম্মা ওয়া বিহামদিকা ওয়া তাবারাকাসমুকা ওয়া তাআলা জাদ্দুকা ওয়া জাল্লা ছানাউকা ওয়ালা ইলাহা গাইরুক</em>।
+                </li>
                 <li><strong>২য় তাকবীর:</strong> হাত না তুলে “আল্লাহু আকবার” বলে দরূদে ইবরাহিম পড়া।</li>
                 <li><strong>৩য় তাকবীর:</strong> “আল্লাহু আকবার” বলে প্রাপ্তবয়স্ক বা শিশুর নির্দিষ্ট জানাযার দোয়া পড়া।</li>
                 <li><strong>৪র্থ তাকবীর ও সালাম:</strong> “আল্লাহু আকবার” বলে ডানে ও বামে সালাম ফিরিয়ে নামাজ শেষ করা।</li>
@@ -368,19 +374,41 @@ export const SalahGuideView: React.FC = () => {
               <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
                 <strong>উচ্চারণ:</strong> আল্লাহুম্মাজআলহু (মেয়ে হলে: জআলহা) লানা ফারাতাও ওয়াজআলহু লানা আজরাও ওয়া যুখরাও ওয়াজআলহু লানা শা-ফিআও ওয়া মুশাফফাআ।
               </p>
+              <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                <strong>অর্থ:</strong> হে আল্লাহ! আপনি তাকে আমাদের জন্য অগ্রগামী (আখিরাতের পাথেয়) বানিয়ে দিন, আমাদের জন্য প্রতিদান ও সঞ্চয় বানিয়ে দিন এবং তাকে আমাদের জন্য সুপারিশকারী ও কবুলকৃত সুপারিশকারী বানিয়ে দিন।
+              </p>
             </div>
           </section>
 
-          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-2">
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3">
             <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
               দাফন ও কবর জিয়ারতের দোয়া
             </h2>
-            <p className="font-arabic text-lg text-right text-emerald-900 dark:text-emerald-200 leading-loose">
-              بِسْمِ اللَّهِ وَعَلَىٰ مِلَّةِ رَسُولِ اللَّهِ · السَّلَامُ عَلَيْكُمْ أَهْلَ الدِّيَارِ مِنَ الْمُؤْمِنِينَ وَالْمُسْلِمِينَ
-            </p>
-            <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-              কবরে মাটি দেওয়ার সময় ৩ মুঠো মাটি দিয়ে পড়া: <em>মিনহা খালাকনাকুম, ওয়া ফীহা নুঈদুকুম, ওয়া মিনহা নুখরিজুকুম তা-রাতান উখরা</em>। কবরস্থানে প্রবেশে: <em>আসসালামু আলাইকুম আহলাদ দিয়ারি মিনাল মু’মিনীনা ওয়াল মুসলিমীন...</em>।
-            </p>
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                কবরে রাখার ও মাটি দেওয়ার দোয়া:
+              </p>
+              <p className="font-arabic text-lg text-right text-emerald-900 dark:text-emerald-200 leading-loose">
+                بِسْمِ اللَّهِ وَعَلَىٰ مِلَّةِ رَسُولِ اللَّهِ · مِنْهَا خَلَقْنَاكُمْ وَفِيهَا نُعِيدُكُمْ وَمِنْهَا نُخْرِجُكُمْ تَارَةً أُخْرَىٰ
+              </p>
+              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                <strong>উচ্চারণ:</strong> কবরে রাখার সময়: <em>বিসমিল্লাহি ওয়া আলা মিল্লাতি রাসূলিল্লাহ</em>। ৩ মুঠো মাটি দেওয়ার সময়: <em>মিনহা খালাকনাকুম ওয়া ফীহা নুঈদুকুম ওয়া মিনহা নুখরিজুকুম তা-রাতান উখরা</em> (অর্থ: মাটি থেকেই তোমাদের সৃষ্টি করেছি, তাতেই ফিরিয়ে দেব এবং তা থেকেই পুনরায় বের করে আনব)।
+              </p>
+            </div>
+            <div className="pt-2 border-t border-stone-100 dark:border-emerald-950/60 space-y-1.5">
+              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                কবরস্থানে প্রবেশ ও জিয়ারতের পূর্ণাঙ্গ দোয়া (সহীহ মুসলিম: ৯৭৫):
+              </p>
+              <p className="font-arabic text-lg text-right text-emerald-900 dark:text-emerald-200 leading-loose">
+                السَّلَامُ عَلَيْكُمْ أَهْلَ الدِّيَارِ مِنَ الْمُؤْمِنِينَ وَالْمُسْلِمِينَ، وَإِنَّا إِنْ شَاءَ اللَّهُ بِكُمْ لَاحِقُونَ، نَسْأَلُ اللَّهَ لَنَا وَلَكُمُ الْعَافِيَةَ
+              </p>
+              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                <strong>উচ্চারণ:</strong> আসসালা-মু আলাইকুম আহলাদ দিয়ারি মিনাল মু’মিনীনা ওয়াল মুসলিমীন, ওয়া ইন্না ইন শা-আল্লাহু বিকুম লা-হিকূন, নাসআলুল্লা-হা লানা ওয়া লাকুমুল আ-ফিয়াহ।
+              </p>
+              <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                <strong>অর্থ:</strong> হে কবরবাসী মুমিন ও মুসলিমগণ! আপনাদের ওপর শান্তি বর্ষিত হোক। ইনশাআল্লাহ আমরাও আপনাদের সাথে মিলিত হব। আমরা আল্লাহর নিকট আমাদের ও আপনাদের সবার জন্য নিরাপত্তা ও ক্ষমা প্রার্থনা করছি।
+              </p>
+            </div>
           </section>
         </div>
       )}

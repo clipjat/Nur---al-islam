@@ -25,10 +25,12 @@ import {
   Sparkles,
   Sun,
   SunMedium,
+  Sunrise,
   Tent,
   X,
 } from 'lucide-react';
 import {AdBanner, AppOpenAdModal, InterstitialAdModal} from './components/AdBanner';
+import {AdhkarView} from './components/AdhkarView';
 import {AppLaunchSplash} from './components/AppLaunchSplash';
 import {AsmaUlHusnaView} from './components/AsmaUlHusnaView';
 import {DashboardView} from './components/DashboardView';
@@ -812,6 +814,7 @@ export default function App() {
     {id: 'qibla', label: 'কিবলা কম্পাস', icon: <Compass className="w-4 h-4" />},
     {id: 'quran', label: 'কুরআন তিলাওয়াত', icon: <BookOpen className="w-4 h-4" />},
     {id: 'tasbih', label: 'জিকির ও তাসবিহ', icon: <RotateCw className="w-4 h-4" />},
+    {id: 'adhkar', label: 'সকাল-সন্ধ্যার আযকার', icon: <Sunrise className="w-4 h-4" />},
     {id: 'duas', label: 'প্রতিদিনের দোয়া', icon: <HandHeart className="w-4 h-4" />},
     {id: 'asmaulhusna', label: 'আল্লাহর ৯৯ নাম', icon: <Sparkles className="w-4 h-4" />},
     {id: 'qaza', label: 'কাযা হিসাব', icon: <ListChecks className="w-4 h-4" />},
@@ -1116,6 +1119,10 @@ export default function App() {
           {activeTab === 'quran' && <QuranView initialSurahId={quranInitialSurah} />}
 
           {activeTab === 'tasbih' && <TasbihView timeZone={currentCity.timeZone} />}
+
+          {activeTab === 'adhkar' && (
+            <AdhkarView now={now} timeZone={currentCity.timeZone} />
+          )}
 
           {activeTab === 'duas' && <DuasView />}
 

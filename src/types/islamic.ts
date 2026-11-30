@@ -18,6 +18,7 @@ export type AppTab =
   | 'hajjguide'
   | 'calendar'
   | 'sunnah'
+  | 'adhkar'
   | 'mosques';
 
 export type MazhabType = 'hanafi' | 'shafi';
@@ -119,6 +120,21 @@ export interface ZikrPreset {
   arabic: string;
   meaningBn: string;
   defaultTarget: number;
+}
+
+export type AdhkarPeriod = 'morning' | 'evening';
+
+export interface AdhkarItem {
+  id: string;
+  period: AdhkarPeriod;
+  titleBn: string;
+  arabic: string;
+  pronunciationBn: string;
+  meaningBn: string;
+  targetCount: number;
+  virtueBn: string;
+  reference: string;
+  quranAudioUrl?: string;
 }
 
 export interface AmalDayRecord {

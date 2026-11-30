@@ -26,6 +26,7 @@ import {
   Sparkles,
   Sun,
   SunMedium,
+  Sunrise,
   Tent,
 } from 'lucide-react';
 import {DAILY_HADITHS} from '../data/duasAndZikr';
@@ -845,21 +846,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
               },
               {
+                id: 'adhkar' as AppTab,
+                title: 'সকাল-সন্ধ্যার আযকার',
+                subtitle: 'অডিও প্লেব্যাক ও দৈনিক অগ্রগতি',
+                icon: <Sunrise className="w-5 h-5" />,
+                accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+              },
+              {
                 id: 'sunnah' as AppTab,
                 title: 'সুন্নাহ ও নফল ওয়াক্ত',
-                subtitle: 'ইশরাক, তাহাজ্জুদ, নিষিদ্ধ ওয়াক্ত ও দৈনিক সুন্নাহ চেকলিস্ট',
+                subtitle: 'ইশরাক, তাহাজ্জুদ ও দৈনিক সুন্নাহ',
                 icon: <SunMedium className="w-5 h-5" />,
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
-                spanWide: true,
               },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left ${
-                  item.spanWide ? 'col-span-2 sm:col-span-2 lg:col-span-2' : ''
-                }`}
+                className="group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left"
               >
                 <span
                   className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${item.accent}`}
