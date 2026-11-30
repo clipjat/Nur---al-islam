@@ -67,11 +67,13 @@ jobs:
               fs.writeFileSync(admobGradlePath, gradle);
             }
 
-            const javaDir = "android/app/src/main/java/com/noor/alislam";
+            const capConfig = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            const pkgName = capConfig.appId || "com.nuralislam.banglaapp";
+            const javaDir = path.join("android/app/src/main/java", ...pkgName.split("."));
             fs.mkdirSync(javaDir, { recursive: true });
 
             const pluginJava = [
-              "package com.noor.alislam;",
+              `package ${pkgName};`,
               "",
               "import android.app.Activity;",
               "import androidx.annotation.NonNull;",
@@ -204,7 +206,7 @@ jobs:
             ].join("\n") + "\n";
 
             const mainActivityJava = [
-              "package com.noor.alislam;",
+              `package ${pkgName};`,
               "",
               "import android.os.Bundle;",
               "import com.getcapacitor.BridgeActivity;",
