@@ -5,9 +5,18 @@ import {toBengaliDigits} from '../utils/bengali';
 
 const FAVORITES_KEY = 'noor_asma_favorites_v1';
 
-export const AsmaUlHusnaView: React.FC = () => {
-  const [searchQuery, setSearchQuery] = useState('');
+export const AsmaUlHusnaView: React.FC<{initialSearchQuery?: string}> = ({
+  initialSearchQuery,
+}) => {
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+
+  useEffect(() => {
+    if (initialSearchQuery !== undefined) {
+      setOnlyFavorites(false);
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
   const [speakingNumber, setSpeakingNumber] = useState<number | null>(null);
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<number[]>(() => {

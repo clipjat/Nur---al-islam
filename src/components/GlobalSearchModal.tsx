@@ -1,0 +1,882 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {
+  ArrowRight,
+  Bookmark,
+  BookMarked,
+  BookOpen,
+  Calendar,
+  Clock,
+  Compass,
+  HandHeart,
+  Heart,
+  HelpCircle,
+  History,
+  MapPin,
+  Milestone,
+  RotateCw,
+  Scale,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Sunrise,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {EVENING_ADHKAR, MORNING_ADHKAR} from '../data/adhkarData';
+import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
+import {DAILY_DUAS, ZIKR_PRESETS} from '../data/duasAndZikr';
+import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
+import {QURAN_SURAHS} from '../data/quranData';
+import {
+  MASAIL_COLLECTION,
+  PROPHETS_BIO,
+  SEERAH_TIMELINE,
+} from '../data/seerahAndMasailData';
+import {setNativeBannerSuppressedForModal} from '../services/adMobService';
+import {AppTab} from '../types/islamic';
+import {toBengaliDigits} from '../utils/bengali';
+import {loadDuaFavorites} from '../utils/dailyAmalReminder';
+import {loadQuranResumeState} from '../utils/quranResume';
+import {getTasbihSummaryStats, loadTasbihHistory} from '../utils/tasbihHistory';
+
+const SEARCH_HISTORY_KEY = 'noor_global_search_history_v1';
+const ASMA_FAVORITES_KEY = 'noor_asma_favorites_v1';
+const QURAN_BOOKMARKS_KEY = 'noor_quran_bookmarks';
+
+type SearchScope = 'all' | 'personal' | 'quran' | 'duas' | 'knowledge';
+
+export interface GlobalSearchNavigateOptions {
+  surahId?: number;
+  ayah?: number;
+  searchQuery?: string;
+}
+
+interface GlobalSearchModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onNavigate: (tab: AppTab, options?: GlobalSearchNavigateOptions) => void;
+  timeZone?: string;
+}
+
+interface SearchResultItem {
+  id: string;
+  group: 'personal' | 'quran' | 'duas' | 'knowledge';
+  badge: string;
+  title: string;
+  subtitle: string;
+  isPersonalFavorite?: boolean;
+  tab: AppTab;
+  navOptions?: GlobalSearchNavigateOptions;
+  icon: React.ReactNode;
+}
+
+const APP_TOOLS_INDEX: {
+  id: AppTab;
+  title: string;
+  subtitle: string;
+  keywords: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    id: 'prayers',
+    title: 'নামাজের সময়সূচি ও এলার্ম',
+    subtitle: '৫ ওয়াক্ত নামাজ, সূর্যোদয় ও কাস্টম আজান এলার্ম',
+    keywords: 'নামাজ ওয়াক্ত ফজর যোহর আসর মাগরিব ইশা এলার্ম আজান prayer time alarm',
+    icon: <Clock className="w-4 h-4" />,
+  },
+  {
+    id: 'qibla',
+    title: 'কিবলা কম্পাস ও দূরত্ব',
+    subtitle: 'কাবা শরীফের সঠিক দিক ও লাইভ কম্পাস',
+    keywords: 'কিবলা কাবা কম্পাস দিক মক্কা qibla compass',
+    icon: <Compass className="w-4 h-4" />,
+  },
+  {
+    id: 'adhkar',
+    title: 'সকাল ও সন্ধ্যার আযকার',
+    subtitle: 'অডিও প্লেব্যাক ও দৈনিক আযকার অগ্রগতি',
+    keywords: 'সকাল সন্ধ্যা আযকার জিকির সুরক্ষা অডিও adhkar morning evening',
+    icon: <Sunrise className="w-4 h-4" />,
+  },
+  {
+    id: 'tasbih',
+    title: 'ডিজিটাল তাসবিহ ও জিকির',
+    subtitle: 'তাসবিহ কাউন্টার ও দৈনিক জিকির লগ',
+    keywords: 'তাসবিহ জিকির সুবহানাল্লাহ আলহামদুলিল্লাহ আল্লাহু আকবার tasbih zikr',
+    icon: <RotateCw className="w-4 h-4" />,
+  },
+  {
+    id: 'qaza',
+    title: 'কাযা নামাজ ও রোজা হিসাব',
+    subtitle: 'বকেয়া ফরজ নামাজ ও রোজার হিসাব ট্র্যাকার',
+    keywords: 'কাযা নামাজ রোজা হিসাব ট্র্যাকার qaza',
+    icon: <Bookmark className="w-4 h-4" />,
+  },
+  {
+    id: 'zakat',
+    title: 'যাকাত ক্যালকুলেটর',
+    subtitle: 'সোনা-রূপা, নগদ টাকা ও ব্যবসার যাকাত হিসাব',
+    keywords: 'যাকাত নিসাব সোনা রূপা সম্পদ ক্যালকুলেটর zakat',
+    icon: <Scale className="w-4 h-4" />,
+  },
+  {
+    id: 'faraid',
+    title: 'উত্তরাধিকার (ফারায়েজ) ক্যালকুলেটর',
+    subtitle: 'ইসলামী মীরাস ও সম্পত্তি বণ্টন হিসাব',
+    keywords: 'ফারায়েজ উত্তরাধিকার মীরাস ওয়ারিশ সম্পত্তি বণ্টন faraid inheritance',
+    icon: <Scale className="w-4 h-4" />,
+  },
+  {
+    id: 'salahguide',
+    title: 'ওজু, নামাজ ও জানাযা গাইড',
+    subtitle: 'নামাজ শিক্ষা, জানাযা ও কাফন-দাফনের নিয়ম',
+    keywords: 'ওজু নামাজ জানাযা কাফন দাফন নিয়ম গাইড salah janazah wudu',
+    icon: <BookOpen className="w-4 h-4" />,
+  },
+  {
+    id: 'ramadan',
+    title: 'রমজান ক্যালেন্ডার ও সাহরী-ইফতার',
+    subtitle: 'সাহরী-ইফতার সময়সূচি, রোজা ট্র্যাকার ও এলার্ম',
+    keywords: 'রমজান সাহরী ইফতার রোজা তারাবীহ কদর ramadan sehri iftar',
+    icon: <Calendar className="w-4 h-4" />,
+  },
+  {
+    id: 'hajjguide',
+    title: 'হজ, উমরাহ, ফিতরা ও কুরবানি গাইড',
+    subtitle: 'তাওয়াফ, সাঈ, ইহরাম, ফিতরা ও কুরবানির মাসআলা',
+    keywords: 'হজ উমরাহ ফিতরা কুরবানি তাওয়াফ মিনা আরাফা hajj umrah qurbani',
+    icon: <Compass className="w-4 h-4" />,
+  },
+  {
+    id: 'calendar',
+    title: 'হিজরি ক্যালেন্ডার ও তারিখ রূপান্তর',
+    subtitle: 'ইসলামিক মাসিক ক্যালেন্ডার ও হিজরি-গ্রেগরিয়ান কনভার্টার',
+    keywords: 'হিজরি ক্যালেন্ডার আরবি তারিখ মাস কনভার্টার hijri calendar',
+    icon: <Calendar className="w-4 h-4" />,
+  },
+  {
+    id: 'sunnah',
+    title: 'সুন্নাহ ও নফল ওয়াক্ত',
+    subtitle: 'ইশরাক, চাশত, তাহাজ্জুদ ও নিষিদ্ধ ওয়াক্ত',
+    keywords: 'সুন্নাহ নফল ইশরাক তাহাজ্জুদ আওয়াবিন চাশত নিষিদ্ধ ওয়াক্ত sunnah nafl',
+    icon: <Sunrise className="w-4 h-4" />,
+  },
+  {
+    id: 'quizhadith',
+    title: 'ইসলামিক কুইজ ও হাদিস সংকলন',
+    subtitle: 'জ্ঞান যাচাই কুইজ ও সহীহ হাদীস ভান্ডার',
+    keywords: 'কুইজ প্রশ্ন হাদীস লিডারবোর্ড quiz hadith',
+    icon: <HelpCircle className="w-4 h-4" />,
+  },
+  {
+    id: 'cardmaker',
+    title: 'ইসলামিক কার্ড মেকার',
+    subtitle: 'আয়াত ও হাদিসের সুন্দর পোস্টার কার্ড তৈরি ও ডাউনলোড',
+    keywords: 'কার্ড মেকার পোস্টার ছবি ডাউনলোড শেয়ার card maker',
+    icon: <Sparkles className="w-4 h-4" />,
+  },
+  {
+    id: 'mosques',
+    title: 'স্থানীয় মসজিদ লোকেটর',
+    subtitle: 'আপনার আশেপাশের মসজিদ খুঁজুন ম্যাপে',
+    keywords: 'মসজিদ ম্যাপ কাছাকাছি লোকেশন mosque finder map',
+    icon: <MapPin className="w-4 h-4" />,
+  },
+  {
+    id: 'privacy',
+    title: 'গোপনীয়তা নীতিমালা ও শর্তাবলি',
+    subtitle: 'Privacy Policy, ডেটা সুরক্ষা ও ব্যবহারের শর্তাবলি',
+    keywords: 'গোপনীয়তা নীতিমালা শর্তাবলি প্রাইভেসি পলিসি privacy policy terms',
+    icon: <ShieldCheck className="w-4 h-4" />,
+  },
+];
+
+const POPULAR_CHIPS = [
+  'আয়াতুল কুরসী',
+  'সায়্যিদুল ইস্তিগফার',
+  'ইস্তিখারা',
+  'সূরা কাহফ',
+  'যাকাত',
+  'জানাযা',
+  'তাহাজ্জুদ',
+  'রোজার নিয়ত',
+];
+
+function loadRecentQueries(): string[] {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string').slice(0, 8)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentQuery(q: string): string[] {
+  const clean = q.trim();
+  if (clean.length < 2) return loadRecentQueries();
+  const prev = loadRecentQueries().filter(
+    (item) => item.toLowerCase() !== clean.toLowerCase()
+  );
+  const next = [clean, ...prev].slice(0, 8);
+  try {
+    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+function loadNumberArray(key: string): number[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === 'number') : [];
+  } catch {
+    return [];
+  }
+}
+
+export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
+  isOpen,
+  onClose,
+  onNavigate,
+  timeZone = 'Asia/Dhaka',
+}) => {
+  const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<SearchScope>('all');
+  const [recentQueries, setRecentQueries] = useState<string[]>(() => loadRecentQueries());
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void setNativeBannerSuppressedForModal(true);
+    setRecentQueries(loadRecentQueries());
+    setSelectedIndex(0);
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 60);
+    return () => {
+      window.clearTimeout(timer);
+      void setNativeBannerSuppressedForModal(false);
+    };
+  }, [isOpen]);
+
+  const personalSnapshot = useMemo(() => {
+    if (!isOpen) {
+      return {
+        resume: null,
+        quranBookmarks: [] as number[],
+        duaFavorites: [] as string[],
+        asmaFavorites: [] as number[],
+        tasbihToday: 0,
+      };
+    }
+    const resume = loadQuranResumeState();
+    const quranBookmarks = loadNumberArray(QURAN_BOOKMARKS_KEY);
+    const duaFavorites = loadDuaFavorites();
+    const asmaFavorites = loadNumberArray(ASMA_FAVORITES_KEY);
+    const tasbihStats = getTasbihSummaryStats(loadTasbihHistory(), timeZone);
+    return {
+      resume,
+      quranBookmarks,
+      duaFavorites,
+      asmaFavorites,
+      tasbihToday: tasbihStats.todayTotal,
+    };
+  }, [isOpen, timeZone]);
+
+  const results = useMemo<SearchResultItem[]>(() => {
+    if (!isOpen) return [];
+    const q = query.trim().toLowerCase();
+    const items: SearchResultItem[] = [];
+
+    const bookmarkSet = new Set(personalSnapshot.quranBookmarks);
+    const duaFavSet = new Set(personalSnapshot.duaFavorites);
+    const asmaFavSet = new Set(personalSnapshot.asmaFavorites);
+
+    // When query is empty, show rich Personal Shortcuts
+    if (!q) {
+      if (personalSnapshot.resume) {
+        const r = personalSnapshot.resume;
+        items.push({
+          id: 'personal-resume',
+          group: 'personal',
+          badge: 'সর্বশেষ পাঠ (রিজিউম)',
+          title: `সূরা ${r.lastReadSurahNameBn} · আয়াত ${toBengaliDigits(r.lastReadAyah)}`,
+          subtitle: `${toBengaliDigits(r.lastReadTotalAyahs)} আয়াতের মধ্যে ${toBengaliDigits(
+            Math.round((r.lastReadAyah / r.lastReadTotalAyahs) * 100)
+          )}% সম্পন্ন`,
+          isPersonalFavorite: true,
+          tab: 'quran',
+          navOptions: {surahId: r.lastReadSurahId, ayah: r.lastReadAyah},
+          icon: <History className="w-4 h-4" />,
+        });
+      }
+
+      for (const surahId of personalSnapshot.quranBookmarks.slice(0, 4)) {
+        const s = QURAN_SURAHS.find((item) => item.id === surahId);
+        if (s) {
+          items.push({
+            id: `personal-surah-${s.id}`,
+            group: 'personal',
+            badge: 'বুকমার্ক করা সূরা',
+            title: `${toBengaliDigits(s.id)}. সূরা ${s.nameBn} (${s.nameAr})`,
+            subtitle: `${s.meaningBn} · ${toBengaliDigits(s.totalAyahs)} আয়াত`,
+            isPersonalFavorite: true,
+            tab: 'quran',
+            navOptions: {surahId: s.id},
+            icon: <Bookmark className="w-4 h-4" />,
+          });
+        }
+      }
+
+      for (const duaId of personalSnapshot.duaFavorites.slice(0, 4)) {
+        const d = DAILY_DUAS.find((item) => item.id === duaId);
+        if (d) {
+          items.push({
+            id: `personal-dua-${d.id}`,
+            group: 'personal',
+            badge: 'প্রিয় দোয়া',
+            title: d.titleBn,
+            subtitle: `${d.category} · ${d.reference}`,
+            isPersonalFavorite: true,
+            tab: 'duas',
+            navOptions: {searchQuery: d.titleBn},
+            icon: <Heart className="w-4 h-4" />,
+          });
+        }
+      }
+
+      if (personalSnapshot.tasbihToday > 0) {
+        items.push({
+          id: 'personal-tasbih-today',
+          group: 'personal',
+          badge: 'আজকের জিকির লগ',
+          title: `আজ মোট ${toBengaliDigits(personalSnapshot.tasbihToday)} বার তাসবিহ পড়েছেন`,
+          subtitle: 'জিকির ও তাসবিহ কাউন্টারে যান',
+          isPersonalFavorite: true,
+          tab: 'tasbih',
+          icon: <RotateCw className="w-4 h-4" />,
+        });
+      }
+
+      return items.filter((item) => scope === 'all' || item.group === scope);
+    }
+
+    // Active query search
+    // 1. Personal Resume & Bookmarks match
+    if (
+      personalSnapshot.resume &&
+      (personalSnapshot.resume.lastReadSurahNameBn.toLowerCase().includes(q) ||
+        'রিজিউম সর্বশেষ পঠিত resume'.includes(q))
+    ) {
+      const r = personalSnapshot.resume;
+      items.push({
+        id: 'match-resume',
+        group: 'personal',
+        badge: 'সর্বশেষ পাঠ (রিজিউম)',
+        title: `সূরা ${r.lastReadSurahNameBn} · আয়াত ${toBengaliDigits(r.lastReadAyah)}`,
+        subtitle: 'যেখান থেকে পড়া শেষ করেছিলেন সেখান থেকে চালিয়ে যান',
+        isPersonalFavorite: true,
+        tab: 'quran',
+        navOptions: {surahId: r.lastReadSurahId, ayah: r.lastReadAyah},
+        icon: <History className="w-4 h-4" />,
+      });
+    }
+
+    // 2. All 114 Quran Surahs + embedded verses
+    let quranMatches = 0;
+    for (const s of QURAN_SURAHS) {
+      const isBookmarked = bookmarkSet.has(s.id);
+      const matchesMeta =
+        s.nameBn.toLowerCase().includes(q) ||
+        s.meaningBn.toLowerCase().includes(q) ||
+        s.nameAr.includes(q) ||
+        (s.featuredNote?.toLowerCase().includes(q) ?? false) ||
+        toBengaliDigits(s.id) === q ||
+        String(s.id) === q;
+
+      if (matchesMeta) {
+        items.push({
+          id: `surah-${s.id}`,
+          group: isBookmarked ? 'personal' : 'quran',
+          badge: isBookmarked ? 'বুকমার্ক সূরা' : `সূরা ${toBengaliDigits(s.id)}`,
+          title: `${toBengaliDigits(s.id)}. ${s.nameBn} (${s.nameAr})`,
+          subtitle: `${s.meaningBn} · ${s.revelationType} · ${toBengaliDigits(s.totalAyahs)} আয়াত`,
+          isPersonalFavorite: isBookmarked,
+          tab: 'quran',
+          navOptions: {surahId: s.id},
+          icon: <BookOpen className="w-4 h-4" />,
+        });
+        quranMatches += 1;
+      }
+
+      if (s.verses && q.length >= 3 && quranMatches < 18) {
+        for (const v of s.verses) {
+          if (
+            v.bengali.toLowerCase().includes(q) ||
+            v.transliteration.toLowerCase().includes(q)
+          ) {
+            items.push({
+              id: `ayah-${s.id}-${v.numberInSurah}`,
+              group: 'quran',
+              badge: `কুরআন · ${s.nameBn}:${toBengaliDigits(v.numberInSurah)}`,
+              title: v.bengali.slice(0, 95) + (v.bengali.length > 95 ? '...' : ''),
+              subtitle: `সূরা ${s.nameBn}, আয়াত ${toBengaliDigits(v.numberInSurah)}`,
+              tab: 'quran',
+              navOptions: {surahId: s.id, ayah: v.numberInSurah},
+              icon: <BookOpen className="w-4 h-4" />,
+            });
+            quranMatches += 1;
+            break;
+          }
+        }
+      }
+    }
+
+    // 3. Daily Duas (90)
+    for (const d of DAILY_DUAS) {
+      if (
+        d.titleBn.toLowerCase().includes(q) ||
+        d.meaningBn.toLowerCase().includes(q) ||
+        d.pronunciationBn.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q)
+      ) {
+        const isFav = duaFavSet.has(d.id);
+        items.push({
+          id: `dua-${d.id}`,
+          group: isFav ? 'personal' : 'duas',
+          badge: isFav ? 'প্রিয় দোয়া' : d.category,
+          title: d.titleBn,
+          subtitle: d.meaningBn.slice(0, 90) + (d.meaningBn.length > 90 ? '...' : ''),
+          isPersonalFavorite: isFav,
+          tab: 'duas',
+          navOptions: {searchQuery: d.titleBn},
+          icon: <HandHeart className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 4. Morning & Evening Adhkar (29)
+    for (const a of [...MORNING_ADHKAR, ...EVENING_ADHKAR]) {
+      if (
+        a.titleBn.toLowerCase().includes(q) ||
+        a.meaningBn.toLowerCase().includes(q) ||
+        a.virtueBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `adhkar-${a.id}`,
+          group: 'duas',
+          badge: a.period === 'morning' ? 'সকালের আযকার' : 'সন্ধ্যার আযকার',
+          title: a.titleBn,
+          subtitle: a.virtueBn,
+          tab: 'adhkar',
+          icon: <Sunrise className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 5. Zikr Presets
+    for (const z of ZIKR_PRESETS) {
+      if (
+        z.titleBn.toLowerCase().includes(q) ||
+        z.meaningBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `zikr-${z.id}`,
+          group: 'duas',
+          badge: 'তাসবিহ যিকির',
+          title: `${z.titleBn} (${z.arabic})`,
+          subtitle: z.meaningBn,
+          tab: 'tasbih',
+          icon: <RotateCw className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 6. Asma ul Husna (99 Names)
+    for (const name of ASMA_UL_HUSNA) {
+      if (
+        name.transliterationBn.toLowerCase().includes(q) ||
+        name.meaningBn.toLowerCase().includes(q) ||
+        name.arabic.includes(q)
+      ) {
+        const isFav = asmaFavSet.has(name.number);
+        items.push({
+          id: `asma-${name.number}`,
+          group: isFav ? 'personal' : 'knowledge',
+          badge: isFav ? 'প্রিয় নাম · আসমাউল হুসনা' : `আল্লাহর নাম #${toBengaliDigits(name.number)}`,
+          title: `${name.transliterationBn} (${name.arabic})`,
+          subtitle: name.meaningBn,
+          isPersonalFavorite: isFav,
+          tab: 'asmaulhusna',
+          navOptions: {searchQuery: name.transliterationBn},
+          icon: <Sparkles className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 7. Masail, Seerah, Prophets, Hadiths
+    for (const m of MASAIL_COLLECTION) {
+      if (
+        m.questionBn.toLowerCase().includes(q) ||
+        m.answerBn.toLowerCase().includes(q) ||
+        m.category.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `masail-${m.id}`,
+          group: 'knowledge',
+          badge: `মাসআলা · ${m.category}`,
+          title: m.questionBn,
+          subtitle: m.answerBn.slice(0, 90) + (m.answerBn.length > 90 ? '...' : ''),
+          tab: 'masail',
+          navOptions: {searchQuery: m.questionBn},
+          icon: <BookMarked className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const s of SEERAH_TIMELINE) {
+      if (
+        s.titleBn.toLowerCase().includes(q) ||
+        s.summaryBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `seerah-${s.id}`,
+          group: 'knowledge',
+          badge: `সীরাত · ${s.era}`,
+          title: s.titleBn,
+          subtitle: `${s.periodBn} · ${s.locationBn}`,
+          tab: 'seerah',
+          icon: <Milestone className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const p of PROPHETS_BIO) {
+      if (
+        p.nameBn.toLowerCase().includes(q) ||
+        p.titleBn.toLowerCase().includes(q) ||
+        p.summaryBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `prophet-${p.id}`,
+          group: 'knowledge',
+          badge: 'নবীগণের জীবনী',
+          title: `${p.nameBn} (${p.nameAr})`,
+          subtitle: `${p.titleBn} · ${p.quranRef}`,
+          tab: 'seerah',
+          icon: <Milestone className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const h of HADITH_COLLECTION) {
+      if (
+        h.bangla.toLowerCase().includes(q) ||
+        h.category.toLowerCase().includes(q) ||
+        h.reference.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `hadith-${h.id}`,
+          group: 'knowledge',
+          badge: `হাদীস · ${h.category}`,
+          title: h.bangla.slice(0, 95) + (h.bangla.length > 95 ? '...' : ''),
+          subtitle: h.reference,
+          tab: 'quizhadith',
+          icon: <HelpCircle className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 8. App Tools & Modules
+    for (const tool of APP_TOOLS_INDEX) {
+      if (
+        tool.title.toLowerCase().includes(q) ||
+        tool.subtitle.toLowerCase().includes(q) ||
+        tool.keywords.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `tool-${tool.id}`,
+          group: 'knowledge',
+          badge: 'অ্যাপ ফিচার ও টুল',
+          title: tool.title,
+          subtitle: tool.subtitle,
+          tab: tool.id,
+          icon: tool.icon,
+        });
+      }
+    }
+
+    const scoped = items.filter((item) => scope === 'all' || item.group === scope);
+    // Prioritize personal favorites first
+    scoped.sort((a, b) => Number(Boolean(b.isPersonalFavorite)) - Number(Boolean(a.isPersonalFavorite)));
+    return scoped.slice(0, 35);
+  }, [isOpen, query, scope, personalSnapshot]);
+
+  const handleSelectItem = (item: SearchResultItem) => {
+    if (query.trim().length >= 2) {
+      setRecentQueries(saveRecentQuery(query));
+    }
+    onClose();
+    onNavigate(item.tab, item.navOptions);
+  };
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query, scope]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((prev) =>
+          results.length > 0 ? (prev + 1) % results.length : 0
+        );
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((prev) =>
+          results.length > 0 ? (prev - 1 + results.length) % results.length : 0
+        );
+      } else if (e.key === 'Enter' && results[selectedIndex]) {
+        e.preventDefault();
+        handleSelectItem(results[selectedIndex]);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose, results, selectedIndex]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-6 pt-8 sm:pt-14"
+      role="dialog"
+      aria-modal="true"
+      aria-label="পার্সোনাল গ্লোবাল সার্চ"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-3xl border border-stone-200 dark:border-emerald-900 bg-white dark:bg-[#121C19] text-stone-900 dark:text-stone-100 shadow-2xl overflow-hidden flex flex-col max-h-[84vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Search Input Header */}
+        <div className="p-4 border-b border-stone-100 dark:border-emerald-950/70 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-emerald-700 dark:text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="সূরা, দোয়া, আযকার, মাসআলা, আল্লাহর নাম বা আপনার বুকমার্ক খুঁজুন..."
+                className="w-full min-h-[46px] pl-10 pr-9 rounded-2xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="সার্চ লেখা মুছুন"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border border-stone-200 dark:border-emerald-900/70 text-stone-500 hover:bg-stone-100 dark:hover:bg-emerald-950/50"
+              aria-label="বন্ধ করুন"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Scope Filter Pills */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(
+              [
+                {id: 'all', label: 'সবগুলো'},
+                {id: 'personal', label: 'আমার পার্সোনাল'},
+                {id: 'quran', label: 'কুরআন (১১৪ সূরা)'},
+                {id: 'duas', label: 'দোয়া ও আযকার'},
+                {id: 'knowledge', label: 'মাসআলা ও টুলস'},
+              ] as const
+            ).map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setScope(pill.id)}
+                className={`px-3 py-1 rounded-xl text-xs font-medium border transition-colors ${
+                  scope === pill.id
+                    ? 'bg-emerald-700 border-emerald-700 text-white'
+                    : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Results / Suggestions Body */}
+        <div className="overflow-y-auto p-4 space-y-5">
+          {/* Recent & Popular Chips when query is empty */}
+          {!query.trim() && (
+            <div className="space-y-4">
+              {recentQueries.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
+                    <span className="font-semibold">সাম্প্রতিক অনুসন্ধান</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          localStorage.removeItem(SEARCH_HISTORY_KEY);
+                        } catch {
+                          // ignore
+                        }
+                        setRecentQueries([]);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] hover:text-rose-600"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>ইতিহাস মুছুন</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentQueries.map((rq) => (
+                      <button
+                        key={rq}
+                        type="button"
+                        onClick={() => setQuery(rq)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-[#0F1815] hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs text-stone-700 dark:text-stone-300 border border-stone-200/80 dark:border-emerald-950/70"
+                      >
+                        <History className="w-3 h-3 text-stone-400" />
+                        <span>{rq}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+                  দ্রুত খুঁজুন
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {POPULAR_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setQuery(chip)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs font-medium text-emerald-800 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-900/60"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Matched / Personal List */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
+              <span className="font-semibold">
+                {query.trim()
+                  ? `অনুসন্ধানের ফলাফল (${toBengaliDigits(results.length)})`
+                  : 'আপনার পার্সোনাল শর্টকাট'}
+              </span>
+              {results.length > 0 && (
+                <span className="hidden sm:inline text-[11px]">
+                  Enter চাপলে খোলা যাবে
+                </span>
+              )}
+            </div>
+
+            {results.length === 0 ? (
+              <div className="rounded-2xl border border-stone-200/80 dark:border-emerald-950/60 p-8 text-center space-y-1.5">
+                <Search className="w-8 h-8 text-stone-400 mx-auto" />
+                <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">
+                  {query.trim()
+                    ? 'কোনো ফলাফল পাওয়া যায়নি'
+                    : 'এখনো কোনো বুকমার্ক বা রিজিউম সংরক্ষিত নেই'}
+                </p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  {query.trim()
+                    ? 'অন্য কোনো বাংলা বা আরবি শব্দ লিখে চেষ্টা করুন।'
+                    : 'ওপরের সার্চ বক্সে সূরা, দোয়া বা যেকোনো বিষয় লিখে খুঁজুন।'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {results.map((item, idx) => {
+                  const active = idx === selectedIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseEnter={() => setSelectedIndex(idx)}
+                      onClick={() => handleSelectItem(item)}
+                      className={`w-full flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-colors ${
+                        active
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700'
+                          : 'bg-stone-50/70 dark:bg-[#0F1815] border-stone-200/70 dark:border-emerald-950/60 hover:bg-stone-100 dark:hover:bg-emerald-950/40'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                            item.isPersonalFavorite
+                              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-100/80 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {item.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                                item.isPersonalFavorite
+                                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200'
+                                  : 'bg-stone-200/80 dark:bg-emerald-950 text-stone-700 dark:text-emerald-300'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate mt-1">
+                            {item.title}
+                          </p>
+                          <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-stone-400 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,12 +1,16 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ArrowRight,
   BookCheck,
   Bookmark,
+  BookmarkCheck,
   BookOpen,
   CalendarRange,
+  History,
   Loader2,
   Pause,
   Play,
+  RefreshCw,
   Repeat,
   Repeat1,
   RotateCcw,
@@ -16,14 +20,25 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {QURAN_SURAHS} from '../data/quranData';
-import {SurahInfo} from '../types/islamic';
+import {SurahInfo, SurahVerse} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
+import {
+  fetchFullSurahVerses,
+  getCachedSurahVerses,
+  loadQuranResumeState,
+  QURAN_RESUME_EVENT,
+  QuranResumeState,
+  saveLastAudioPosition,
+  saveLastReadPosition,
+} from '../utils/quranResume';
 import {QuranPlannerPanel} from './QuranPlannerPanel';
 
 interface QuranViewProps {
   initialSurahId?: number;
+  initialAyah?: number;
 }
 
 interface ReciterOption {
@@ -62,6 +77,7 @@ const RECITERS: ReciterOption[] = [
 const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 
 type RepeatMode = 'off' | 'one' | 'all';
+type SurahFilterMode = 'all' | 'makki' | 'madani' | 'bookmarked';
 
 function formatAudioTimeBn(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '০০:০০';
@@ -77,10 +93,21 @@ function formatAudioTimeBn(seconds: number): string {
   return toBengaliDigits(`${mm}:${ss}`);
 }
 
-export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
+export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah}) => {
   const [quranSubTab, setQuranSubTab] = useState<'reader' | 'khatam' | 'hifz'>('reader');
-  const [selectedSurahId, setSelectedSurahId] = useState<number>(initialSurahId || 1);
+  const [resumeState, setResumeState] = useState<QuranResumeState | null>(() =>
+    loadQuranResumeState()
+  );
+  const [selectedSurahId, setSelectedSurahId] = useState<number>(
+    () => initialSurahId || loadQuranResumeState()?.lastReadSurahId || 1
+  );
+  const [pendingScrollAyah, setPendingScrollAyah] = useState<number | null>(
+    () => initialAyah || null
+  );
+  const [highlightedAyah, setHighlightedAyah] = useState<number | null>(null);
+  const [surahFilter, setSurahFilter] = useState<SurahFilterMode>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [jumpAyahInput, setJumpAyahInput] = useState('');
   const [fontSize, setFontSize] = useState<number>(26);
   const [showTransliteration, setShowTransliteration] = useState(true);
   const [bookmarks, setBookmarks] = useState<number[]>(() => {
@@ -92,10 +119,18 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
     }
   });
 
+  // Dynamic verses state for full 114 Surahs
+  const [loadedVersesMap, setLoadedVersesMap] = useState<Record<number, SurahVerse[]>>({});
+  const [versesLoading, setVersesLoading] = useState(false);
+  const [versesError, setVersesError] = useState<string | null>(null);
+
   // Streaming audio player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const shouldAutoPlayRef = useRef(false);
+  const pendingSeekTimeRef = useRef<number | null>(null);
   const isSeekingRef = useRef(false);
+  const lastAudioSaveAtRef = useRef<number>(0);
+  const suppressAutoTrackUntilRef = useRef<number>(0);
 
   const [reciterId, setReciterId] = useState<string>(() => {
     try {
@@ -116,11 +151,27 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
   const [isMuted, setIsMuted] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
 
+  // Keep resume state synced with backup restore / events
+  useEffect(() => {
+    const sync = () => setResumeState(loadQuranResumeState());
+    window.addEventListener(QURAN_RESUME_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(QURAN_RESUME_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
   useEffect(() => {
     if (initialSurahId) {
+      setQuranSubTab('reader');
       setSelectedSurahId(initialSurahId);
+      if (initialAyah && initialAyah > 0) {
+        suppressAutoTrackUntilRef.current = Date.now() + 2000;
+        setPendingScrollAyah(initialAyah);
+      }
     }
-  }, [initialSurahId]);
+  }, [initialSurahId, initialAyah]);
 
   const currentIndex = useMemo(() => {
     const idx = QURAN_SURAHS.findIndex((s) => s.id === selectedSurahId);
@@ -128,6 +179,122 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
   }, [selectedSurahId]);
 
   const currentSurah: SurahInfo = QURAN_SURAHS[currentIndex] || QURAN_SURAHS[0];
+
+  const loadSurahContent = useCallback(async (surah: SurahInfo, forceRetry = false) => {
+    const hasCompleteCurated =
+      Array.isArray(surah.verses) && surah.verses.length >= surah.totalAyahs;
+    if (hasCompleteCurated) {
+      setVersesLoading(false);
+      setVersesError(null);
+      return;
+    }
+
+    const sessionCached = getCachedSurahVerses(surah.id);
+    if (!forceRetry && sessionCached && sessionCached.length > 0) {
+      setLoadedVersesMap((prev) =>
+        prev[surah.id] ? prev : {...prev, [surah.id]: sessionCached}
+      );
+      setVersesLoading(false);
+      setVersesError(null);
+      return;
+    }
+
+    setVersesLoading(true);
+    setVersesError(null);
+    try {
+      const fullVerses = await fetchFullSurahVerses(surah.id, surah.verses);
+      setLoadedVersesMap((prev) => ({...prev, [surah.id]: fullVerses}));
+    } catch {
+      setVersesError(
+        'সম্পূর্ণ সূরা লোড করতে ইন্টারনেট সংযোগ প্রয়োজন। সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।'
+      );
+    } finally {
+      setVersesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSurahContent(currentSurah);
+  }, [currentSurah, loadSurahContent]);
+
+  const displayedVerses: SurahVerse[] = useMemo(() => {
+    const hasCompleteCurated =
+      Array.isArray(currentSurah.verses) &&
+      currentSurah.verses.length >= currentSurah.totalAyahs;
+    if (hasCompleteCurated) {
+      return currentSurah.verses!;
+    }
+    if (loadedVersesMap[currentSurah.id]?.length) {
+      return loadedVersesMap[currentSurah.id];
+    }
+    return currentSurah.verses || [];
+  }, [currentSurah, loadedVersesMap]);
+
+  const isPartialFallback =
+    !versesLoading &&
+    displayedVerses.length > 0 &&
+    displayedVerses.length < currentSurah.totalAyahs;
+
+  // Scroll to pending Ayah once verses are rendered
+  useEffect(() => {
+    if (!pendingScrollAyah || displayedVerses.length === 0) return;
+    const targetExists = displayedVerses.some((v) => v.numberInSurah === pendingScrollAyah);
+    if (!targetExists) return;
+
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`quran-ayah-${pendingScrollAyah}`);
+      if (el) {
+        el.scrollIntoView({behavior: 'smooth', block: 'center'});
+        setHighlightedAyah(pendingScrollAyah);
+        saveLastReadPosition({
+          surahId: currentSurah.id,
+          surahNameBn: currentSurah.nameBn,
+          ayah: pendingScrollAyah,
+          totalAyahs: currentSurah.totalAyahs,
+        });
+        setPendingScrollAyah(null);
+        window.setTimeout(() => setHighlightedAyah(null), 3200);
+      }
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [pendingScrollAyah, displayedVerses, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs]);
+
+  // Subtle automatic reading-position tracking while reading verses
+  useEffect(() => {
+    if (quranSubTab !== 'reader' || displayedVerses.length === 0) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    let lastSavedAt = 0;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < suppressAutoTrackUntilRef.current) return;
+        const nowTs = Date.now();
+        if (nowTs - lastSavedAt < 1800) return;
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length === 0) return;
+
+        const ayahAttr = visible[0].target.getAttribute('data-ayah-num');
+        const ayahNum = ayahAttr ? Number(ayahAttr) : NaN;
+        if (Number.isFinite(ayahNum) && ayahNum >= 1) {
+          lastSavedAt = nowTs;
+          saveLastReadPosition({
+            surahId: currentSurah.id,
+            surahNameBn: currentSurah.nameBn,
+            ayah: ayahNum,
+            totalAyahs: currentSurah.totalAyahs,
+          });
+        }
+      },
+      {rootMargin: '-20% 0px -55% 0px', threshold: 0.1}
+    );
+
+    const nodes = document.querySelectorAll('[data-ayah-num]');
+    nodes.forEach((n) => observer.observe(n));
+    return () => observer.disconnect();
+  }, [quranSubTab, displayedVerses, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs]);
 
   const activeReciter = useMemo(
     () => RECITERS.find((r) => r.id === reciterId) || RECITERS[0],
@@ -139,13 +306,22 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
     [activeReciter, currentSurah.id, currentSurah.audioUrl]
   );
 
-  const filteredSurahs = QURAN_SURAHS.filter(
-    (s) =>
-      s.nameBn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.meaningBn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      toBengaliDigits(s.id).includes(searchQuery) ||
-      String(s.id).includes(searchQuery)
-  );
+  const filteredSurahs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return QURAN_SURAHS.filter((s) => {
+      if (surahFilter === 'makki' && s.revelationType !== 'মাক্কী') return false;
+      if (surahFilter === 'madani' && s.revelationType !== 'মাদানী') return false;
+      if (surahFilter === 'bookmarked' && !bookmarks.includes(s.id)) return false;
+      if (!q) return true;
+      return (
+        s.nameBn.toLowerCase().includes(q) ||
+        s.meaningBn.toLowerCase().includes(q) ||
+        s.nameAr.includes(q) ||
+        toBengaliDigits(s.id).includes(q) ||
+        String(s.id).includes(q)
+      );
+    });
+  }, [surahFilter, bookmarks, searchQuery]);
 
   const startPlayback = useCallback(async () => {
     const audio = audioRef.current;
@@ -153,6 +329,11 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
     setAudioError(null);
     setIsBuffering(true);
     try {
+      if (pendingSeekTimeRef.current !== null && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(pendingSeekTimeRef.current, audio.duration);
+        setCurrentTime(audio.currentTime);
+        pendingSeekTimeRef.current = null;
+      }
       await audio.play();
       setIsPlaying(true);
     } catch (err) {
@@ -210,15 +391,80 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
+      if (audio.currentTime > 3) {
+        saveLastAudioPosition({
+          surahId: currentSurah.id,
+          surahNameBn: currentSurah.nameBn,
+          timeSec: audio.currentTime,
+          reciterId,
+        });
+      }
     } else {
       await startPlayback();
     }
   };
 
-  const handleSelectSurah = (surahId: number) => {
-    if (surahId === currentSurah.id) return;
-    shouldAutoPlayRef.current = isPlaying;
-    setSelectedSurahId(surahId);
+  const handleSelectSurah = (surahId: number, targetAyah?: number) => {
+    const targetMeta = QURAN_SURAHS.find((s) => s.id === surahId);
+    suppressAutoTrackUntilRef.current = Date.now() + 2000;
+    if (surahId !== currentSurah.id) {
+      shouldAutoPlayRef.current = isPlaying;
+      setSelectedSurahId(surahId);
+    }
+    if (targetAyah && targetAyah > 0) {
+      setPendingScrollAyah(targetAyah);
+    } else if (targetMeta) {
+      saveLastReadPosition({
+        surahId: targetMeta.id,
+        surahNameBn: targetMeta.nameBn,
+        ayah: 1,
+        totalAyahs: targetMeta.totalAyahs,
+      });
+    }
+  };
+
+  const handleResumeReading = () => {
+    if (!resumeState) return;
+    setQuranSubTab('reader');
+    suppressAutoTrackUntilRef.current = Date.now() + 2500;
+    setSelectedSurahId(resumeState.lastReadSurahId);
+    setPendingScrollAyah(resumeState.lastReadAyah);
+  };
+
+  const handleResumeAudio = () => {
+    if (!resumeState?.lastAudioSurahId) return;
+    setQuranSubTab('reader');
+    if (resumeState.lastAudioReciterId && RECITERS.some((r) => r.id === resumeState.lastAudioReciterId)) {
+      setReciterId(resumeState.lastAudioReciterId);
+    }
+    pendingSeekTimeRef.current = resumeState.lastAudioTimeSec || 0;
+    if (resumeState.lastAudioSurahId === currentSurah.id) {
+      void startPlayback();
+    } else {
+      shouldAutoPlayRef.current = true;
+      setSelectedSurahId(resumeState.lastAudioSurahId);
+    }
+  };
+
+  const handleMarkAyahStoppingPoint = (ayahNum: number) => {
+    suppressAutoTrackUntilRef.current = Date.now() + 2500;
+    saveLastReadPosition({
+      surahId: currentSurah.id,
+      surahNameBn: currentSurah.nameBn,
+      ayah: ayahNum,
+      totalAyahs: currentSurah.totalAyahs,
+    });
+    setHighlightedAyah(ayahNum);
+    window.setTimeout(() => setHighlightedAyah(null), 1800);
+  };
+
+  const handleJumpToAyah = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Number(jumpAyahInput.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))));
+    if (!Number.isFinite(num) || num < 1 || num > currentSurah.totalAyahs) return;
+    suppressAutoTrackUntilRef.current = Date.now() + 2500;
+    setPendingScrollAyah(Math.floor(num));
+    setJumpAyahInput('');
   };
 
   const handlePrevSurah = () => {
@@ -289,13 +535,17 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
   };
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const resumePct = resumeState
+    ? Math.min(100, Math.round((resumeState.lastReadAyah / resumeState.lastReadTotalAyahs) * 100))
+    : 0;
 
   return (
     <div className="space-y-5">
+      {/* Sub-navigation Tabs */}
       <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-2 flex flex-wrap gap-2">
         {(
           [
-            {id: 'reader', label: 'তিলাওয়াত ও অডিও', icon: <BookOpen className="w-4 h-4" />},
+            {id: 'reader', label: 'তিলাওয়াত ও অডিও (১১৪ সূরা)', icon: <BookOpen className="w-4 h-4" />},
             {id: 'khatam', label: 'খতম প্ল্যানার', icon: <CalendarRange className="w-4 h-4" />},
             {id: 'hifz', label: 'হিফজ ট্র্যাকার', icon: <BookCheck className="w-4 h-4" />},
           ] as const
@@ -316,6 +566,58 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
         ))}
       </div>
 
+      {/* Resume Reading & Audio Banner */}
+      {quranSubTab === 'reader' && resumeState && (
+        <div className="rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/35 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+              <History className="w-5 h-5" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                সর্বশেষ তিলাওয়াত থেকে চালিয়ে যান (রিজিউম)
+              </p>
+              <p className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 truncate">
+                সূরা {resumeState.lastReadSurahNameBn} · আয়াত{' '}
+                {toBengaliDigits(resumeState.lastReadAyah)} /{' '}
+                {toBengaliDigits(resumeState.lastReadTotalAyahs)} ({toBengaliDigits(resumePct)}%)
+              </p>
+              <div className="w-48 max-w-full h-1.5 rounded-full bg-emerald-200/80 dark:bg-emerald-950 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-700 dark:bg-emerald-400"
+                  style={{width: `${resumePct}%`}}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleResumeReading}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <span>এখান থেকে পড়ুন</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            {resumeState.lastAudioSurahId && (resumeState.lastAudioTimeSec || 0) > 3 && (
+              <button
+                type="button"
+                onClick={handleResumeAudio}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-600/40 bg-white dark:bg-[#121C19] text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>
+                  অডিও ({resumeState.lastAudioSurahNameBn} ·{' '}
+                  {formatAudioTimeBn(resumeState.lastAudioTimeSec || 0)})
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {quranSubTab !== 'reader' && (
         <QuranPlannerPanel
           mode={quranSubTab}
@@ -331,475 +633,618 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId}) => {
           quranSubTab === 'reader' ? '' : 'hidden'
         }`}
       >
-        {/* Left: Surah List */}
-      <aside className="lg:col-span-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] overflow-hidden">
-        <div className="p-4 border-b border-stone-100 dark:border-emerald-950/60 space-y-3">
-          <div className="flex items-center justify-between">
-            <h1 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-              কুরআন তিলাওয়াত
-            </h1>
-            <span className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-              {toBengaliDigits(QURAN_SURAHS.length)}টি সূরা
-            </span>
-          </div>
-          <div className="relative">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="সূরার নাম বা নম্বর খুঁজুন..."
-              className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-        </div>
+        {/* Left: All 114 Surahs List */}
+        <aside className="lg:col-span-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] overflow-hidden">
+          <div className="p-4 border-b border-stone-100 dark:border-emerald-950/60 space-y-3">
+            <div className="flex items-center justify-between">
+              <h1 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+                কুরআন তিলাওয়াত
+              </h1>
+              <span className="text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                {toBengaliDigits(QURAN_SURAHS.length)}টি সূরা
+              </span>
+            </div>
 
-        <div className="max-h-[460px] lg:max-h-[640px] overflow-y-auto divide-y divide-stone-100 dark:divide-emerald-950/50">
-          {filteredSurahs.map((surah) => {
-            const active = surah.id === currentSurah.id;
-            const isBookmarked = bookmarks.includes(surah.id);
-            const isCurrentlyStreaming = active && isPlaying;
-            return (
-              <button
-                key={surah.id}
-                type="button"
-                onClick={() => handleSelectSurah(surah.id)}
-                className={`w-full min-h-[60px] flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
-                  active
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60'
-                    : 'hover:bg-stone-50 dark:hover:bg-emerald-950/30'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold tabular-nums shrink-0 ${
-                      active
-                        ? 'bg-emerald-700 text-white'
-                        : 'bg-stone-100 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300'
-                    }`}
-                  >
-                    {isCurrentlyStreaming ? (
-                      <Volume2 className="w-4 h-4" />
-                    ) : (
-                      toBengaliDigits(surah.id)
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                      {surah.nameBn}
-                    </p>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
-                      {surah.revelationType} · {toBengaliDigits(surah.totalAyahs)} আয়াত
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {isBookmarked && (
-                    <Bookmark className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                  )}
-                  <span className="font-arabic text-base text-emerald-800 dark:text-emerald-300">
-                    {surah.nameAr}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </aside>
-
-      {/* Right: Surah Header, Streaming Audio Player & Verses */}
-      <section className="lg:col-span-8 space-y-4">
-        <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-                <span>সূরা {toBengaliDigits(currentSurah.id)}</span>
-                <span aria-hidden="true">·</span>
-                <span>{currentSurah.revelationType}</span>
-                <span aria-hidden="true">·</span>
-                <span>{toBengaliDigits(currentSurah.totalAyahs)} আয়াত</span>
-              </div>
-              <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
-                {currentSurah.nameBn}{' '}
-                <span className="font-arabic text-2xl font-normal text-emerald-700 dark:text-emerald-400 mr-2">
-                  ({currentSurah.nameAr})
-                </span>
-              </h2>
-              {currentSurah.featuredNote && (
-                <p className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-400 mt-1">
-                  {currentSurah.featuredNote}
-                </p>
+            <div className="relative">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="সূরার নাম, অর্থ বা নম্বর খুঁজুন..."
+                className="w-full min-h-[42px] pl-9 pr-8 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="সার্চ মুছুন"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowTransliteration(!showTransliteration)}
-                className="min-h-[40px] px-3 rounded-xl text-xs font-medium border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
-              >
-                উচ্চারণ: {showTransliteration ? 'চালু' : 'বন্ধ'}
-              </button>
-
-              <div className="flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 px-2 min-h-[40px] text-xs text-stone-600 dark:text-stone-300">
-                <span>ফন্ট</span>
+            {/* Filter Pills */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  {id: 'all', label: `সব (${toBengaliDigits(QURAN_SURAHS.length)})`},
+                  {id: 'makki', label: 'মাক্কী'},
+                  {id: 'madani', label: 'মাদানী'},
+                  {id: 'bookmarked', label: `বুকমার্ক (${toBengaliDigits(bookmarks.length)})`},
+                ] as const
+              ).map((f) => (
                 <button
+                  key={f.id}
                   type="button"
-                  onClick={() => setFontSize((f) => Math.max(20, f - 2))}
-                  className="w-7 h-7 rounded-lg hover:bg-stone-100 dark:hover:bg-emerald-950/60 font-bold"
-                  aria-label="আরবি ফন্ট ছোট করুন"
-                >
-                  -
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFontSize((f) => Math.min(38, f + 2))}
-                  className="w-7 h-7 rounded-lg hover:bg-stone-100 dark:hover:bg-emerald-950/60 font-bold"
-                  aria-label="আরবি ফন্ট বড় করুন"
-                >
-                  +
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => toggleBookmark(currentSurah.id)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                  bookmarks.includes(currentSurah.id)
-                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-                    : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
-                }`}
-              >
-                <Bookmark
-                  className={`w-4 h-4 ${
-                    bookmarks.includes(currentSurah.id) ? 'fill-amber-500 text-amber-500' : ''
+                  onClick={() => setSurahFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                    surahFilter === f.id
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
                   }`}
-                />
-                <span>{bookmarks.includes(currentSurah.id) ? 'সংরক্ষিত' : 'বুকমার্ক'}</span>
-              </button>
+                >
+                  {f.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Built-in Streaming Audio Player */}
-          <div
-            aria-label="কুরআন তিলাওয়াত অডিও প্লেয়ার"
-            className="rounded-2xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/90 dark:border-emerald-950/80 p-4 space-y-3.5"
-          >
-            {/* Top Row: Now Streaming Info & Reciter Selector */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                  {isBuffering
-                    ? 'অডিও স্ট্রিম লোড হচ্ছে...'
-                    : isPlaying
-                      ? 'এখন তিলাওয়াত চলছে'
-                      : 'সরাসরি অডিও তিলাওয়াত'}
-                </p>
-                <p className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate mt-0.5">
-                  সূরা {currentSurah.nameBn} · {activeReciter.nameBn}
-                </p>
+          <div className="max-h-[460px] lg:max-h-[640px] overflow-y-auto divide-y divide-stone-100 dark:divide-emerald-950/50">
+            {filteredSurahs.length === 0 ? (
+              <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                কোনো সূরা পাওয়া যায়নি। ফিল্টার বা সার্চ পরিবর্তন করে দেখুন।
               </div>
+            ) : (
+              filteredSurahs.map((surah) => {
+                const active = surah.id === currentSurah.id;
+                const isBookmarked = bookmarks.includes(surah.id);
+                const isCurrentlyStreaming = active && isPlaying;
+                return (
+                  <button
+                    key={surah.id}
+                    type="button"
+                    onClick={() => handleSelectSurah(surah.id)}
+                    className={`w-full min-h-[60px] flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                      active
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60'
+                        : 'hover:bg-stone-50 dark:hover:bg-emerald-950/30'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold tabular-nums shrink-0 ${
+                          active
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-stone-100 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300'
+                        }`}
+                      >
+                        {isCurrentlyStreaming ? (
+                          <Volume2 className="w-4 h-4" />
+                        ) : (
+                          toBengaliDigits(surah.id)
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                          {surah.nameBn}
+                        </p>
+                        <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                          {surah.meaningBn} · {surah.revelationType} ·{' '}
+                          {toBengaliDigits(surah.totalAyahs)} আয়াত
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isBookmarked && (
+                        <Bookmark className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                      )}
+                      <span className="font-arabic text-base text-emerald-800 dark:text-emerald-300">
+                        {surah.nameAr}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <label htmlFor="quran-reciter-select" className="sr-only">
-                  ক্বারী নির্বাচন করুন
-                </label>
-                <select
-                  id="quran-reciter-select"
-                  value={reciterId}
-                  onChange={(e) => handleReciterChange(e.target.value)}
-                  className="min-h-[38px] max-w-full rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-3 text-xs font-medium text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                >
-                  {RECITERS.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      ক্বারী: {r.nameBn}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Interactive Seek Bar & Elapsed/Total Time */}
-            <div className="space-y-1.5">
-              <div className="relative h-6 flex items-center">
-                <div className="w-full h-2 rounded-full bg-stone-200 dark:bg-emerald-950 overflow-hidden pointer-events-none">
-                  <div
-                    className="h-full bg-emerald-200/80 dark:bg-emerald-900/70 transition-all duration-300"
-                    style={{width: `${bufferedPercent}%`}}
-                  />
+        {/* Right: Surah Header, Streaming Audio Player & Verses */}
+        <section className="lg:col-span-8 space-y-4">
+          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+                  <span>সূরা {toBengaliDigits(currentSurah.id)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{currentSurah.revelationType}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{toBengaliDigits(currentSurah.totalAyahs)} আয়াত</span>
+                  <span aria-hidden="true">·</span>
+                  <span>অর্থ: {currentSurah.meaningBn}</span>
                 </div>
-                <div
-                  className="absolute left-0 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 pointer-events-none transition-all duration-75"
-                  style={{width: `${progressPercent}%`}}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={duration > 0 ? duration : 100}
-                  step={0.1}
-                  value={duration > 0 ? Math.min(currentTime, duration) : 0}
-                  disabled={duration <= 0}
-                  onMouseDown={() => {
-                    isSeekingRef.current = true;
-                  }}
-                  onMouseUp={() => {
-                    isSeekingRef.current = false;
-                  }}
-                  onTouchStart={() => {
-                    isSeekingRef.current = true;
-                  }}
-                  onTouchEnd={() => {
-                    isSeekingRef.current = false;
-                  }}
-                  onChange={(e) => {
-                    const nextVal = Number(e.target.value);
-                    setCurrentTime(nextVal);
-                    if (audioRef.current && duration > 0) {
-                      audioRef.current.currentTime = nextVal;
-                    }
-                  }}
-                  aria-label="তিলাওয়াতের সময় পরিবর্তন করুন"
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400 font-mono-nums tabular-nums">
-                <span>{formatAudioTimeBn(currentTime)}</span>
-                <span>{duration > 0 ? formatAudioTimeBn(duration) : '--:--'}</span>
-              </div>
-            </div>
-
-            {/* Transport, Speed, Repeat & Volume Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              {/* Primary Playback Transport */}
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={handlePrevSurah}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors"
-                  aria-label="পূর্ববর্তী সূরা"
-                  title="পূর্ববর্তী সূরা"
-                >
-                  <SkipBack className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleSkipSeconds(-10)}
-                  disabled={duration <= 0}
-                  className="min-h-[40px] px-2.5 flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 disabled:opacity-45 transition-colors"
-                  aria-label="১০ সেকেন্ড পেছনে যান"
-                  title="১০ সেকেন্ড পেছনে"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>১০</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  className="min-h-[46px] min-w-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition-colors shadow-sm"
-                  aria-label={isPlaying ? 'বিরতি দিন' : 'তিলাওয়াত শুনুন'}
-                >
-                  {isBuffering ? (
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                  ) : isPlaying ? (
-                    <Pause className="w-5 h-5" />
-                  ) : (
-                    <Play className="w-5 h-5 ml-0.5" />
-                  )}
-                  <span className="hidden sm:inline">
-                    {isBuffering ? 'লোড হচ্ছে' : isPlaying ? 'বিরতি' : 'শুনুন'}
+                <h2 className="text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
+                  {currentSurah.nameBn}{' '}
+                  <span className="font-arabic text-2xl font-normal text-emerald-700 dark:text-emerald-400 mr-2">
+                    ({currentSurah.nameAr})
                   </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleSkipSeconds(10)}
-                  disabled={duration <= 0}
-                  className="min-h-[40px] px-2.5 flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 disabled:opacity-45 transition-colors"
-                  aria-label="১০ সেকেন্ড সামনে যান"
-                  title="১০ সেকেন্ড সামনে"
-                >
-                  <span>১০</span>
-                  <RotateCw className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNextSurah(false)}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors"
-                  aria-label="পরবর্তী সূরা"
-                  title="পরবর্তী সূরা"
-                >
-                  <SkipForward className="w-4 h-4" />
-                </button>
+                </h2>
+                {currentSurah.featuredNote && (
+                  <p className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-400 mt-1">
+                    {currentSurah.featuredNote}
+                  </p>
+                )}
               </div>
 
-              {/* Speed, Repeat & Volume */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={cyclePlaybackSpeed}
-                  className="min-h-[38px] px-2.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 tabular-nums whitespace-nowrap"
-                  aria-label="প্লেব্যাক গতি পরিবর্তন করুন"
-                  title="গতি পরিবর্তন"
+                  onClick={() => setShowTransliteration(!showTransliteration)}
+                  className="min-h-[40px] px-3 rounded-xl text-xs font-medium border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
                 >
-                  {toBengaliDigits(playbackRate)}x
+                  উচ্চারণ: {showTransliteration ? 'চালু' : 'বন্ধ'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={cycleRepeatMode}
-                  className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                    repeatMode !== 'off'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                      : 'border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-600 dark:text-stone-300'
-                  }`}
-                  aria-label="পুনরাবৃত্তি মোড পরিবর্তন করুন"
-                  title="পুনরাবৃত্তি মোড"
-                >
-                  {repeatMode === 'one' ? (
-                    <Repeat1 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Repeat className="w-3.5 h-3.5" />
-                  )}
-                  <span className="hidden md:inline">
-                    {repeatMode === 'one'
-                      ? 'একই সূরা'
-                      : repeatMode === 'all'
-                        ? 'ধারাবাহিক'
-                        : 'স্বাভাবিক'}
-                  </span>
-                </button>
-
-                <div className="flex items-center gap-1.5 pl-1 border-l border-stone-200 dark:border-emerald-950/70">
+                <div className="flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 px-2 min-h-[40px] text-xs text-stone-600 dark:text-stone-300">
+                  <span>ফন্ট</span>
                   <button
                     type="button"
-                    onClick={() => setIsMuted((m) => !m)}
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60"
-                    aria-label={isMuted ? 'শব্দ চালু করুন' : 'শব্দ বন্ধ করুন'}
+                    onClick={() => setFontSize((f) => Math.max(20, f - 2))}
+                    className="w-7 h-7 rounded-lg hover:bg-stone-100 dark:hover:bg-emerald-950/60 font-bold"
+                    aria-label="আরবি ফন্ট ছোট করুন"
                   >
-                    {isMuted || volume === 0 ? (
-                      <VolumeX className="w-4 h-4" />
-                    ) : (
-                      <Volume2 className="w-4 h-4" />
-                    )}
+                    -
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setFontSize((f) => Math.min(38, f + 2))}
+                    className="w-7 h-7 rounded-lg hover:bg-stone-100 dark:hover:bg-emerald-950/60 font-bold"
+                    aria-label="আরবি ফন্ট বড় করুন"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => toggleBookmark(currentSurah.id)}
+                  className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                    bookmarks.includes(currentSurah.id)
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                      : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
+                  }`}
+                >
+                  <Bookmark
+                    className={`w-4 h-4 ${
+                      bookmarks.includes(currentSurah.id) ? 'fill-amber-500 text-amber-500' : ''
+                    }`}
+                  />
+                  <span>{bookmarks.includes(currentSurah.id) ? 'সংরক্ষিত' : 'বুকমার্ক'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Jump to Ayah for long Surahs */}
+            {currentSurah.totalAyahs > 15 && (
+              <form
+                onSubmit={handleJumpToAyah}
+                className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-emerald-950/60 text-xs"
+              >
+                <span className="text-stone-500 dark:text-stone-400">
+                  মোট {toBengaliDigits(currentSurah.totalAyahs)} আয়াত · সরাসরি যেকোনো আয়াতে যান:
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={jumpAyahInput}
+                    onChange={(e) => setJumpAyahInput(e.target.value)}
+                    placeholder={`আয়াত নং (১–${toBengaliDigits(currentSurah.totalAyahs)})`}
+                    className="w-36 min-h-[34px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs text-stone-900 dark:text-stone-100"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
+                  >
+                    যান
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Built-in Streaming Audio Player */}
+            <div
+              aria-label="কুরআন তিলাওয়াত অডিও প্লেয়ার"
+              className="rounded-2xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/90 dark:border-emerald-950/80 p-4 space-y-3.5"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    {isBuffering
+                      ? 'অডিও স্ট্রিম লোড হচ্ছে...'
+                      : isPlaying
+                        ? 'এখন তিলাওয়াত চলছে'
+                        : 'সরাসরি অডিও তিলাওয়াত'}
+                  </p>
+                  <p className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate mt-0.5">
+                    সূরা {currentSurah.nameBn} · {activeReciter.nameBn}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <label htmlFor="quran-reciter-select" className="sr-only">
+                    ক্বারী নির্বাচন করুন
+                  </label>
+                  <select
+                    id="quran-reciter-select"
+                    value={reciterId}
+                    onChange={(e) => handleReciterChange(e.target.value)}
+                    className="min-h-[38px] max-w-full rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-3 text-xs font-medium text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    {RECITERS.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        ক্বারী: {r.nameBn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Interactive Seek Bar & Elapsed/Total Time */}
+              <div className="space-y-1.5">
+                <div className="relative h-6 flex items-center">
+                  <div className="w-full h-2 rounded-full bg-stone-200 dark:bg-emerald-950 overflow-hidden pointer-events-none">
+                    <div
+                      className="h-full bg-emerald-200/80 dark:bg-emerald-900/70 transition-all duration-300"
+                      style={{width: `${bufferedPercent}%`}}
+                    />
+                  </div>
+                  <div
+                    className="absolute left-0 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 pointer-events-none transition-all duration-75"
+                    style={{width: `${progressPercent}%`}}
+                  />
                   <input
                     type="range"
                     min={0}
-                    max={1}
-                    step={0.05}
-                    value={isMuted ? 0 : volume}
-                    onChange={(e) => {
-                      const nextVol = Number(e.target.value);
-                      setVolume(nextVol);
-                      if (nextVol > 0 && isMuted) setIsMuted(false);
+                    max={duration > 0 ? duration : 100}
+                    step={0.1}
+                    value={duration > 0 ? Math.min(currentTime, duration) : 0}
+                    disabled={duration <= 0}
+                    onMouseDown={() => {
+                      isSeekingRef.current = true;
                     }}
-                    aria-label="ভলিউম নিয়ন্ত্রণ"
-                    className="hidden sm:block w-16 accent-emerald-700 cursor-pointer"
+                    onMouseUp={() => {
+                      isSeekingRef.current = false;
+                    }}
+                    onTouchStart={() => {
+                      isSeekingRef.current = true;
+                    }}
+                    onTouchEnd={() => {
+                      isSeekingRef.current = false;
+                    }}
+                    onChange={(e) => {
+                      const nextVal = Number(e.target.value);
+                      setCurrentTime(nextVal);
+                      if (audioRef.current && duration > 0) {
+                        audioRef.current.currentTime = nextVal;
+                      }
+                    }}
+                    aria-label="তিলাওয়াতের সময় পরিবর্তন করুন"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
                   />
                 </div>
+
+                <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400 font-mono-nums tabular-nums">
+                  <span>{formatAudioTimeBn(currentTime)}</span>
+                  <span>{duration > 0 ? formatAudioTimeBn(duration) : '--:--'}</span>
+                </div>
               </div>
+
+              {/* Transport, Speed, Repeat & Volume Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePrevSurah}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors"
+                    aria-label="পূর্ববর্তী সূরা"
+                    title="পূর্ববর্তী সূরা"
+                  >
+                    <SkipBack className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSkipSeconds(-10)}
+                    disabled={duration <= 0}
+                    className="min-h-[40px] px-2.5 flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 disabled:opacity-45 transition-colors"
+                    aria-label="১০ সেকেন্ড পেছনে যান"
+                    title="১০ সেকেন্ড পেছনে"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>১০</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    className="min-h-[46px] min-w-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition-colors shadow-sm"
+                    aria-label={isPlaying ? 'বিরতি দিন' : 'তিলাওয়াত শুনুন'}
+                  >
+                    {isBuffering ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : isPlaying ? (
+                      <Pause className="w-5 h-5" />
+                    ) : (
+                      <Play className="w-5 h-5 ml-0.5" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isBuffering ? 'লোড হচ্ছে' : isPlaying ? 'বিরতি' : 'শুনুন'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSkipSeconds(10)}
+                    disabled={duration <= 0}
+                    className="min-h-[40px] px-2.5 flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 disabled:opacity-45 transition-colors"
+                    aria-label="১০ সেকেন্ড সামনে যান"
+                    title="১০ সেকেন্ড সামনে"
+                  >
+                    <span>১০</span>
+                    <RotateCw className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNextSurah(false)}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors"
+                    aria-label="পরবর্তী সূরা"
+                    title="পরবর্তী সূরা"
+                  >
+                    <SkipForward className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={cyclePlaybackSpeed}
+                    className="min-h-[38px] px-2.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 tabular-nums whitespace-nowrap"
+                    aria-label="প্লেব্যাক গতি পরিবর্তন করুন"
+                    title="গতি পরিবর্তন"
+                  >
+                    {toBengaliDigits(playbackRate)}x
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={cycleRepeatMode}
+                    className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                      repeatMode !== 'off'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                        : 'border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-600 dark:text-stone-300'
+                    }`}
+                    aria-label="পুনরাবৃত্তি মোড পরিবর্তন করুন"
+                    title="পুনরাবৃত্তি মোড"
+                  >
+                    {repeatMode === 'one' ? (
+                      <Repeat1 className="w-3.5 h-3.5" />
+                    ) : (
+                      <Repeat className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden md:inline">
+                      {repeatMode === 'one'
+                        ? 'একই সূরা'
+                        : repeatMode === 'all'
+                          ? 'ধারাবাহিক'
+                          : 'স্বাভাবিক'}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 pl-1 border-l border-stone-200 dark:border-emerald-950/70">
+                    <button
+                      type="button"
+                      onClick={() => setIsMuted((m) => !m)}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60"
+                      aria-label={isMuted ? 'শব্দ চালু করুন' : 'শব্দ বন্ধ করুন'}
+                    >
+                      {isMuted || volume === 0 ? (
+                        <VolumeX className="w-4 h-4" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={isMuted ? 0 : volume}
+                      onChange={(e) => {
+                        const nextVol = Number(e.target.value);
+                        setVolume(nextVol);
+                        if (nextVol > 0 && isMuted) setIsMuted(false);
+                      }}
+                      aria-label="ভলিউম নিয়ন্ত্রণ"
+                      className="hidden sm:block w-16 accent-emerald-700 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {audioError && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                  <span>{audioError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void startPlayback()}
+                    className="font-semibold underline hover:no-underline"
+                  >
+                    পুনরায় চেষ্টা করুন
+                  </button>
+                </div>
+              )}
+
+              <audio
+                ref={audioRef}
+                src={streamUrl}
+                preload="metadata"
+                onLoadedMetadata={() => {
+                  const audio = audioRef.current;
+                  if (audio && Number.isFinite(audio.duration)) {
+                    setDuration(audio.duration);
+                    if (pendingSeekTimeRef.current !== null) {
+                      audio.currentTime = Math.min(pendingSeekTimeRef.current, audio.duration);
+                      setCurrentTime(audio.currentTime);
+                      pendingSeekTimeRef.current = null;
+                    }
+                  }
+                }}
+                onDurationChange={() => {
+                  const audio = audioRef.current;
+                  if (audio && Number.isFinite(audio.duration)) {
+                    setDuration(audio.duration);
+                  }
+                }}
+                onTimeUpdate={() => {
+                  const audio = audioRef.current;
+                  if (!audio) return;
+                  if (!isSeekingRef.current) {
+                    setCurrentTime(audio.currentTime);
+                  }
+                  if (audio.duration > 0 && audio.buffered.length > 0) {
+                    const bufferedEnd = audio.buffered.end(audio.buffered.length - 1);
+                    setBufferedPercent(Math.min(100, (bufferedEnd / audio.duration) * 100));
+                  }
+                  if (audio.currentTime > 3 && Date.now() - lastAudioSaveAtRef.current >= 5000) {
+                    lastAudioSaveAtRef.current = Date.now();
+                    saveLastAudioPosition({
+                      surahId: currentSurah.id,
+                      surahNameBn: currentSurah.nameBn,
+                      timeSec: audio.currentTime,
+                      reciterId,
+                    });
+                  }
+                }}
+                onWaiting={() => setIsBuffering(true)}
+                onCanPlay={() => setIsBuffering(false)}
+                onPlaying={() => {
+                  setIsBuffering(false);
+                  setIsPlaying(true);
+                }}
+                onPause={() => setIsPlaying(false)}
+                onEnded={handleAudioEnded}
+                onError={() => {
+                  setIsPlaying(false);
+                  setIsBuffering(false);
+                  setAudioError(
+                    'অডিও ফাইল স্ট্রিম করতে সমস্যা হয়েছে। অনুগ্রহ করে ইন্টারনেট সংযোগ বা অন্য ক্বারী চেষ্টা করুন।'
+                  );
+                }}
+              />
             </div>
-
-            {audioError && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
-                <span>{audioError}</span>
-                <button
-                  type="button"
-                  onClick={() => void startPlayback()}
-                  className="font-semibold underline hover:no-underline"
-                >
-                  পুনরায় চেষ্টা করুন
-                </button>
-              </div>
-            )}
-
-            <audio
-              ref={audioRef}
-              src={streamUrl}
-              preload="metadata"
-              onLoadedMetadata={() => {
-                const audio = audioRef.current;
-                if (audio && Number.isFinite(audio.duration)) {
-                  setDuration(audio.duration);
-                }
-              }}
-              onDurationChange={() => {
-                const audio = audioRef.current;
-                if (audio && Number.isFinite(audio.duration)) {
-                  setDuration(audio.duration);
-                }
-              }}
-              onTimeUpdate={() => {
-                const audio = audioRef.current;
-                if (!audio) return;
-                if (!isSeekingRef.current) {
-                  setCurrentTime(audio.currentTime);
-                }
-                if (audio.duration > 0 && audio.buffered.length > 0) {
-                  const bufferedEnd = audio.buffered.end(audio.buffered.length - 1);
-                  setBufferedPercent(Math.min(100, (bufferedEnd / audio.duration) * 100));
-                }
-              }}
-              onWaiting={() => setIsBuffering(true)}
-              onCanPlay={() => setIsBuffering(false)}
-              onPlaying={() => {
-                setIsBuffering(false);
-                setIsPlaying(true);
-              }}
-              onPause={() => setIsPlaying(false)}
-              onEnded={handleAudioEnded}
-              onError={() => {
-                setIsPlaying(false);
-                setIsBuffering(false);
-                setAudioError('অডিও ফাইল স্ট্রিম করতে সমস্যা হয়েছে। অনুগ্রহ করে ইন্টারনেট সংযোগ বা অন্য ক্বারী চেষ্টা করুন।');
-              }}
-            />
           </div>
-        </div>
 
-        {/* Verses List */}
-        <div className="space-y-3">
-          {currentSurah.id !== 1 && currentSurah.id !== 9 && (
-            <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] py-4 px-5 text-center">
-              <p className="font-arabic text-2xl sm:text-3xl text-emerald-800 dark:text-emerald-300">
-                بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-              </p>
+          {/* Loading or Error Banner for online full Surah */}
+          {versesLoading && (
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-6 flex items-center justify-center gap-3 text-sm text-emerald-800 dark:text-emerald-300">
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span>
+                সূরা {currentSurah.nameBn}-এর সম্পূর্ণ {toBengaliDigits(currentSurah.totalAyahs)}টি আয়াত ও বাংলা অনুবাদ লোড হচ্ছে...
+              </span>
             </div>
           )}
 
-          {currentSurah.verses?.map((verse) => (
-            <article
-              key={verse.numberInSurah}
-              className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  <BookOpen className="w-3.5 h-3.5" />
-                  আয়াত {toBengaliDigits(verse.numberInSurah)}
-                </span>
-              </div>
-              <p
-                className="font-arabic text-right text-stone-900 dark:text-stone-100"
-                style={{fontSize: `${fontSize}px`}}
+          {versesError && (
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/35 p-4 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+              <span>
+                {versesError}
+                {isPartialFallback ? ' (নিচে সংরক্ষিত বিশেষ আয়াতসমূহ দেখানো হচ্ছে)' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadSurahContent(currentSurah, true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800"
               >
-                {verse.arabic}
-              </p>
-              {showTransliteration && (
-                <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
-                  {verse.transliteration}
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>পুনরায় লোড করুন</span>
+              </button>
+            </div>
+          )}
+
+          {/* Verses List */}
+          <div className="space-y-3">
+            {currentSurah.id !== 1 && currentSurah.id !== 9 && displayedVerses.length > 0 && (
+              <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] py-4 px-5 text-center">
+                <p className="font-arabic text-2xl sm:text-3xl text-emerald-800 dark:text-emerald-300">
+                  بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
                 </p>
-              )}
-              <p className="text-sm sm:text-base text-stone-700 dark:text-stone-300 leading-relaxed">
-                {verse.bengali}
-              </p>
-            </article>
-          ))}
-        </div>
-      </section>
+              </div>
+            )}
+
+            {displayedVerses.map((verse) => {
+              const isResumePoint =
+                resumeState?.lastReadSurahId === currentSurah.id &&
+                resumeState?.lastReadAyah === verse.numberInSurah;
+              const isHighlighted = highlightedAyah === verse.numberInSurah;
+
+              return (
+                <article
+                  key={verse.numberInSurah}
+                  id={`quran-ayah-${verse.numberInSurah}`}
+                  data-ayah-num={verse.numberInSurah}
+                  className={`rounded-2xl border p-5 space-y-3 transition-all ${
+                    isHighlighted
+                      ? 'border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/30'
+                      : isResumePoint
+                        ? 'border-emerald-400/80 dark:border-emerald-700 bg-white dark:bg-[#121C19]'
+                        : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      <BookOpen className="w-3.5 h-3.5" />
+                      সূরা {currentSurah.nameBn} · আয়াত {toBengaliDigits(verse.numberInSurah)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => handleMarkAyahStoppingPoint(verse.numberInSurah)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                        isResumePoint
+                          ? 'bg-emerald-700 border-emerald-700 text-white'
+                          : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                      }`}
+                    >
+                      <BookmarkCheck className="w-3.5 h-3.5" />
+                      <span>{isResumePoint ? 'সর্বশেষ পঠিত' : 'এখানে থামলাম'}</span>
+                    </button>
+                  </div>
+
+                  <p
+                    dir="rtl"
+                    className="font-arabic text-right text-stone-900 dark:text-stone-100 leading-[2.2]"
+                    style={{fontSize: `${fontSize}px`}}
+                  >
+                    {verse.arabic}
+                  </p>
+                  {showTransliteration && verse.transliteration && (
+                    <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                      {verse.transliteration}
+                    </p>
+                  )}
+                  <p className="text-sm sm:text-base text-stone-700 dark:text-stone-300 leading-relaxed">
+                    {verse.bengali}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       </div>
     </div>
   );

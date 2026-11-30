@@ -23,12 +23,22 @@ const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'রোজা ও ইফতার',
 ];
 
-export const DuasView: React.FC = () => {
+export const DuasView: React.FC<{initialSearchQuery?: string}> = ({
+  initialSearchQuery,
+}) => {
   const [activeCategory, setActiveCategory] = useState<'সবগুলো' | DuaItem['category']>('সবগুলো');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<string[]>(() => loadDuaFavorites());
+
+  useEffect(() => {
+    if (initialSearchQuery !== undefined) {
+      setActiveCategory('সবগুলো');
+      setOnlyFavorites(false);
+      setSearchQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
 
   useEffect(() => {
     const sync = () => setFavorites(loadDuaFavorites());

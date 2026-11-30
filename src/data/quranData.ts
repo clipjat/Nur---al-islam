@@ -1,6 +1,7 @@
 import {SurahInfo} from '../types/islamic';
+import {ALL_SURAHS_META} from './allSurahsMeta';
 
-export const QURAN_SURAHS: SurahInfo[] = [
+const CURATED_SURAHS: SurahInfo[] = [
   {
     id: 1,
     nameBn: 'আল-ফাতিহা',
@@ -3173,3 +3174,28 @@ export const QURAN_SURAHS: SurahInfo[] = [
     ],
   },
 ];
+
+const CURATED_SURAH_MAP = new Map<number, SurahInfo>(
+  CURATED_SURAHS.map((s) => [s.id, s])
+);
+
+export const QURAN_SURAHS: SurahInfo[] = ALL_SURAHS_META.map((meta) => {
+  const curated = CURATED_SURAH_MAP.get(meta.id);
+  return {
+    id: meta.id,
+    nameBn: curated?.nameBn || meta.nameBn,
+    nameAr: curated?.nameAr || meta.nameAr,
+    meaningBn: curated?.meaningBn || meta.meaningBn,
+    revelationType: meta.revelationType,
+    totalAyahs: meta.totalAyahs,
+    audioUrl:
+      curated?.audioUrl ||
+      `https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${meta.id}.mp3`,
+    featuredNote: curated?.featuredNote,
+    verses: curated?.verses,
+  };
+});
+
+export function getSurahMetaById(surahId: number): SurahInfo | undefined {
+  return QURAN_SURAHS.find((s) => s.id === surahId);
+}

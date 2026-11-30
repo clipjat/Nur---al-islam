@@ -15,6 +15,7 @@ import {
   Compass,
   HandHeart,
   HelpCircle,
+  History,
   Image as ImageIcon,
   ListChecks,
   MapPin,
@@ -22,6 +23,7 @@ import {
   Moon,
   RotateCw,
   Scale,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -43,6 +45,11 @@ import {
   loadTasbihHistory,
   TASBIH_HISTORY_EVENT,
 } from '../utils/tasbihHistory';
+import {
+  loadQuranResumeState,
+  QURAN_RESUME_EVENT,
+  QuranResumeState,
+} from '../utils/quranResume';
 import {
   formatCountdownBn,
   formatShortTimeBn,
@@ -66,8 +73,12 @@ interface DashboardViewProps {
   onToggleAmal: (key: keyof AmalDayRecord) => void;
   widgets: DashboardWidgetsConfig;
   alarmEnabled: boolean;
-  onNavigate: (tab: AppTab, options?: {surahId?: number}) => void;
+  onNavigate: (
+    tab: AppTab,
+    options?: {surahId?: number; ayah?: number; searchQuery?: string}
+  ) => void;
   onOpenSettings: () => void;
+  onOpenGlobalSearch?: () => void;
   onDetectGps: () => void;
   isLocating: boolean;
 }
@@ -96,6 +107,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   alarmEnabled,
   onNavigate,
   onOpenSettings,
+  onOpenGlobalSearch,
   onDetectGps,
   isLocating,
 }) => {
@@ -103,6 +115,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const banglaCal = getBengaliCalendarDate(now, city.timeZone);
 
   const [analyticsRange, setAnalyticsRange] = React.useState<'7d' | '30d'>('7d');
+  const [resumeState, setResumeState] = React.useState<QuranResumeState | null>(() =>
+    loadQuranResumeState()
+  );
   const [tasbihHistory, setTasbihHistory] = React.useState<Record<string, TasbihDayLog>>(() =>
     loadTasbihHistory()
   );
@@ -111,12 +126,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const syncTasbih = () => {
       setTasbihHistory(loadTasbihHistory());
     };
+    const syncResume = () => {
+      setResumeState(loadQuranResumeState());
+    };
     syncTasbih();
+    syncResume();
     window.addEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
+    window.addEventListener(QURAN_RESUME_EVENT, syncResume);
     window.addEventListener('storage', syncTasbih);
+    window.addEventListener('storage', syncResume);
     return () => {
       window.removeEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
+      window.removeEventListener(QURAN_RESUME_EVENT, syncResume);
       window.removeEventListener('storage', syncTasbih);
+      window.removeEventListener('storage', syncResume);
     };
   }, []);
 
@@ -229,7 +252,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     {
       id: 'quran',
       title: 'কুরআন মাজীদ',
-      subtitle: 'তিলাওয়াত ও অনুবাদ',
+      subtitle: '১১৪টি সূরা · তিলাওয়াত ও অনুবাদ',
       icon: <BookOpen className="w-5 h-5" />,
       accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
     },
@@ -323,6 +346,76 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Personal Global Search & Quran Resume Strip */}
+      {(onOpenGlobalSearch || resumeState) && (
+        <div
+          className={`grid grid-cols-1 ${
+            onOpenGlobalSearch && resumeState ? 'lg:grid-cols-12' : ''
+          } gap-3`}
+        >
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              onClick={onOpenGlobalSearch}
+              className={`${
+                resumeState ? 'lg:col-span-7' : 'w-full'
+              } min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 text-left transition-colors shadow-xs`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <Search className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-semibold text-stone-800 dark:text-stone-100 truncate">
+                    পার্সোনাল গ্লোবাল সার্চ
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                    ১১৪ সূরা, ৯০ দোয়া, আযকার, মাসআলা, আল্লাহর নাম ও আপনার বুকমার্ক খুঁজুন...
+                  </p>
+                </div>
+              </div>
+              <kbd className="hidden sm:inline-block px-2 py-1 rounded-lg bg-stone-100 dark:bg-[#0F1815] border border-stone-200 dark:border-emerald-900/60 text-[10px] font-medium text-stone-500 dark:text-stone-400 shrink-0">
+                Ctrl+K
+              </kbd>
+            </button>
+          )}
+
+          {resumeState && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate('quran', {
+                  surahId: resumeState.lastReadSurahId,
+                  ayah: resumeState.lastReadAyah,
+                })
+              }
+              className={`${
+                onOpenGlobalSearch ? 'lg:col-span-5' : 'w-full'
+              } min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/35 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/55 text-left transition-colors`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                  <History className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    তিলাওয়াত রিজিউম করুন
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
+                    সূরা {resumeState.lastReadSurahNameBn} · আয়াত{' '}
+                    {toBengaliDigits(resumeState.lastReadAyah)}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
+                <span>পড়ুন</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Hero Focal Anchor: Live Prayer Arc & Countdown + 5 Daily Prayer Strip */}
       {widgets.showPrayerArc && (

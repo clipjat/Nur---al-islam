@@ -21,6 +21,7 @@ import {
   Moon,
   RotateCw,
   Scale,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -37,6 +38,7 @@ import {AsmaUlHusnaView} from './components/AsmaUlHusnaView';
 import {DashboardView} from './components/DashboardView';
 import {DuasView} from './components/DuasView';
 import {FaraidCalculatorView} from './components/FaraidCalculatorView';
+import {GlobalSearchModal} from './components/GlobalSearchModal';
 import {HajjFitraGuideView} from './components/HajjFitraGuideView';
 import {IslamicCalendarView} from './components/IslamicCalendarView';
 import {IslamicCardMakerView} from './components/IslamicCardMakerView';
@@ -87,6 +89,7 @@ import {
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
 import {PRESET_CITIES, calculatePrayerSchedule} from './utils/prayerTimes';
+import {QURAN_RESUME_EVENT} from './utils/quranResume';
 import {TASBIH_HISTORY_EVENT} from './utils/tasbihHistory';
 import {PublisherAdsConfig} from './config/adsConfig';
 import {
@@ -173,6 +176,11 @@ function getTodayKey(d: Date, timeZone?: string): string {
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [quranInitialSurah, setQuranInitialSurah] = useState<number | undefined>(undefined);
+  const [quranInitialAyah, setQuranInitialAyah] = useState<number | undefined>(undefined);
+  const [tabInitialSearchQuery, setTabInitialSearchQuery] = useState<string | undefined>(
+    undefined
+  );
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [isLocating, setIsLocating] = useState(false);
   const [locationAccuracyM, setLocationAccuracyM] = useState<number | null>(null);
@@ -292,6 +300,18 @@ export default function App() {
     };
   }, []);
 
+  // Global Search keyboard shortcut (Ctrl+K / Cmd+K)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Listen for Google Maps quota exceeded event
   useEffect(() => {
     const handler = () => setMapsQuotaExceeded(true);
@@ -366,7 +386,8 @@ export default function App() {
     };
   }, [hasEnteredApp]);
 
-  const overlayActive = mobileMenuOpen || interstitialOpen || appOpenAdOpen;
+  const overlayActive =
+    mobileMenuOpen || interstitialOpen || appOpenAdOpen || globalSearchOpen;
   useEffect(() => {
     if (!overlayActive) return;
     void setNativeBannerSuppressedForModal(true);
@@ -660,6 +681,7 @@ export default function App() {
       // ignore parse errors
     }
     window.dispatchEvent(new Event(TASBIH_HISTORY_EVENT));
+    window.dispatchEvent(new Event(QURAN_RESUME_EVENT));
     window.dispatchEvent(new Event('storage'));
   }, []);
 
@@ -776,10 +798,17 @@ export default function App() {
     }, 4500);
   };
 
-  const handleNavigate = (tab: AppTab, options?: {surahId?: number}) => {
-    if (options?.surahId) {
+  const handleNavigate = (
+    tab: AppTab,
+    options?: {surahId?: number; ayah?: number; searchQuery?: string}
+  ) => {
+    if (options?.surahId !== undefined) {
       setQuranInitialSurah(options.surahId);
+      setQuranInitialAyah(options.ayah);
+    } else if (tab !== 'quran') {
+      setQuranInitialAyah(undefined);
     }
+    setTabInitialSearchQuery(options?.searchQuery);
     if (tab !== activeTab) {
       tabSwitchCountRef.current += 1;
       recordTabSwitchForAds();
@@ -906,8 +935,21 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Global Search & Theme Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGlobalSearchOpen(true)}
+              className="min-h-[36px] lg:min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#121C19] hover:bg-stone-100 dark:hover:bg-emerald-950/60 text-stone-700 dark:text-stone-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+              aria-label="পার্সোনাল গ্লোবাল সার্চ খুলুন"
+            >
+              <Search className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span className="hidden sm:inline">সার্চ</span>
+              <kbd className="hidden xl:inline-block text-[10px] px-1.5 py-0.5 rounded bg-stone-200/80 dark:bg-emerald-950 text-stone-500 dark:text-stone-400 font-sans">
+                Ctrl+K
+              </kbd>
+            </button>
+
             <button
               type="button"
               onClick={() => setPrefs((p) => ({...p, isDark: !p.isDark}))}
@@ -1067,6 +1109,7 @@ export default function App() {
               alarmEnabled={prefs.alarmConfig.enabled}
               onNavigate={handleNavigate}
               onOpenSettings={() => setSettingsOpen(true)}
+              onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
               onDetectGps={handleDetectGps}
               isLocating={isLocating}
             />
@@ -1119,7 +1162,12 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'quran' && <QuranView initialSurahId={quranInitialSurah} />}
+          {activeTab === 'quran' && (
+            <QuranView
+              initialSurahId={quranInitialSurah}
+              initialAyah={quranInitialAyah}
+            />
+          )}
 
           {activeTab === 'tasbih' && <TasbihView timeZone={currentCity.timeZone} />}
 
@@ -1127,7 +1175,9 @@ export default function App() {
             <AdhkarView now={now} timeZone={currentCity.timeZone} />
           )}
 
-          {activeTab === 'duas' && <DuasView />}
+          {activeTab === 'duas' && (
+            <DuasView initialSearchQuery={tabInitialSearchQuery} />
+          )}
 
           {activeTab === 'ramadan' && (
             <RamadanView
@@ -1153,7 +1203,9 @@ export default function App() {
 
           {activeTab === 'zakat' && <ZakatView />}
 
-          {activeTab === 'asmaulhusna' && <AsmaUlHusnaView />}
+          {activeTab === 'asmaulhusna' && (
+            <AsmaUlHusnaView initialSearchQuery={tabInitialSearchQuery} />
+          )}
 
           {activeTab === 'qaza' && <QazaTrackerView />}
 
@@ -1180,7 +1232,9 @@ export default function App() {
 
           {activeTab === 'seerah' && <SeerahAndProphetsView />}
 
-          {activeTab === 'masail' && <MasailView />}
+          {activeTab === 'masail' && (
+            <MasailView initialSearchQuery={tabInitialSearchQuery} />
+          )}
 
           {activeTab === 'cardmaker' && <IslamicCardMakerView />}
 
@@ -1304,6 +1358,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <GlobalSearchModal
+        isOpen={globalSearchOpen}
+        onClose={() => setGlobalSearchOpen(false)}
+        onNavigate={handleNavigate}
+        timeZone={currentCity.timeZone}
+      />
 
       {/* Personalization & Alarm Settings Modal */}
       <PersonalizationModal

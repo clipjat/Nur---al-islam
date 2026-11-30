@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {BookMarked, Check, Copy, Search} from 'lucide-react';
 import {MASAIL_COLLECTION, MasailCategory, MasailItem} from '../data/seerahAndMasailData';
 import {toBengaliDigits} from '../utils/bengali';
@@ -11,10 +11,19 @@ const CATEGORIES: ('সকল বিষয়' | MasailCategory)[] = [
   'দৈনন্দিন জীবন',
 ];
 
-export const MasailView: React.FC = () => {
+export const MasailView: React.FC<{initialSearchQuery?: string}> = ({
+  initialSearchQuery,
+}) => {
   const [category, setCategory] = useState<'সকল বিষয়' | MasailCategory>('সকল বিষয়');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialSearchQuery || '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSearchQuery !== undefined) {
+      setCategory('সকল বিষয়');
+      setQuery(initialSearchQuery);
+    }
+  }, [initialSearchQuery]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
