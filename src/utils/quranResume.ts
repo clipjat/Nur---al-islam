@@ -1,4 +1,5 @@
 import {SurahVerse} from '../types/islamic';
+import {arabicToBengaliTransliteration} from './arabicToBengali';
 
 export const QURAN_RESUME_STORAGE_KEY = 'noor_quran_resume_v1';
 export const QURAN_RESUME_EVENT = 'noor-quran-resume-updated';
@@ -101,13 +102,13 @@ export function saveLastAudioPosition(params: {
 const sessionSurahCache = new Map<number, SurahVerse[]>();
 
 function stripLeadingBismillah(surahId: number, ayahNum: number, arabic: string): string {
-  if (surahId === 1 || surahId === 9 || ayahNum !== 1) return arabic;
-  return arabic
+  const withoutBom = arabic.replace(/^\uFEFF/, '');
+  if (surahId === 1 || surahId === 9 || ayahNum !== 1) return withoutBom.trim();
+  return withoutBom
     .replace(
-      /^بِسْمِ\s+ٱللَّهِ\s+ٱلرَّحْمَٰنِ\s+ٱلرَّحِيمِ\s*/u,
+      /^\s*ب[\u064B-\u0670]*س[\u064B-\u0670]*م[\u064B-\u0670]*\s+[ٱا]ل[\u064B-\u0670]*ل[\u064B-\u0670]*ه[\u064B-\u0670]*\s+[ٱا]لر[\u064B-\u0670]*ح[\u064B-\u0670]*م[\u064B-\u0670]*ن[\u064B-\u0670]*\s+[ٱا]لر[\u064B-\u0670]*ح[\u064B-\u0670]*ي[\u064B-\u0670]*م[\u064B-\u0670]*\s*/u,
       ''
     )
-    .replace(/^بِسْمِ\s+اللَّهِ\s+الرَّحْمَٰنِ\s+الرَّحِيمِ\s*/u, '')
     .trim();
 }
 
@@ -129,6 +130,13 @@ interface AlQuranCloudEditionResponse {
   }>;
 }
 
+function isUsableBengaliTransliteration(text?: string): text is string {
+  if (!text) return false;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.endsWith('...') || trimmed.endsWith('…')) return false;
+  return !/[A-Za-z]/.test(trimmed);
+}
+
 export async function fetchFullSurahVerses(
   surahId: number,
   curatedVerses?: SurahVerse[]
@@ -139,7 +147,7 @@ export async function fetchFullSurahVerses(
   }
 
   const res = await fetch(
-    `https://api.alquran.cloud/v1/surah/${surahId}/editions/quran-uthmani,bn.bengali,en.transliteration`
+    `https://api.alquran.cloud/v1/surah/${surahId}/editions/quran-uthmani,bn.bengali`
   );
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -153,9 +161,6 @@ export async function fetchFullSurahVerses(
     payload.data.find((d) => d.edition?.identifier === 'quran-uthmani') || payload.data[0];
   const bengaliEd =
     payload.data.find((d) => d.edition?.identifier === 'bn.bengali') || payload.data[1];
-  const translitEd = payload.data.find(
-    (d) => d.edition?.identifier === 'en.transliteration'
-  );
 
   const curatedMap = new Map<number, SurahVerse>(
     (curatedVerses || []).map((v) => [v.numberInSurah, v])
@@ -164,14 +169,15 @@ export async function fetchFullSurahVerses(
   const merged: SurahVerse[] = arabicEd.ayahs.map((arAyah, index) => {
     const num = arAyah.numberInSurah;
     const curated = curatedMap.get(num);
+    const cleanArabic = stripLeadingBismillah(surahId, num, arAyah.text);
     const bnText = bengaliEd?.ayahs[index]?.text || curated?.bengali || '';
-    const trText =
-      curated?.transliteration ||
-      translitEd?.ayahs[index]?.text ||
-      '';
+    const trText = isUsableBengaliTransliteration(curated?.transliteration)
+      ? curated.transliteration
+      : arabicToBengaliTransliteration(cleanArabic);
+
     return {
       numberInSurah: num,
-      arabic: stripLeadingBismillah(surahId, num, arAyah.text),
+      arabic: cleanArabic,
       transliteration: trText,
       bengali: curated?.bengali || bnText,
     };
