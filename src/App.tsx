@@ -21,6 +21,7 @@ import {
   Moon,
   RotateCw,
   Scale,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -44,6 +45,7 @@ import {MosqueFinderView} from './components/MosqueFinderView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
 import {PrayerTimesView} from './components/PrayerTimesView';
+import {PrivacyAndTermsView} from './components/PrivacyAndTermsView';
 import {QazaTrackerView} from './components/QazaTrackerView';
 import {QiblaView} from './components/QiblaView';
 import {QuizAndHadithView} from './components/QuizAndHadithView';
@@ -830,6 +832,7 @@ export default function App() {
     {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
     {id: 'zakat', label: 'যাকাত ক্যালকুলেটর', icon: <Coins className="w-4 h-4" />},
     {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
+    {id: 'privacy', label: 'গোপনীয়তা ও শর্তাবলি', icon: <ShieldCheck className="w-4 h-4" />},
   ];
 
   const topNavLinks: {id: AppTab; label: string}[] = [
@@ -1194,6 +1197,8 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'privacy' && <PrivacyAndTermsView />}
+
           {adsConfig.enabled &&
             adsConfig.placements.showBottomBanner &&
             !nativeBannerTakenOver && (
@@ -1316,6 +1321,10 @@ export default function App() {
           setInterstitialOpen(true);
         }}
         onBackupRestored={handleBackupRestored}
+        onOpenPrivacy={() => {
+          setSettingsOpen(false);
+          handleNavigate('privacy');
+        }}
       />
 
       {/* Publisher Full-Screen Interstitial Ad Slot */}

@@ -4,6 +4,7 @@ import {
   Download,
   HardDrive,
   Moon,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   Upload,
@@ -35,6 +36,7 @@ interface PersonalizationModalProps {
   onPreviewAppOpen?: () => void;
   onPreviewInterstitial?: () => void;
   onBackupRestored?: () => void;
+  onOpenPrivacy?: () => void;
 }
 
 const WIDGET_LABELS: {key: keyof DashboardWidgetsConfig; label: string}[] = [
@@ -58,6 +60,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   onPreviewAppOpen,
   onPreviewInterstitial,
   onBackupRestored,
+  onOpenPrivacy,
 }) => {
   const [adminPanelOpen, setAdminPanelOpen] = useState(false);
   const [backupNotice, setBackupNotice] = useState<{
@@ -479,6 +482,28 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
               </div>
             )}
           </section>
+
+          {onOpenPrivacy && (
+            <section className="pt-4 border-t border-stone-100 dark:border-emerald-950/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-bold text-stone-800 dark:text-stone-200 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span>গোপনীয়তা নীতিমালা ও শর্তাবলি</span>
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  অ্যাপের Privacy Policy, ডেটা সুরক্ষা এবং ব্যবহারের শর্তাবলি দেখুন।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>বিস্তারিত দেখুন</span>
+              </button>
+            </section>
+          )}
         </div>
 
         <div className="sticky bottom-0 px-6 py-4 bg-white/95 dark:bg-[#121C19]/95 backdrop-blur-md border-t border-stone-100 dark:border-emerald-950/70 flex items-center justify-between gap-4">

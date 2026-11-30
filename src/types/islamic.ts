@@ -19,7 +19,8 @@ export type AppTab =
   | 'calendar'
   | 'sunnah'
   | 'adhkar'
-  | 'mosques';
+  | 'mosques'
+  | 'privacy';
 
 export type MazhabType = 'hanafi' | 'shafi';
 
