@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   ListChecks,
+  LogOut,
   MapPin,
   Menu,
   Milestone,
@@ -88,6 +89,11 @@ import {
   registerNativeNotificationTapListener,
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
+import {
+  exitApplicationCleanly,
+  isNativeCapacitorRuntime,
+  registerNativeBackButtonListener,
+} from './utils/appBackHandler';
 import {PRESET_CITIES, calculatePrayerSchedule} from './utils/prayerTimes';
 import {QURAN_RESUME_EVENT} from './utils/quranResume';
 import {TASBIH_HISTORY_EVENT} from './utils/tasbihHistory';
@@ -196,8 +202,12 @@ export default function App() {
   const [adsConfig, setAdsConfig] = useState<PublisherAdsConfig>(() => getActiveAdsConfig());
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [hasEnteredApp, setHasEnteredApp] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const [exitNotice, setExitNotice] = useState<string | null>(null);
   const hasEnteredAppRef = useRef(false);
   hasEnteredAppRef.current = hasEnteredApp;
+  const bypassExitPromptRef = useRef(false);
+  const backActionRef = useRef<() => void>(() => {});
   const [activeAlarmBanner, setActiveAlarmBanner] = useState<{
     title: string;
     message: string;
@@ -387,7 +397,12 @@ export default function App() {
   }, [hasEnteredApp]);
 
   const overlayActive =
-    mobileMenuOpen || interstitialOpen || appOpenAdOpen || globalSearchOpen;
+    mobileMenuOpen ||
+    interstitialOpen ||
+    appOpenAdOpen ||
+    globalSearchOpen ||
+    settingsOpen ||
+    exitConfirmOpen;
   useEffect(() => {
     if (!overlayActive) return;
     void setNativeBannerSuppressedForModal(true);
@@ -395,6 +410,76 @@ export default function App() {
       void setNativeBannerSuppressedForModal(false);
     };
   }, [overlayActive]);
+
+  // Keep back-button handler synced with latest UI state
+  backActionRef.current = () => {
+    if (exitConfirmOpen) {
+      setExitConfirmOpen(false);
+      return;
+    }
+    if (globalSearchOpen) {
+      setGlobalSearchOpen(false);
+      return;
+    }
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return;
+    }
+    if (mobileMenuOpen) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (interstitialOpen || appOpenAdOpen) {
+      setInterstitialOpen(false);
+      setInterstitialForcePreview(false);
+      setAppOpenAdOpen(false);
+      setAppOpenForcePreview(false);
+      return;
+    }
+    if (!hasEnteredApp) {
+      setExitConfirmOpen(true);
+      return;
+    }
+    if (activeTab !== 'dashboard') {
+      setActiveTab('dashboard');
+      setQuranInitialAyah(undefined);
+      setTabInitialSearchQuery(undefined);
+      setMobileMenuOpen(false);
+      window.scrollTo({top: 0, behavior: 'smooth'});
+      return;
+    }
+    setExitConfirmOpen(true);
+  };
+
+  // Register hardware/gesture phone Back button handler (Capacitor Android + Browser/PWA)
+  useEffect(() => {
+    let cleanupNative: (() => void) | undefined;
+    void registerNativeBackButtonListener(() => {
+      backActionRef.current();
+    }).then((fn) => {
+      cleanupNative = fn;
+    });
+
+    if (isNativeCapacitorRuntime()) {
+      return () => {
+        cleanupNative?.();
+      };
+    }
+
+    if (!window.history.state?.noorBackGuard) {
+      window.history.pushState({noorBackGuard: true}, '');
+    }
+    const handlePopState = () => {
+      if (bypassExitPromptRef.current) return;
+      backActionRef.current();
+      window.history.pushState({noorBackGuard: true}, '');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      cleanupNative?.();
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
 
   const currentCity: CityLocation = useMemo(() => {
     if (prefs.customGpsCity) return prefs.customGpsCity;
@@ -828,14 +913,82 @@ export default function App() {
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
+  const handleConfirmExit = useCallback(async () => {
+    setExitConfirmOpen(false);
+    const exitedNative = await exitApplicationCleanly();
+    if (exitedNative) return;
+    bypassExitPromptRef.current = true;
+    window.close();
+    window.history.go(-2);
+    window.setTimeout(() => {
+      bypassExitPromptRef.current = false;
+      setExitNotice(
+        'বের হতে অনুগ্রহ করে ফোনের হোম বোতাম চাপুন অথবা ব্রাউজার ট্যাবটি বন্ধ করুন।'
+      );
+      window.setTimeout(() => setExitNotice(null), 4000);
+    }, 350);
+  }, []);
+
+  const exitConfirmDialog = exitConfirmOpen ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exit-app-dialog-title"
+      className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={() => setExitConfirmOpen(false)}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-emerald-900/80 bg-white dark:bg-[#121C19] p-6 shadow-2xl space-y-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-3.5">
+          <span className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <LogOut className="w-5 h-5" />
+          </span>
+          <div className="space-y-1">
+            <h2
+              id="exit-app-dialog-title"
+              className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100"
+            >
+              অ্যাপ থেকে বের হতে চান?
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              আপনি কি নিশ্চিত যে <span className="font-semibold">Nur - al islam</span> থেকে বের হয়ে যেতে চান? আপনার সকল আমল, তাসবিহ ও কুরআন রিজিউম তথ্য সংরক্ষিত থাকবে।
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => setExitConfirmOpen(false)}
+            className="min-h-[42px] px-4 py-2 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 text-xs sm:text-sm font-semibold transition-colors"
+          >
+            না, থাকুন
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleConfirmExit()}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm"
+          >
+            হ্যাঁ, বের হোন
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (!hasEnteredApp) {
     return (
-      <AppLaunchSplash
-        city={currentCity}
-        schedule={schedule}
-        use24Hour={prefs.use24Hour}
-        onEnter={handleEnterFromSplash}
-      />
+      <>
+        <AppLaunchSplash
+          city={currentCity}
+          schedule={schedule}
+          use24Hour={prefs.use24Hour}
+          onEnter={handleEnterFromSplash}
+        />
+        {exitConfirmDialog}
+      </>
     );
   }
 
@@ -1409,6 +1562,17 @@ export default function App() {
       />
 
       <OfflineIndicator />
+
+      {exitNotice && (
+        <div
+          role="status"
+          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-[65] max-w-sm w-[calc(100%-2rem)] rounded-xl border border-emerald-700/40 bg-stone-900/95 text-white px-4 py-2.5 text-xs text-center shadow-lg"
+        >
+          {exitNotice}
+        </div>
+      )}
+
+      {exitConfirmDialog}
     </div>
   );
 
