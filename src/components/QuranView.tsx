@@ -43,6 +43,20 @@ import {
   TafsirEntry,
   TafsirSourceId,
 } from '../utils/quranTafsir';
+import {
+  clearWebMediaSession,
+  getNativeQuranPlayerPlugin,
+  isNativeQuranPlayerSupported,
+  loadQuranAudioLanguageMode,
+  NativePlayerPhase,
+  NativeQuranPlayerState,
+  QuranAudioLanguageMode,
+  saveQuranAudioLanguageMode,
+  speakWebBengaliText,
+  stopWebBengaliSpeech,
+  subscribeNativeQuranPlayerState,
+  updateWebMediaSession,
+} from '../utils/quranAudioBridge';
 import {QuranPlannerPanel} from './QuranPlannerPanel';
 
 interface QuranViewProps {
@@ -165,12 +179,30 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [isMuted, setIsMuted] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
 
-  // Ayah-by-ayah audio player state
+  // Ayah-by-ayah & Bengali translation audio player state
   const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
   const [playingAyahNum, setPlayingAyahNum] = useState<number | null>(null);
   const [ayahAudioBuffering, setAyahAudioBuffering] = useState(false);
+  const [ayahAudioPhase, setAyahAudioPhase] = useState<NativePlayerPhase>('idle');
   const [autoPlayNextAyah, setAutoPlayNextAyah] = useState(true);
   const [ayahAudioError, setAyahAudioError] = useState<string | null>(null);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+  const [audioLanguageMode, setAudioLanguageMode] = useState<QuranAudioLanguageMode>(() =>
+    loadQuranAudioLanguageMode()
+  );
+  const audioLanguageModeRef = useRef<QuranAudioLanguageMode>(audioLanguageMode);
+  const autoPlayNextAyahRef = useRef<boolean>(autoPlayNextAyah);
+  const ayahSessionTokenRef = useRef<number>(0);
+  const isNativePlayer = useMemo(() => isNativeQuranPlayerSupported(), []);
+  const [nativeStreamActive, setNativeStreamActive] = useState(false);
+
+  useEffect(() => {
+    audioLanguageModeRef.current = audioLanguageMode;
+  }, [audioLanguageMode]);
+
+  useEffect(() => {
+    autoPlayNextAyahRef.current = autoPlayNextAyah;
+  }, [autoPlayNextAyah]);
 
   // Short Bengali Tafsir state
   const [tafsirSource, setTafsirSource] = useState<TafsirSourceId>('bengali-mokhtasar');
@@ -352,20 +384,131 @@ export const QuranView: React.FC<QuranViewProps> = ({
   }, [surahFilter, bookmarks, searchQuery]);
 
   const stopAyahAudio = useCallback(() => {
+    ayahSessionTokenRef.current += 1;
+    stopWebBengaliSpeech();
     const aAudio = ayahAudioRef.current;
     if (aAudio) {
       aAudio.pause();
       aAudio.currentTime = 0;
     }
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin?.stop) {
+      void nativePlugin.stop().catch(() => {});
+    }
     setPlayingAyahNum(null);
     setAyahAudioBuffering(false);
+    setAyahAudioPhase('idle');
+    setNativeStreamActive(false);
   }, []);
+
+  const stopAllAudio = useCallback(() => {
+    stopAyahAudio();
+    const audio = audioRef.current;
+    if (audio && !audio.paused) {
+      audio.pause();
+    }
+    setIsPlaying(false);
+    setIsBuffering(false);
+    clearWebMediaSession();
+  }, [stopAyahAudio]);
+
+  // Sync with Native Android Background Media Player (NoorQuranPlayerService)
+  useEffect(() => {
+    if (!isNativePlayer) return;
+    const applyNativeState = (state: NativeQuranPlayerState) => {
+      if (state.surahId && state.surahId !== currentSurah.id && state.isPlaying) {
+        // Keep Surah ID synced if user pressed Next/Prev from lock screen
+        setSelectedSurahId(state.surahId);
+      }
+      if (state.mode === 'playlist') {
+        setNativeStreamActive(false);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setPlayingAyahNum(state.ayahNum ?? null);
+        setAyahAudioBuffering(Boolean(state.isBuffering));
+        setAyahAudioPhase(state.isPlaying ? state.phase : 'idle');
+        if (state.error) setAyahAudioError(state.error);
+        if (state.ttsWarning) setTtsNotice(state.ttsWarning);
+        if (state.ayahNum && state.surahId === currentSurah.id) {
+          saveLastReadPosition({
+            surahId: currentSurah.id,
+            surahNameBn: currentSurah.nameBn,
+            ayah: state.ayahNum,
+            totalAyahs: currentSurah.totalAyahs,
+          });
+        }
+      } else if (state.mode === 'stream') {
+        setPlayingAyahNum(null);
+        setAyahAudioBuffering(false);
+        setAyahAudioPhase(state.isPlaying ? 'stream' : 'idle');
+        setNativeStreamActive(true);
+        setIsPlaying(Boolean(state.isPlaying));
+        setIsBuffering(Boolean(state.isBuffering));
+        if (Number.isFinite(state.durationSec) && state.durationSec > 0) {
+          setDuration(state.durationSec);
+        }
+        if (!isSeekingRef.current && Number.isFinite(state.currentTimeSec)) {
+          setCurrentTime(state.currentTimeSec);
+        }
+        if (state.error) setAudioError(state.error);
+      } else {
+        setNativeStreamActive(false);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setPlayingAyahNum(null);
+        setAyahAudioBuffering(false);
+        setAyahAudioPhase('idle');
+      }
+    };
+
+    const unsub = subscribeNativeQuranPlayerState(applyNativeState);
+    const plugin = getNativeQuranPlayerPlugin();
+    if (plugin?.getState) {
+      void plugin
+        .getState()
+        .then((s) => {
+          if (s && s.mode !== 'none' && s.isPlaying) {
+            applyNativeState(s);
+          }
+        })
+        .catch(() => {});
+    }
+    return unsub;
+  }, [isNativePlayer, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs]);
 
   const startPlayback = useCallback(async () => {
     stopAyahAudio();
+    setAudioError(null);
+    setAyahAudioError(null);
+    setTtsNotice(null);
+
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin?.playSurahStream) {
+      setIsBuffering(true);
+      try {
+        await nativePlugin.playSurahStream({
+          surahId: currentSurah.id,
+          surahNameBn: currentSurah.nameBn,
+          reciterNameBn: activeReciter.nameBn,
+          audioUrl: streamUrl,
+          playbackRate,
+          seekToSec: pendingSeekTimeRef.current || 0,
+        });
+        pendingSeekTimeRef.current = null;
+        setNativeStreamActive(true);
+        setIsPlaying(true);
+        setAyahAudioPhase('stream');
+      } catch {
+        setAudioError('অ্যান্ড্রয়েড ব্যাকগ্রাউন্ড প্লেয়ার চালু করতে সমস্যা হয়েছে।');
+        setIsPlaying(false);
+      } finally {
+        setIsBuffering(false);
+      }
+      return;
+    }
+
     const audio = audioRef.current;
     if (!audio) return;
-    setAudioError(null);
     setIsBuffering(true);
     try {
       if (pendingSeekTimeRef.current !== null && Number.isFinite(audio.duration)) {
@@ -383,14 +526,28 @@ export const QuranView: React.FC<QuranViewProps> = ({
     } finally {
       setIsBuffering(false);
     }
-  }, [stopAyahAudio]);
+  }, [
+    stopAyahAudio,
+    currentSurah.id,
+    currentSurah.nameBn,
+    activeReciter.nameBn,
+    streamUrl,
+    playbackRate,
+  ]);
 
-  // Reset ayah audio & expanded tafsirs when surah changes
+  // Reset ayah audio & expanded tafsirs when surah changes (unless native player owns that surah)
+  const prevSurahIdRef = useRef<number>(currentSurah.id);
   useEffect(() => {
-    stopAyahAudio();
-    setAyahAudioError(null);
-    setExpandedTafsirAyahs({});
-  }, [currentSurah.id, stopAyahAudio]);
+    if (prevSurahIdRef.current !== currentSurah.id) {
+      prevSurahIdRef.current = currentSurah.id;
+      if (!isNativePlayer) {
+        stopAyahAudio();
+      }
+      setAyahAudioError(null);
+      setTtsNotice(null);
+      setExpandedTafsirAyahs({});
+    }
+  }, [currentSurah.id, isNativePlayer, stopAyahAudio]);
 
   // Reload stream when surah or reciter changes
   useEffect(() => {
@@ -399,6 +556,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
     setDuration(0);
     setBufferedPercent(0);
     setAudioError(null);
+
+    if (isNativePlayer) {
+      if (shouldAutoPlayRef.current) {
+        shouldAutoPlayRef.current = false;
+        void startPlayback();
+      }
+      return;
+    }
 
     if (!audio) return;
     audio.pause();
@@ -415,7 +580,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setIsPlaying(false);
       setIsBuffering(false);
     }
-  }, [streamUrl, startPlayback]);
+  }, [streamUrl, startPlayback, isNativePlayer]);
 
   // Keep playbackRate, volume, muted synced without reloading audio
   useEffect(() => {
@@ -423,6 +588,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
     if (audio) audio.playbackRate = playbackRate;
     const ayahAudio = ayahAudioRef.current;
     if (ayahAudio) ayahAudio.playbackRate = playbackRate;
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin?.setPlaybackRate) {
+      void nativePlugin.setPlaybackRate({rate: playbackRate}).catch(() => {});
+    }
   }, [playbackRate]);
 
   useEffect(() => {
@@ -439,23 +608,90 @@ export const QuranView: React.FC<QuranViewProps> = ({
   }, [volume, isMuted]);
 
   const playSingleAyah = useCallback(
-    async (ayahNum: number, scrollIntoView = false) => {
-      if (playingAyahNum === ayahNum && !scrollIntoView) {
+    async (ayahNum: number, scrollIntoView = false, forcePlay = false) => {
+      if (playingAyahNum === ayahNum && !scrollIntoView && !forcePlay) {
         stopAyahAudio();
         return;
       }
+
       // Pause full-surah stream if active
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
-        setIsPlaying(false);
       }
+      setIsPlaying(false);
+      setNativeStreamActive(false);
+      setAyahAudioError(null);
+      setTtsNotice(null);
+
+      const includeBangla = audioLanguageModeRef.current === 'arabic_and_bangla';
+
+      // Native Android Service handles Arabic + Bengali TTS + MediaStyle Lock-Screen Notification
+      const nativePlugin = getNativeQuranPlayerPlugin();
+      if (nativePlugin?.playAyahPlaylist) {
+        const versesToQueue: SurahVerse[] =
+          displayedVerses.length > 0
+            ? displayedVerses
+            : Array.from({length: currentSurah.totalAyahs}, (_, i) => ({
+                numberInSurah: i + 1,
+                arabic: '',
+                transliteration: '',
+                bengali: '',
+              }));
+
+        const startIdx = Math.max(
+          0,
+          versesToQueue.findIndex((v) => v.numberInSurah === ayahNum)
+        );
+        const tracks = versesToQueue.map((v) => ({
+          ayahNum: v.numberInSurah,
+          arabicAudioUrl: getAyahAudioUrl(currentSurah.id, v.numberInSurah, reciterId),
+          banglaText: v.bengali || '',
+        }));
+
+        setPlayingAyahNum(ayahNum);
+        setAyahAudioBuffering(true);
+        setAyahAudioPhase('arabic');
+
+        if (scrollIntoView) {
+          document
+            .getElementById(`quran-ayah-${ayahNum}`)
+            ?.scrollIntoView({behavior: 'smooth', block: 'center'});
+        }
+
+        try {
+          await nativePlugin.playAyahPlaylist({
+            surahId: currentSurah.id,
+            surahNameBn: currentSurah.nameBn,
+            reciterNameBn: activeReciter.nameBn,
+            startIndex: startIdx,
+            includeBangla,
+            autoAdvance: autoPlayNextAyahRef.current,
+            playbackRate,
+            tracks,
+          });
+        } catch {
+          setAyahAudioError(
+            `আয়াত ${toBengaliDigits(ayahNum)}-এর প্লেয়ার চালু করা যায়নি।`
+          );
+          setPlayingAyahNum(null);
+          setAyahAudioPhase('idle');
+        } finally {
+          setAyahAudioBuffering(false);
+        }
+        return;
+      }
+
+      // Web Browser fallback playback
       const ayahAudio = ayahAudioRef.current;
       if (!ayahAudio) return;
 
+      ayahSessionTokenRef.current += 1;
+      stopWebBengaliSpeech();
+
       const url = getAyahAudioUrl(currentSurah.id, ayahNum, reciterId);
-      setAyahAudioError(null);
       setPlayingAyahNum(ayahNum);
       setAyahAudioBuffering(true);
+      setAyahAudioPhase('arabic');
       ayahAudio.src = url;
       ayahAudio.playbackRate = playbackRate;
       ayahAudio.volume = volume;
@@ -482,6 +718,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
             `আয়াত ${toBengaliDigits(ayahNum)}-এর অডিও লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।`
           );
           setPlayingAyahNum(null);
+          setAyahAudioPhase('idle');
         }
       } finally {
         setAyahAudioBuffering(false);
@@ -490,26 +727,173 @@ export const QuranView: React.FC<QuranViewProps> = ({
     [
       playingAyahNum,
       stopAyahAudio,
+      displayedVerses,
       currentSurah.id,
       currentSurah.nameBn,
       currentSurah.totalAyahs,
       reciterId,
+      activeReciter.nameBn,
       playbackRate,
       volume,
       isMuted,
     ]
   );
 
-  const handleAyahAudioEnded = useCallback(() => {
+  const handleAyahAudioEnded = useCallback(async () => {
     if (playingAyahNum === null) return;
-    if (autoPlayNextAyah && playingAyahNum < currentSurah.totalAyahs) {
-      const nextAyah = playingAyahNum + 1;
-      void playSingleAyah(nextAyah, true);
+    const endedAyah = playingAyahNum;
+    const sessionToken = ayahSessionTokenRef.current;
+
+    if (audioLanguageModeRef.current === 'arabic_and_bangla') {
+      const verse = displayedVerses.find((v) => v.numberInSurah === endedAyah);
+      const banglaText = verse?.bengali?.trim() || '';
+      if (banglaText) {
+        setAyahAudioPhase('bangla');
+        const res = await speakWebBengaliText(banglaText, playbackRate);
+        if (ayahSessionTokenRef.current !== sessionToken || res.reason === 'cancelled') {
+          return;
+        }
+        if (!res.spoken && res.reason === 'unsupported') {
+          setTtsNotice(
+            'এই ব্রাউজারে বাংলা ভয়েস অনুবাদ সমর্থিত নয়; শুধু আরবি তিলাওয়াত চলছে।'
+          );
+        }
+      }
+    }
+
+    if (ayahSessionTokenRef.current !== sessionToken) return;
+
+    if (autoPlayNextAyahRef.current && endedAyah < currentSurah.totalAyahs) {
+      const nextAyah = endedAyah + 1;
+      void playSingleAyah(nextAyah, true, true);
       return;
     }
+
     setPlayingAyahNum(null);
     setAyahAudioBuffering(false);
-  }, [playingAyahNum, autoPlayNextAyah, currentSurah.totalAyahs, playSingleAyah]);
+    setAyahAudioPhase('idle');
+  }, [playingAyahNum, displayedVerses, playbackRate, currentSurah.totalAyahs, playSingleAyah]);
+
+  // Web MediaSession API integration for browser lock-screen & notification controls
+  useEffect(() => {
+    if (isNativePlayer) return;
+
+    if (playingAyahNum !== null) {
+      updateWebMediaSession({
+        title: `সূরা ${currentSurah.nameBn} · আয়াত ${toBengaliDigits(playingAyahNum)}`,
+        artist: `${activeReciter.nameBn} · ${
+          ayahAudioPhase === 'bangla'
+            ? 'বাংলা অনুবাদ'
+            : audioLanguageMode === 'arabic_and_bangla'
+              ? 'আরবি + বাংলা'
+              : 'শুধু আরবি'
+        }`,
+        isPlaying: true,
+        onPlay: () => void playSingleAyah(playingAyahNum, false, true),
+        onPause: stopAyahAudio,
+        onPrev: () => {
+          if (playingAyahNum > 1) void playSingleAyah(playingAyahNum - 1, true, true);
+        },
+        onNext: () => {
+          if (playingAyahNum < currentSurah.totalAyahs) {
+            void playSingleAyah(playingAyahNum + 1, true, true);
+          }
+        },
+        onStop: stopAyahAudio,
+      });
+      return;
+    }
+
+    if (isPlaying) {
+      updateWebMediaSession({
+        title: `সূরা ${currentSurah.nameBn}`,
+        artist: activeReciter.nameBn,
+        isPlaying: true,
+        onPlay: () => void startPlayback(),
+        onPause: () => {
+          audioRef.current?.pause();
+          setIsPlaying(false);
+        },
+        onPrev: () => {
+          const prevIdx = (currentIndex - 1 + QURAN_SURAHS.length) % QURAN_SURAHS.length;
+          shouldAutoPlayRef.current = true;
+          setSelectedSurahId(QURAN_SURAHS[prevIdx].id);
+        },
+        onNext: () => {
+          const nextIdx = (currentIndex + 1) % QURAN_SURAHS.length;
+          shouldAutoPlayRef.current = true;
+          setSelectedSurahId(QURAN_SURAHS[nextIdx].id);
+        },
+        onStop: stopAllAudio,
+      });
+      return;
+    }
+
+    clearWebMediaSession();
+  }, [
+    isNativePlayer,
+    playingAyahNum,
+    isPlaying,
+    ayahAudioPhase,
+    audioLanguageMode,
+    currentSurah.nameBn,
+    currentSurah.totalAyahs,
+    activeReciter.nameBn,
+    currentIndex,
+    playSingleAyah,
+    stopAyahAudio,
+    startPlayback,
+    stopAllAudio,
+  ]);
+
+  // Cleanup speech on unmount
+  useEffect(() => {
+    return () => {
+      stopWebBengaliSpeech();
+      clearWebMediaSession();
+    };
+  }, []);
+
+  const handleAudioLanguageModeChange = (nextMode: QuranAudioLanguageMode) => {
+    setAudioLanguageMode(nextMode);
+    saveQuranAudioLanguageMode(nextMode);
+    setTtsNotice(null);
+    const includeBangla = nextMode === 'arabic_and_bangla';
+
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin) {
+      if (playingAyahNum !== null && nativePlugin.setIncludeBangla) {
+        void nativePlugin.setIncludeBangla({enabled: includeBangla}).catch(() => {});
+        return;
+      }
+      if (isPlaying && includeBangla) {
+        const startAyah =
+          resumeState?.lastReadSurahId === currentSurah.id && resumeState.lastReadAyah > 0
+            ? resumeState.lastReadAyah
+            : 1;
+        void playSingleAyah(startAyah, true, true);
+      }
+      return;
+    }
+
+    if (!includeBangla) {
+      if (ayahAudioPhase === 'bangla') {
+        stopWebBengaliSpeech();
+        if (autoPlayNextAyah && playingAyahNum !== null && playingAyahNum < currentSurah.totalAyahs) {
+          void playSingleAyah(playingAyahNum + 1, true, true);
+        } else {
+          setPlayingAyahNum(null);
+          setAyahAudioPhase('idle');
+        }
+      }
+    } else if (isPlaying && playingAyahNum === null) {
+      const startAyah =
+        resumeState?.lastReadSurahId === currentSurah.id && resumeState.lastReadAyah > 0
+          ? resumeState.lastReadAyah
+          : 1;
+      void playSingleAyah(startAyah, true, true);
+    }
+  };
 
   const loadTafsirForAyah = useCallback(
     async (ayahNum: number, sourceOverride?: TafsirSourceId) => {
@@ -553,6 +937,39 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const togglePlay = async () => {
+    // If Bengali translation mode is active and user clicks main Play, run ayah-by-ayah playback
+    if (audioLanguageMode === 'arabic_and_bangla') {
+      if (playingAyahNum !== null) {
+        stopAyahAudio();
+        return;
+      }
+      const startAyah =
+        resumeState?.lastReadSurahId === currentSurah.id &&
+        resumeState.lastReadAyah > 0 &&
+        resumeState.lastReadAyah <= currentSurah.totalAyahs
+          ? resumeState.lastReadAyah
+          : 1;
+      await playSingleAyah(startAyah, true, true);
+      return;
+    }
+
+    if (playingAyahNum !== null) {
+      stopAyahAudio();
+      return;
+    }
+
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin && nativeStreamActive) {
+      if (isPlaying) {
+        await nativePlugin.pause?.().catch(() => {});
+        setIsPlaying(false);
+      } else {
+        await nativePlugin.resume?.().catch(() => {});
+        setIsPlaying(true);
+      }
+      return;
+    }
+
     const audio = audioRef.current;
     if (!audio) return;
     if (isPlaying) {
@@ -575,6 +992,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
     const targetMeta = QURAN_SURAHS.find((s) => s.id === surahId);
     suppressAutoTrackUntilRef.current = Date.now() + 2000;
     if (surahId !== currentSurah.id) {
+      if (playingAyahNum !== null) {
+        stopAyahAudio();
+      }
       shouldAutoPlayRef.current = isPlaying;
       setSelectedSurahId(surahId);
     }
@@ -635,18 +1055,31 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const handlePrevSurah = () => {
+    if (playingAyahNum !== null) {
+      stopAyahAudio();
+    }
     const prevIdx = (currentIndex - 1 + QURAN_SURAHS.length) % QURAN_SURAHS.length;
     shouldAutoPlayRef.current = isPlaying;
     setSelectedSurahId(QURAN_SURAHS[prevIdx].id);
   };
 
   const handleNextSurah = (forceAutoPlay = false) => {
+    if (playingAyahNum !== null) {
+      stopAyahAudio();
+    }
     const nextIdx = (currentIndex + 1) % QURAN_SURAHS.length;
     shouldAutoPlayRef.current = forceAutoPlay || isPlaying;
     setSelectedSurahId(QURAN_SURAHS[nextIdx].id);
   };
 
   const handleSkipSeconds = (delta: number) => {
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin?.seekTo && nativeStreamActive) {
+      const target = Math.max(0, Math.min(duration || 0, currentTime + delta));
+      setCurrentTime(target);
+      void nativePlugin.seekTo({positionSec: target}).catch(() => {});
+      return;
+    }
     const audio = audioRef.current;
     if (!audio) return;
     const maxDur = Number.isFinite(audio.duration) ? audio.duration : duration;
@@ -656,6 +1089,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const handleReciterChange = (nextId: string) => {
+    const wasPlayingAyah = playingAyahNum;
+    if (wasPlayingAyah !== null) {
+      stopAyahAudio();
+    }
     shouldAutoPlayRef.current = isPlaying;
     setReciterId(nextId);
     try {
@@ -1030,11 +1467,15 @@ export const QuranView: React.FC<QuranViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    {isBuffering
+                    {ayahAudioBuffering || isBuffering
                       ? 'অডিও স্ট্রিম লোড হচ্ছে...'
-                      : isPlaying
-                        ? 'এখন তিলাওয়াত চলছে'
-                        : 'সরাসরি অডিও তিলাওয়াত'}
+                      : playingAyahNum !== null
+                        ? ayahAudioPhase === 'bangla'
+                          ? `আয়াত ${toBengaliDigits(playingAyahNum)} · বাংলা অনুবাদ পড়া হচ্ছে...`
+                          : `আয়াত ${toBengaliDigits(playingAyahNum)} · আরবি তিলাওয়াত চলছে`
+                        : isPlaying
+                          ? 'এখন তিলাওয়াত চলছে · লক-স্ক্রিন প্লেয়ার সক্রিয়'
+                          : 'সরাসরি অডিও তিলাওয়াত'}
                   </p>
                   <p className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate mt-0.5">
                     সূরা {currentSurah.nameBn} · {activeReciter.nameBn}
@@ -1057,6 +1498,48 @@ export const QuranView: React.FC<QuranViewProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* Audio Translation Mode Toggle: Only Arabic vs Arabic + Bengali Voice */}
+              <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                    অডিও শোনার ধরন (আরবি / বাংলা অনুবাদ)
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                    {audioLanguageMode === 'arabic_and_bangla'
+                      ? 'প্রতি আয়াতের আরবির পর বাংলা অনুবাদ শোনাবে ও নোটিফিকেশন বারে চলবে'
+                      : 'শুধুমাত্র আরবি তিলাওয়াত চলবে (বাংলা অনুবাদ পড়া হবে না)'}
+                  </p>
+                </div>
+                <div
+                  role="group"
+                  aria-label="অডিও ভাষা নির্বাচন"
+                  className="inline-flex rounded-xl bg-stone-100 dark:bg-[#0B1210] p-1 gap-1 shrink-0"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleAudioLanguageModeChange('arabic_only')}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      audioLanguageMode === 'arabic_only'
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-stone-700 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-emerald-950/50'
+                    }`}
+                  >
+                    শুধু আরবি
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAudioLanguageModeChange('arabic_and_bangla')}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      audioLanguageMode === 'arabic_and_bangla'
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-stone-700 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-emerald-950/50'
+                    }`}
+                  >
+                    আরবি + বাংলা অনুবাদ
+                  </button>
                 </div>
               </div>
 
@@ -1095,7 +1578,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     onChange={(e) => {
                       const nextVal = Number(e.target.value);
                       setCurrentTime(nextVal);
-                      if (audioRef.current && duration > 0) {
+                      const nativePlugin = getNativeQuranPlayerPlugin();
+                      if (nativePlugin?.seekTo && nativeStreamActive) {
+                        void nativePlugin.seekTo({positionSec: nextVal}).catch(() => {});
+                      } else if (audioRef.current && duration > 0) {
                         audioRef.current.currentTime = nextVal;
                       }
                     }}
@@ -1139,17 +1625,21 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     type="button"
                     onClick={togglePlay}
                     className="min-h-[46px] min-w-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold transition-colors shadow-sm"
-                    aria-label={isPlaying ? 'বিরতি দিন' : 'তিলাওয়াত শুনুন'}
+                    aria-label={isPlaying || playingAyahNum !== null ? 'বিরতি দিন' : 'তিলাওয়াত শুনুন'}
                   >
-                    {isBuffering ? (
+                    {isBuffering || ayahAudioBuffering ? (
                       <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : isPlaying ? (
+                    ) : isPlaying || playingAyahNum !== null ? (
                       <Pause className="w-5 h-5" />
                     ) : (
                       <Play className="w-5 h-5 ml-0.5" />
                     )}
                     <span className="hidden sm:inline">
-                      {isBuffering ? 'লোড হচ্ছে' : isPlaying ? 'বিরতি' : 'শুনুন'}
+                      {isBuffering || ayahAudioBuffering
+                        ? 'লোড হচ্ছে'
+                        : isPlaying || playingAyahNum !== null
+                          ? 'বিরতি'
+                          : 'শুনুন'}
                     </span>
                   </button>
 
@@ -1249,7 +1739,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
                   <input
                     type="checkbox"
                     checked={autoPlayNextAyah}
-                    onChange={(e) => setAutoPlayNextAyah(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setAutoPlayNextAyah(checked);
+                      const nativePlugin = getNativeQuranPlayerPlugin();
+                      if (nativePlugin?.setAutoAdvance) {
+                        void nativePlugin.setAutoAdvance({enabled: checked}).catch(() => {});
+                      }
+                    }}
                     className="w-4 h-4 accent-emerald-700"
                   />
                   <span>আয়াত ভিত্তিক অডিও ধারাবাহিকভাবে চালান</span>
@@ -1259,6 +1756,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
                       চলছে: আয়াত {toBengaliDigits(playingAyahNum)}
+                      {ayahAudioPhase === 'bangla' ? ' (বাংলা অনুবাদ)' : ''}
                     </span>
                     <button
                       type="button"
@@ -1271,6 +1769,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 )}
               </div>
 
+              {ttsNotice && (
+                <div className="rounded-xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-900/60 px-3.5 py-2 text-xs text-sky-900 dark:text-sky-200">
+                  {ttsNotice}
+                </div>
+              )}
+
               {(audioError || ayahAudioError) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
                   <span>{ayahAudioError || audioError}</span>
@@ -1278,7 +1782,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     type="button"
                     onClick={() => {
                       if (ayahAudioError && playingAyahNum !== null) {
-                        void playSingleAyah(playingAyahNum, false);
+                        void playSingleAyah(playingAyahNum, false, true);
                       } else {
                         setAyahAudioError(null);
                         void startPlayback();
@@ -1296,7 +1800,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 preload="none"
                 onWaiting={() => setAyahAudioBuffering(true)}
                 onPlaying={() => setAyahAudioBuffering(false)}
-                onEnded={handleAyahAudioEnded}
+                onEnded={() => {
+                  void handleAyahAudioEnded();
+                }}
                 onError={() => {
                   setAyahAudioBuffering(false);
                   if (playingAyahNum !== null) {
@@ -1304,6 +1810,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                       `আয়াত ${toBengaliDigits(playingAyahNum)}-এর অডিও লোড করতে সমস্যা হয়েছে।`
                     );
                     setPlayingAyahNum(null);
+                    setAyahAudioPhase('idle');
                   }
                 }}
               />
