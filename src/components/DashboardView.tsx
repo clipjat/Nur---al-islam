@@ -13,6 +13,7 @@ import {
   Clock,
   Coins,
   Compass,
+  Flame,
   HandHeart,
   HelpCircle,
   History,
@@ -24,12 +25,14 @@ import {
   RotateCw,
   Scale,
   Search,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
   SunMedium,
   Sunrise,
   Tent,
+  Trophy,
 } from 'lucide-react';
 import {DAILY_HADITHS} from '../data/duasAndZikr';
 import {
@@ -38,8 +41,21 @@ import {
   CityLocation,
   ComputedPrayerSchedule,
   DashboardWidgetsConfig,
+  JumuahReminderConfig,
+  ShareCardPayload,
   TasbihDayLog,
 } from '../types/islamic';
+import {computeAmalStreak} from '../utils/amalStreak';
+import {
+  enableJumuahReminderWithPermission,
+  getNextJumuahCountdownBn,
+  JUMUAH_AMAL_ITEMS,
+  loadJumuahChecklistForDate,
+  loadJumuahReminderConfig,
+  sendTestJumuahReminder,
+  toggleJumuahChecklistItem,
+} from '../utils/jumuahReminder';
+import {formatReminderTimeBn, getDateKeyForTimeZone} from '../utils/dailyAmalReminder';
 import {
   getTasbihSummaryStats,
   loadTasbihHistory,
@@ -80,6 +96,7 @@ interface DashboardViewProps {
   onOpenSettings: () => void;
   onOpenGlobalSearch?: () => void;
   onDetectGps: () => void;
+  onShareCard?: (payload: ShareCardPayload) => void;
   isLocating: boolean;
 }
 
@@ -109,10 +126,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenSettings,
   onOpenGlobalSearch,
   onDetectGps,
+  onShareCard,
   isLocating,
 }) => {
   const hijri = getHijriDateBn(now, city.timeZone);
   const banglaCal = getBengaliCalendarDate(now, city.timeZone);
+  const todayDateKey = getDateKeyForTimeZone(now, city.timeZone);
 
   const [analyticsRange, setAnalyticsRange] = React.useState<'7d' | '30d'>('7d');
   const [resumeState, setResumeState] = React.useState<QuranResumeState | null>(() =>
@@ -121,6 +140,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [tasbihHistory, setTasbihHistory] = React.useState<Record<string, TasbihDayLog>>(() =>
     loadTasbihHistory()
   );
+  const [jumuahConfig, setJumuahConfig] = React.useState<JumuahReminderConfig>(() =>
+    loadJumuahReminderConfig()
+  );
+  const [jumuahChecklist, setJumuahChecklist] = React.useState<Record<string, boolean>>(() =>
+    loadJumuahChecklistForDate(todayDateKey)
+  );
+  const [jumuahSettingsOpen, setJumuahSettingsOpen] = React.useState(false);
+  const [jumuahStatusNotice, setJumuahStatusNotice] = React.useState<string | null>(null);
+  const [testingJumuah, setTestingJumuah] = React.useState(false);
 
   React.useEffect(() => {
     const syncTasbih = () => {
@@ -236,6 +264,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
   const dailyHadith = DAILY_HADITHS[dayOfYear % DAILY_HADITHS.length];
   const isFriday = cityParts.weekday === 5;
+  const jumuahCountdownBn = getNextJumuahCountdownBn(now, city.timeZone);
+
+  const amalStreak = React.useMemo(
+    () => computeAmalStreak(amalByDate, tasbihHistory, now, city.timeZone),
+    [amalByDate, tasbihHistory, now, city.timeZone]
+  );
+
+  React.useEffect(() => {
+    setJumuahChecklist(loadJumuahChecklistForDate(todayDateKey));
+  }, [todayDateKey]);
+
+  const handleUpdateJumuahConfig = async (nextConfig: JumuahReminderConfig) => {
+    setJumuahConfig(nextConfig);
+    const res = await enableJumuahReminderWithPermission(nextConfig);
+    if (!res.ok && nextConfig.enabled) {
+      const disabled = {...nextConfig, enabled: false};
+      setJumuahConfig(disabled);
+    }
+    setJumuahStatusNotice(res.message);
+  };
+
+  const handleTestJumuah = async () => {
+    setTestingJumuah(true);
+    const ok = await sendTestJumuahReminder();
+    setTestingJumuah(false);
+    setJumuahStatusNotice(
+      ok
+        ? 'জুমুআর টেস্ট রিমাইন্ডার পাঠানো হয়েছে! নোটিফিকেশন বার দেখুন।'
+        : 'নোটিফিকেশন পাঠাতে অনুমতি প্রয়োজন। ফোনের/ব্রাউজারের সেটিংস থেকে অনুমতি দিন।'
+    );
+  };
 
   // Arc math for SVG semi-circle
   const arcAngle = Math.PI * (1 - schedule.arcProgress);
@@ -571,15 +630,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       )}
 
-      {/* Special Amal Banner (Surah Al-Kahf / Daily Inspiration) */}
+      {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder */}
       {widgets.showSpecialAmal && (
         <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] overflow-hidden">
           <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
             <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
               <div className="space-y-1.5">
-                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                  {isFriday ? "জুমু'আর দিনের বিশেষ আমল" : 'নিয়মিত কুরআনের আমল'}
-                </p>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  <span>{isFriday ? "আজ জুমু'আর বিশেষ আমল" : "জুমু'আর আমল ও রিমাইন্ডার"}</span>
+                  <span aria-hidden="true" className="text-stone-400">·</span>
+                  <span className="text-stone-500 dark:text-stone-400 font-normal">
+                    {jumuahCountdownBn}
+                  </span>
+                </div>
                 <h2 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100 text-balance">
                   সূরা আল-কাহফ তিলাওয়াত করুন ও বেশি বেশি দরূদ পড়ুন
                 </h2>
@@ -587,15 +650,153 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   রাসূলুল্লাহ (সা.) বলেছেন: যে ব্যক্তি জুমুআর দিনে সূরা কাহফ তিলাওয়াত করবে, তার জন্য দুই জুমুআর মধ্যবর্তী সময় নূর দ্বারা আলোকিত থাকবে।
                 </p>
               </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('quran', {surahId: 18})}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium transition-colors whitespace-nowrap"
-                >
-                  <span>সূরা কাহফ পড়ুন</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+
+              {/* Jumu'ah Checklist on Fridays or when expanded */}
+              {(isFriday || jumuahSettingsOpen) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  {JUMUAH_AMAL_ITEMS.map((item) => {
+                    const done = Boolean(jumuahChecklist[item.id]);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          setJumuahChecklist(toggleJumuahChecklistItem(todayDateKey, item.id))
+                        }
+                        className={`min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors ${
+                          done
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
+                            : 'bg-stone-50/70 dark:bg-[#0F1815] border-stone-200/80 dark:border-emerald-950/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/30'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate">{item.labelBn}</p>
+                          <p className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                            {item.subLabelBn}
+                          </p>
+                        </div>
+                        <span
+                          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border ${
+                            done
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-transparent'
+                          }`}
+                        >
+                          {done && <Check className="w-3.5 h-3.5" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Reminder Controls */}
+              <div className="space-y-3 pt-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('quran', {surahId: 18})}
+                    className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                  >
+                    <span>সূরা কাহফ পড়ুন</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleUpdateJumuahConfig({
+                        ...jumuahConfig,
+                        enabled: !jumuahConfig.enabled,
+                      })
+                    }
+                    className={`min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                      jumuahConfig.enabled
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                        : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/40'
+                    }`}
+                  >
+                    {jumuahConfig.enabled ? (
+                      <Bell className="w-3.5 h-3.5" />
+                    ) : (
+                      <BellOff className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {jumuahConfig.enabled
+                        ? `রিমাইন্ডার চালু (${formatReminderTimeBn(
+                            jumuahConfig.hour,
+                            jumuahConfig.minute
+                          )})`
+                        : 'জুমুআ রিমাইন্ডার চালু করুন'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setJumuahSettingsOpen((v) => !v)}
+                    className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-stone-100 dark:hover:bg-emerald-950/40 transition-colors"
+                  >
+                    {jumuahSettingsOpen ? 'বন্ধ করুন ▲' : 'আমল তালিকা ও সময় ▼'}
+                  </button>
+                </div>
+
+                {jumuahSettingsOpen && (
+                  <div className="rounded-xl border border-stone-200/80 dark:border-emerald-950/60 bg-stone-50/70 dark:bg-[#0F1815] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="inline-flex items-center gap-2 text-stone-700 dark:text-stone-300">
+                        <span>সময়:</span>
+                        <input
+                          type="time"
+                          value={`${String(jumuahConfig.hour).padStart(2, '0')}:${String(
+                            jumuahConfig.minute
+                          ).padStart(2, '0')}`}
+                          onChange={(e) => {
+                            const [hh, mm] = e.target.value.split(':').map(Number);
+                            if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
+                              void handleUpdateJumuahConfig({
+                                ...jumuahConfig,
+                                hour: hh,
+                                minute: mm,
+                              });
+                            }
+                          }}
+                          className="min-h-[34px] px-2 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs tabular-nums"
+                        />
+                      </label>
+
+                      <label className="inline-flex items-center gap-2 text-stone-700 dark:text-stone-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={jumuahConfig.asrDuaReminder}
+                          onChange={(e) =>
+                            void handleUpdateJumuahConfig({
+                              ...jumuahConfig,
+                              asrDuaReminder: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 accent-emerald-700"
+                        />
+                        <span>আসরের পর দোয়ার সময় রিমাইন্ডার</span>
+                      </label>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={testingJumuah}
+                      onClick={() => void handleTestJumuah()}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-[11px] font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100"
+                    >
+                      <Bell className="w-3 h-3" />
+                      <span>{testingJumuah ? 'পাঠানো হচ্ছে...' : 'টেস্ট রিমাইন্ডার'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {jumuahStatusNotice && (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {jumuahStatusNotice}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -621,7 +822,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Dua of the Day & Daily Amal Notification Card */}
       {widgets.showDuaOfTheDay !== false && (
-        <DuaOfTheDayCard timeZone={city.timeZone} onNavigate={onNavigate} />
+        <DuaOfTheDayCard
+          timeZone={city.timeZone}
+          onNavigate={onNavigate}
+          onShareCard={onShareCard}
+        />
       )}
 
       {/* Quick-Access Dashboard Ad-Free Reading & App Support Strip */}
@@ -680,11 +885,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-4">
-              <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
-                  style={{width: `${amalPercent}%`}}
-                />
+              {/* Amal Streak Summary Strip */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 px-3 py-2">
+                  <p className="text-[10px] text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                    <Flame className="w-3 h-3" />
+                    <span>চলমান স্ট্রিক</span>
+                  </p>
+                  <p className="text-base font-bold text-amber-900 dark:text-amber-200 tabular-nums mt-0.5">
+                    {toBengaliDigits(amalStreak.currentStreak)} দিন
+                  </p>
+                </div>
+                <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 px-3 py-2">
+                  <p className="text-[10px] text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                    <Trophy className="w-3 h-3" />
+                    <span>সর্বোচ্চ স্ট্রিক</span>
+                  </p>
+                  <p className="text-base font-bold text-emerald-900 dark:text-emerald-200 tabular-nums mt-0.5">
+                    {toBengaliDigits(amalStreak.longestStreak)} দিন
+                  </p>
+                </div>
+                <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 px-3 py-2">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                    ৫ ওয়াক্ত পূর্ণ
+                  </p>
+                  <p className="text-base font-bold text-stone-900 dark:text-stone-100 tabular-nums mt-0.5">
+                    {toBengaliDigits(amalStreak.fullPrayerStreak)} দিন
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
+                    style={{width: `${amalPercent}%`}}
+                  />
+                </div>
+                <p className="text-[11px] text-stone-600 dark:text-stone-400">
+                  {amalStreak.statusMessageBn}
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1064,8 +1304,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {widgets.showDailyHadith && (
         <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 mb-3">
-            <span>আজকের হাদীস</span>
-            <span>{dailyHadith.source}</span>
+            <span>আজকের হাদীস · {dailyHadith.source}</span>
+            {onShareCard && (
+              <button
+                type="button"
+                onClick={() =>
+                  onShareCard({
+                    badge: 'আজকের হাদীস',
+                    arabic: dailyHadith.arabic,
+                    bangla: dailyHadith.textBn,
+                    reference: dailyHadith.source,
+                  })
+                }
+                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 text-xs font-medium transition-colors"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>ছবি শেয়ার</span>
+              </button>
+            )}
           </div>
           <p className="font-arabic text-xl sm:text-2xl text-emerald-900 dark:text-emerald-200 text-right mb-3">
             {dailyHadith.arabic}

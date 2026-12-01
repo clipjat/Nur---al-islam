@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Check, Copy, Heart, Search, X} from 'lucide-react';
+import {Check, Copy, Heart, Search, Share2, X} from 'lucide-react';
 import {DAILY_DUAS} from '../data/duasAndZikr';
-import {DuaItem} from '../types/islamic';
+import {DuaItem, ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {
   DUA_FAVORITES_EVENT,
@@ -25,9 +25,10 @@ const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'হজ, ওমরাহ ও জানাজা',
 ];
 
-export const DuasView: React.FC<{initialSearchQuery?: string}> = ({
-  initialSearchQuery,
-}) => {
+export const DuasView: React.FC<{
+  initialSearchQuery?: string;
+  onShareCard?: (payload: ShareCardPayload) => void;
+}> = ({initialSearchQuery, onShareCard}) => {
   const [activeCategory, setActiveCategory] = useState<'সবগুলো' | DuaItem['category']>('সবগুলো');
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -212,6 +213,24 @@ export const DuasView: React.FC<{initialSearchQuery?: string}> = ({
                       </h2>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
+                      {onShareCard && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onShareCard({
+                              badge: dua.titleBn,
+                              arabic: dua.arabic,
+                              bangla: dua.meaningBn,
+                              reference: dua.reference,
+                            })
+                          }
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                          aria-label="দোয়া ছবি হিসেবে শেয়ার করুন"
+                          title="ছবি হিসেবে শেয়ার করুন"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleCopy(dua)}

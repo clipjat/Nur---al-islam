@@ -238,6 +238,20 @@ export interface RamadanAlarmConfig {
   iftar: RamadanEventAlarmSetting;
 }
 
+export interface JumuahReminderConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  asrDuaReminder: boolean;
+}
+
+export interface ShareCardPayload {
+  badge: string;
+  arabic?: string;
+  bangla: string;
+  reference: string;
+}
+
 export interface UserPreferences {
   userName: string;
   isDark: boolean;
@@ -246,6 +260,7 @@ export interface UserPreferences {
   mazhab: MazhabType;
   method: CalculationMethodKey;
   use24Hour: boolean;
+  statusBarPrayerEnabled?: boolean;
   widgets: DashboardWidgetsConfig;
   alarmConfig: PrayerAlarmConfig;
   ramadanAlarmConfig: RamadanAlarmConfig;

@@ -3,10 +3,12 @@ import {
   Bell,
   BellOff,
   Clock,
+  LayoutGrid,
   MapPin,
   Moon,
   Music,
   Play,
+  Smartphone,
   Square,
   Sun,
   Trash2,
@@ -23,10 +25,16 @@ import {
   PrayerAlarmConfig,
 } from '../types/islamic';
 import {
+  formatCountdownBn,
   formatGregorianDateBn,
   formatShortTimeBn,
   toBengaliDigits,
 } from '../utils/bengali';
+import {
+  isNativePrayerWidgetSupported,
+  requestPinAndroidHomeWidget,
+  toggleNativeStatusBarNotification,
+} from '../utils/nativePrayerWidget';
 import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
 import {
   CALCULATION_METHODS,
@@ -55,6 +63,8 @@ interface PrayerTimesViewProps {
   onToggle24Hour: () => void;
   onDetectGps: () => void;
   isLocating: boolean;
+  statusBarPrayerEnabled: boolean;
+  onToggleStatusBarPrayer: (enabled: boolean) => void;
 }
 
 export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
@@ -78,11 +88,30 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   onToggle24Hour,
   onDetectGps,
   isLocating,
+  statusBarPrayerEnabled,
+  onToggleStatusBarPrayer,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [widgetNotice, setWidgetNotice] = useState<string | null>(null);
+  const [isPinningWidget, setIsPinningWidget] = useState(false);
   const nextSevenDays = getNextSevenDaysSchedule(city, now, mazhab, method);
+  const isNativeAndroid = isNativePrayerWidgetSupported();
+
+  const handleToggleStatusBar = async () => {
+    const nextVal = !statusBarPrayerEnabled;
+    onToggleStatusBarPrayer(nextVal);
+    const res = await toggleNativeStatusBarNotification(nextVal);
+    setWidgetNotice(res.message);
+  };
+
+  const handlePinHomeWidget = async () => {
+    setIsPinningWidget(true);
+    const res = await requestPinAndroidHomeWidget();
+    setIsPinningWidget(false);
+    setWidgetNotice(res.message);
+  };
 
   const extraTimes = [
     {label: 'সাহরীর শেষ সময়', time: formatShortTimeBn(schedule.sehriEnd, use24Hour, city.timeZone), icon: Moon},
@@ -608,6 +637,122 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
             })}
           </div>
         </div>
+      </div>
+
+      {/* Android Home-Screen Widget & Status Bar Prayer Time */}
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>অ্যান্ড্রয়েড হোম-স্ক্রিন উইজেট ও স্ট্যাটাস বার নামাজের সময়</span>
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              অ্যাপ না খুলেই ফোনের হোম-স্ক্রিন উইজেট ও নোটিফিকেশন স্ট্যাটাস বারে পরবর্তী ওয়াক্ত ও ৫ ওয়াক্তের সময় দেখুন।
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+            {isNativeAndroid ? 'অ্যান্ড্রয়েড অ্যাপ সক্রিয়' : 'Android APK ফিচার'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Live Home-Screen Widget Preview */}
+          <div className="lg:col-span-7 rounded-2xl bg-gradient-to-br from-[#06281E] to-[#0E4A36] text-white p-4 space-y-3 border border-emerald-800/60 shadow-sm">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-emerald-200">
+                Nur - al islam · {city.nameBn}
+              </span>
+              <span className="text-[11px] text-amber-300 font-medium">হোম উইজেট প্রিভিউ</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <div>
+                <p className="text-[11px] text-emerald-200/80">পরবর্তী ওয়াক্ত</p>
+                <p className="text-lg font-bold">
+                  {schedule.nextPrayerNameBn} ·{' '}
+                  <span className="tabular-nums">
+                    {formatShortTimeBn(schedule.nextPrayerTime, use24Hour, city.timeZone)}
+                  </span>
+                </p>
+              </div>
+              <p className="text-xs font-mono-nums tabular-nums text-amber-200">
+                বাকি: {formatCountdownBn(schedule.remainingMs)}
+              </p>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-white/15">
+              {schedule.prayers
+                .filter((p) => p.isPrayer)
+                .map((p) => {
+                  const active = schedule.currentPrayerId === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`rounded-lg px-2 py-1.5 text-center ${
+                        active ? 'bg-emerald-500/35 border border-emerald-300/60' : 'bg-white/10'
+                      }`}
+                    >
+                      <p className="text-[10px] text-emerald-100">{p.nameBn}</p>
+                      <p className="text-[11px] font-bold tabular-nums mt-0.5">
+                        {p.formattedTime}
+                      </p>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
+          {/* Controls */}
+          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-2xl border border-stone-200/80 dark:border-emerald-950/60 bg-stone-50/70 dark:bg-[#0F1815] p-4">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
+                    স্ট্যাটাস বার নামাজের সময়
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                    উপরের স্ট্যাটাস বারে অবিরাম (Ongoing) ওয়াক্তের সময় দেখাবে
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleStatusBar()}
+                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    statusBarPrayerEnabled
+                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                      : 'bg-white dark:bg-[#121C19] border border-stone-300 dark:border-emerald-800 text-stone-700 dark:text-stone-200'
+                  }`}
+                >
+                  {statusBarPrayerEnabled ? 'চালু আছে' : 'চালু করুন'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={isPinningWidget}
+                onClick={() => void handlePinHomeWidget()}
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-colors"
+              >
+                <LayoutGrid className="w-4 h-4" />
+                <span>
+                  {isPinningWidget
+                    ? 'উইজেট যোগ হচ্ছে...'
+                    : 'ফোনের হোম-স্ক্রিনে উইজেট যোগ করুন'}
+                </span>
+              </button>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                অথবা ফোনের হোম-স্ক্রিনে খালি জায়গায় দীর্ঘক্ষণ চেপে ধরে “Widgets → Nur - al islam” থেকেও যুক্ত করতে পারবেন।
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {widgetNotice && (
+          <p className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+            {widgetNotice}
+          </p>
+        )}
       </div>
 
       {/* 7-Day Timetable */}

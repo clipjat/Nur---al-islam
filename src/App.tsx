@@ -51,6 +51,7 @@ import {PrayerTimesView} from './components/PrayerTimesView';
 import {PrivacyAndTermsView} from './components/PrivacyAndTermsView';
 import {QazaTrackerView} from './components/QazaTrackerView';
 import {QiblaView} from './components/QiblaView';
+import {QuickShareCardModal} from './components/QuickShareCardModal';
 import {QuizAndHadithView} from './components/QuizAndHadithView';
 import {QuranView} from './components/QuranView';
 import {RamadanView} from './components/RamadanView';
@@ -66,6 +67,7 @@ import {
   CityLocation,
   CustomAlarmSound,
   RamadanEventKey,
+  ShareCardPayload,
   UserPreferences,
 } from './types/islamic';
 import {
@@ -89,6 +91,17 @@ import {
   registerNativeNotificationTapListener,
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
+import {
+  checkAndTriggerWebJumuahReminder,
+  loadJumuahReminderConfig,
+  syncNativeJumuahSchedule,
+} from './utils/jumuahReminder';
+import {
+  buildPrayerWidgetPayload,
+  loadStatusBarPrayerEnabled,
+  saveStatusBarPrayerEnabled,
+  syncNativePrayerWidgetAndStatusBar,
+} from './utils/nativePrayerWidget';
 import {
   exitApplicationCleanly,
   isNativeCapacitorRuntime,
@@ -204,6 +217,13 @@ export default function App() {
   const [hasEnteredApp, setHasEnteredApp] = useState(false);
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [exitNotice, setExitNotice] = useState<string | null>(null);
+  const [shareCardPayload, setShareCardPayload] = useState<ShareCardPayload | null>(null);
+  const [cardMakerInitialPayload, setCardMakerInitialPayload] = useState<ShareCardPayload | null>(
+    null
+  );
+  const [statusBarPrayerEnabled, setStatusBarPrayerEnabled] = useState<boolean>(() =>
+    loadStatusBarPrayerEnabled()
+  );
   const hasEnteredAppRef = useRef(false);
   hasEnteredAppRef.current = hasEnteredApp;
   const bypassExitPromptRef = useRef(false);
@@ -402,7 +422,8 @@ export default function App() {
     appOpenAdOpen ||
     globalSearchOpen ||
     settingsOpen ||
-    exitConfirmOpen;
+    exitConfirmOpen ||
+    Boolean(shareCardPayload);
   useEffect(() => {
     if (!overlayActive) return;
     void setNativeBannerSuppressedForModal(true);
@@ -415,6 +436,10 @@ export default function App() {
   backActionRef.current = () => {
     if (exitConfirmOpen) {
       setExitConfirmOpen(false);
+      return;
+    }
+    if (shareCardPayload) {
+      setShareCardPayload(null);
       return;
     }
     if (globalSearchOpen) {
@@ -585,11 +610,15 @@ export default function App() {
     }
   }, [now, schedule.sehriEnd, schedule.iftar, todayKey, currentCity.nameBn, prefs.ramadanAlarmConfig]);
 
-  // Keep native 7-day daily Dua/Surah notification schedule refreshed & handle tap routing
+  // Keep native 7-day daily Dua/Surah + Jumu'ah notification schedule refreshed & handle tap routing
   useEffect(() => {
     const cfg = loadDailyReminderConfig();
     if (cfg.enabled) {
       void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone);
+    }
+    const jumuahCfg = loadJumuahReminderConfig();
+    if (jumuahCfg.enabled) {
+      void syncNativeJumuahSchedule(jumuahCfg);
     }
     let cleanupTap: (() => void) | undefined;
     void registerNativeNotificationTapListener((tab, surahId) => {
@@ -604,12 +633,31 @@ export default function App() {
     };
   }, [currentCity.timeZone]);
 
-  // Web/PWA fallback daily Dua/Surah reminder check
+  // Web/PWA fallback daily Dua/Surah & Jumu'ah reminder check
   useEffect(() => {
     const cfg = loadDailyReminderConfig();
-    if (!cfg.enabled) return;
-    void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone);
+    if (cfg.enabled) {
+      void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone);
+    }
+    const jumuahCfg = loadJumuahReminderConfig();
+    if (jumuahCfg.enabled) {
+      void checkAndTriggerWebJumuahReminder(jumuahCfg, now, currentCity.timeZone);
+    }
   }, [now, currentCity.timeZone]);
+
+  // Keep Android Home-Screen Widget & Status Bar Prayer Time synchronized
+  const widgetSyncMinuteKey = `${currentCity.id}-${prefs.mazhab}-${prefs.method}-${prefs.use24Hour}-${statusBarPrayerEnabled}-${schedule.currentPrayerId}-${schedule.nextPrayerTime.getTime()}`;
+  useEffect(() => {
+    const payload = buildPrayerWidgetPayload(
+      currentCity,
+      schedule,
+      now,
+      prefs.use24Hour,
+      statusBarPrayerEnabled
+    );
+    void syncNativePrayerWidgetAndStatusBar(payload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widgetSyncMinuteKey]);
 
   const handleEnterFromSplash = useCallback(() => {
     setHasEnteredApp(true);
@@ -1264,6 +1312,7 @@ export default function App() {
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
               onDetectGps={handleDetectGps}
+              onShareCard={(payload) => setShareCardPayload(payload)}
               isLocating={isLocating}
             />
           )}
@@ -1297,6 +1346,11 @@ export default function App() {
               }
               onDetectGps={handleDetectGps}
               isLocating={isLocating}
+              statusBarPrayerEnabled={statusBarPrayerEnabled}
+              onToggleStatusBarPrayer={(enabled) => {
+                saveStatusBarPrayerEnabled(enabled);
+                setStatusBarPrayerEnabled(enabled);
+              }}
             />
           )}
 
@@ -1319,6 +1373,7 @@ export default function App() {
             <QuranView
               initialSurahId={quranInitialSurah}
               initialAyah={quranInitialAyah}
+              onShareCard={(payload) => setShareCardPayload(payload)}
             />
           )}
 
@@ -1329,7 +1384,10 @@ export default function App() {
           )}
 
           {activeTab === 'duas' && (
-            <DuasView initialSearchQuery={tabInitialSearchQuery} />
+            <DuasView
+              initialSearchQuery={tabInitialSearchQuery}
+              onShareCard={(payload) => setShareCardPayload(payload)}
+            />
           )}
 
           {activeTab === 'ramadan' && (
@@ -1389,7 +1447,9 @@ export default function App() {
             <MasailView initialSearchQuery={tabInitialSearchQuery} />
           )}
 
-          {activeTab === 'cardmaker' && <IslamicCardMakerView />}
+          {activeTab === 'cardmaker' && (
+            <IslamicCardMakerView initialPayload={cardMakerInitialPayload} />
+          )}
 
           {activeTab === 'mosques' && (
             <MosqueFinderView
@@ -1558,6 +1618,15 @@ export default function App() {
         onClose={() => {
           setAppOpenAdOpen(false);
           setAppOpenForcePreview(false);
+        }}
+      />
+
+      <QuickShareCardModal
+        payload={shareCardPayload}
+        onClose={() => setShareCardPayload(null)}
+        onCustomizeInCardMaker={(payload) => {
+          setCardMakerInitialPayload(payload);
+          handleNavigate('cardmaker');
         }}
       />
 

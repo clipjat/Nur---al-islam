@@ -19,6 +19,9 @@ export const BACKUP_LOCAL_STORAGE_KEYS = [
   'noor_global_search_history_v1',
   'noor_daily_amal_reminder_v1',
   'noor_adhkar_progress_v1',
+  'noor_jumuah_checklist_v1',
+  'noor_jumuah_reminder_v1',
+  'noor_prayer_widget_prefs_v1',
 ] as const;
 
 export interface NoorBackupPayload {

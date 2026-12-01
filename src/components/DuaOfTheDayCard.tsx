@@ -7,8 +7,9 @@ import {
   Copy,
   Heart,
   RefreshCw,
+  Share2,
 } from 'lucide-react';
-import {AppTab, DailyAmalReminderConfig} from '../types/islamic';
+import {AppTab, DailyAmalReminderConfig, ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {
   DUA_FAVORITES_EVENT,
@@ -30,11 +31,13 @@ import {
 interface DuaOfTheDayCardProps {
   timeZone?: string;
   onNavigate: (tab: AppTab, options?: {surahId?: number}) => void;
+  onShareCard?: (payload: ShareCardPayload) => void;
 }
 
 export const DuaOfTheDayCard: React.FC<DuaOfTheDayCardProps> = ({
   timeZone,
   onNavigate,
+  onShareCard,
 }) => {
   const dateKey = getDateKeyForTimeZone(new Date(), timeZone);
   const [featured, setFeatured] = useState(() => getDailyFeaturedContent(dateKey));
@@ -178,6 +181,25 @@ export const DuaOfTheDayCard: React.FC<DuaOfTheDayCardProps> = ({
             <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-rose-500 text-rose-500' : ''}`} />
             <span>{isFav ? 'প্রিয় তালিকায় সংরক্ষিত' : 'প্রিয়তে সংরক্ষণ'}</span>
           </button>
+
+          {onShareCard && (
+            <button
+              type="button"
+              onClick={() =>
+                onShareCard({
+                  badge: dua.titleBn,
+                  arabic: dua.arabic,
+                  bangla: dua.meaningBn,
+                  reference: dua.reference,
+                })
+              }
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+              aria-label="আজকের দোয়া ছবি হিসেবে শেয়ার করুন"
+              title="ছবি হিসেবে শেয়ার করুন"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          )}
 
           <button
             type="button"

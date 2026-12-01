@@ -1,55 +1,14 @@
-import React, {useState} from 'react';
-import {Check, Copy, Download, Image as ImageIcon, Palette, Sparkles} from 'lucide-react';
+import React, {useEffect, useState} from 'react';
+import {Check, Copy, Download, Image as ImageIcon, Palette, Share2, Sparkles} from 'lucide-react';
 import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
-
-interface CardTheme {
-  id: string;
-  label: string;
-  bgStart: string;
-  bgEnd: string;
-  accent: string;
-  textColor: string;
-  subColor: string;
-}
-
-const CARD_THEMES: CardTheme[] = [
-  {
-    id: 'emerald-night',
-    label: 'গভীর পান্না',
-    bgStart: '#06281E',
-    bgEnd: '#0D4A36',
-    accent: '#FBBF24',
-    textColor: '#FFFFFF',
-    subColor: '#A7F3D0',
-  },
-  {
-    id: 'royal-teal',
-    label: 'নীল-সবুজ',
-    bgStart: '#0B2530',
-    bgEnd: '#0F4C5C',
-    accent: '#FCD34D',
-    textColor: '#FFFFFF',
-    subColor: '#BAE6FD',
-  },
-  {
-    id: 'warm-parchment',
-    label: 'সোনালী কাগজ',
-    bgStart: '#FAF6EE',
-    bgEnd: '#EFE6D2',
-    accent: '#065F46',
-    textColor: '#1C1917',
-    subColor: '#047857',
-  },
-  {
-    id: 'midnight-gold',
-    label: 'রাতের সোনালী',
-    bgStart: '#141414',
-    bgEnd: '#26211A',
-    accent: '#F59E0B',
-    textColor: '#FAF8F5',
-    subColor: '#FDE68A',
-  },
-];
+import {ShareCardPayload} from '../types/islamic';
+import {
+  CARD_THEMES,
+  CardTheme,
+  downloadIslamicCardFromDataUrl,
+  renderIslamicCardToPngDataUrl,
+  shareIslamicCardImage,
+} from '../utils/shareIslamicCard';
 
 interface CardPreset {
   id: string;
@@ -91,36 +50,30 @@ const CARD_PRESETS: CardPreset[] = [
   })),
 ];
 
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const words = text.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-export const IslamicCardMakerView: React.FC = () => {
+export const IslamicCardMakerView: React.FC<{
+  initialPayload?: ShareCardPayload | null;
+}> = ({initialPayload}) => {
   const [selectedTheme, setSelectedTheme] = useState<CardTheme>(CARD_THEMES[0]);
-  const [badge, setBadge] = useState(CARD_PRESETS[0].badge);
-  const [arabicText, setArabicText] = useState(CARD_PRESETS[0].arabic);
-  const [banglaText, setBanglaText] = useState(CARD_PRESETS[0].bangla);
-  const [reference, setReference] = useState(CARD_PRESETS[0].reference);
+  const [badge, setBadge] = useState(() => initialPayload?.badge || CARD_PRESETS[0].badge);
+  const [arabicText, setArabicText] = useState(
+    () => initialPayload?.arabic ?? CARD_PRESETS[0].arabic
+  );
+  const [banglaText, setBanglaText] = useState(() => initialPayload?.bangla || CARD_PRESETS[0].bangla);
+  const [reference, setReference] = useState(
+    () => initialPayload?.reference || CARD_PRESETS[0].reference
+  );
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
+  const [sharedStatus, setSharedStatus] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+
+  useEffect(() => {
+    if (!initialPayload) return;
+    setBadge(initialPayload.badge);
+    setArabicText(initialPayload.arabic || '');
+    setBanglaText(initialPayload.bangla);
+    setReference(initialPayload.reference);
+  }, [initialPayload]);
 
   const applyPreset = (p: CardPreset) => {
     setBadge(p.badge);
@@ -142,72 +95,36 @@ export const IslamicCardMakerView: React.FC = () => {
     }
   };
 
-  const handleDownloadPng = () => {
-    const canvas = document.createElement('canvas');
-    const size = 1080;
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Gradient background
-    const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, selectedTheme.bgStart);
-    grad.addColorStop(1, selectedTheme.bgEnd);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    // Ornamental double border
-    ctx.strokeStyle = `${selectedTheme.accent}66`;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(48, 48, size - 96, size - 96);
-    ctx.strokeStyle = `${selectedTheme.accent}33`;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(66, 66, size - 132, size - 132);
-
-    // Top badge
-    ctx.fillStyle = selectedTheme.accent;
-    ctx.font = '600 30px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(badge || 'ইসলামিক বাণী', size / 2, 155);
-
-    // Arabic text
-    let yCursor = 285;
-    if (arabicText.trim()) {
-      ctx.fillStyle = selectedTheme.subColor;
-      ctx.font = '48px "Amiri", serif';
-      const arLines = wrapCanvasText(ctx, arabicText, size - 200);
-      for (const line of arLines.slice(0, 4)) {
-        ctx.fillText(line, size / 2, yCursor);
-        yCursor += 72;
-      }
-      yCursor += 30;
+  const handleDownloadPng = async () => {
+    try {
+      const dataUrl = await renderIslamicCardToPngDataUrl(
+        {badge, arabic: arabicText, bangla: banglaText, reference},
+        selectedTheme
+      );
+      downloadIslamicCardFromDataUrl(dataUrl);
+      setDownloaded(true);
+      setTimeout(() => setDownloaded(false), 2500);
+    } catch {
+      // ignore
     }
+  };
 
-    // Bangla body
-    ctx.fillStyle = selectedTheme.textColor;
-    ctx.font = '600 38px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
-    const bnLines = wrapCanvasText(ctx, `“${banglaText}”`, size - 190);
-    for (const line of bnLines.slice(0, 7)) {
-      ctx.fillText(line, size / 2, yCursor);
-      yCursor += 58;
+  const handleShareImage = async () => {
+    setSharing(true);
+    setSharedStatus(null);
+    const res = await shareIslamicCardImage(
+      {badge, arabic: arabicText, bangla: banglaText, reference},
+      selectedTheme
+    );
+    setSharing(false);
+    if (res === 'shared') {
+      setSharedStatus('শেয়ার মেনু খোলা হয়েছে!');
+    } else if (res === 'downloaded') {
+      setSharedStatus('সরাসরি শেয়ার সমর্থিত নয়, তাই ছবি PNG হিসেবে ডাউনলোড হয়েছে।');
+    } else {
+      setSharedStatus('ছবি শেয়ার করতে সমস্যা হয়েছে।');
     }
-
-    // Reference & Brand watermark
-    ctx.fillStyle = selectedTheme.accent;
-    ctx.font = '500 28px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
-    ctx.fillText(`— ${reference || 'সংকলিত'}`, size / 2, size - 165);
-
-    ctx.fillStyle = `${selectedTheme.textColor}AA`;
-    ctx.font = '600 24px "Hind Siliguri", sans-serif';
-    ctx.fillText('Nur - al islam', size / 2, size - 102);
-
-    const link = document.createElement('a');
-    link.download = `nur-al-islam-card-${Date.now()}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-    setDownloaded(true);
-    setTimeout(() => setDownloaded(false), 2500);
+    setTimeout(() => setSharedStatus(null), 3200);
   };
 
   return (
@@ -369,11 +286,21 @@ export const IslamicCardMakerView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={handleDownloadPng}
+              disabled={sharing}
+              onClick={() => void handleShareImage()}
               className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
             >
-              {downloaded ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-              <span>{downloaded ? 'ডাউনলোড হয়েছে!' : 'ছবি ডাউনলোড (PNG)'}</span>
+              <Share2 className="w-4 h-4" />
+              <span>{sharing ? 'তৈরি হচ্ছে...' : 'ছবি শেয়ার করুন'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleDownloadPng()}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-800 dark:text-stone-100 text-sm font-semibold hover:bg-stone-50 transition-colors"
+            >
+              {downloaded ? <Check className="w-4 h-4 text-emerald-600" /> : <Download className="w-4 h-4" />}
+              <span>{downloaded ? 'ডাউনলোড হয়েছে!' : 'ডাউনলোড (PNG)'}</span>
             </button>
 
             <button
@@ -385,6 +312,11 @@ export const IslamicCardMakerView: React.FC = () => {
               <span>{copied ? 'কপি হয়েছে' : 'টেক্সট কপি'}</span>
             </button>
           </div>
+          {sharedStatus && (
+            <p className="text-center text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              {sharedStatus}
+            </p>
+          )}
         </section>
       </div>
     </div>

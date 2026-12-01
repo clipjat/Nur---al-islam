@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  BookText,
   CalendarRange,
   History,
   Loader2,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Share2,
   SkipBack,
   SkipForward,
   Volume2,
@@ -23,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import {QURAN_SURAHS} from '../data/quranData';
-import {SurahInfo, SurahVerse} from '../types/islamic';
+import {ShareCardPayload, SurahInfo, SurahVerse} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {
   fetchFullSurahVerses,
@@ -34,11 +36,19 @@ import {
   saveLastAudioPosition,
   saveLastReadPosition,
 } from '../utils/quranResume';
+import {
+  fetchAyahTafsir,
+  getAyahAudioUrl,
+  TAFSIR_SOURCES,
+  TafsirEntry,
+  TafsirSourceId,
+} from '../utils/quranTafsir';
 import {QuranPlannerPanel} from './QuranPlannerPanel';
 
 interface QuranViewProps {
   initialSurahId?: number;
   initialAyah?: number;
+  onShareCard?: (payload: ShareCardPayload) => void;
 }
 
 interface ReciterOption {
@@ -93,7 +103,11 @@ function formatAudioTimeBn(seconds: number): string {
   return toBengaliDigits(`${mm}:${ss}`);
 }
 
-export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah}) => {
+export const QuranView: React.FC<QuranViewProps> = ({
+  initialSurahId,
+  initialAyah,
+  onShareCard,
+}) => {
   const [quranSubTab, setQuranSubTab] = useState<'reader' | 'khatam' | 'hifz'>('reader');
   const [resumeState, setResumeState] = useState<QuranResumeState | null>(() =>
     loadQuranResumeState()
@@ -150,6 +164,20 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
   const [volume, setVolume] = useState<number>(1);
   const [isMuted, setIsMuted] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
+
+  // Ayah-by-ayah audio player state
+  const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingAyahNum, setPlayingAyahNum] = useState<number | null>(null);
+  const [ayahAudioBuffering, setAyahAudioBuffering] = useState(false);
+  const [autoPlayNextAyah, setAutoPlayNextAyah] = useState(true);
+  const [ayahAudioError, setAyahAudioError] = useState<string | null>(null);
+
+  // Short Bengali Tafsir state
+  const [tafsirSource, setTafsirSource] = useState<TafsirSourceId>('bengali-mokhtasar');
+  const [expandedTafsirAyahs, setExpandedTafsirAyahs] = useState<Record<number, boolean>>({});
+  const [tafsirCache, setTafsirCache] = useState<Record<string, TafsirEntry>>({});
+  const [tafsirLoadingKey, setTafsirLoadingKey] = useState<string | null>(null);
+  const [tafsirErrors, setTafsirErrors] = useState<Record<string, string>>({});
 
   // Keep resume state synced with backup restore / events
   useEffect(() => {
@@ -323,7 +351,18 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
     });
   }, [surahFilter, bookmarks, searchQuery]);
 
+  const stopAyahAudio = useCallback(() => {
+    const aAudio = ayahAudioRef.current;
+    if (aAudio) {
+      aAudio.pause();
+      aAudio.currentTime = 0;
+    }
+    setPlayingAyahNum(null);
+    setAyahAudioBuffering(false);
+  }, []);
+
   const startPlayback = useCallback(async () => {
+    stopAyahAudio();
     const audio = audioRef.current;
     if (!audio) return;
     setAudioError(null);
@@ -344,7 +383,14 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
     } finally {
       setIsBuffering(false);
     }
-  }, []);
+  }, [stopAyahAudio]);
+
+  // Reset ayah audio & expanded tafsirs when surah changes
+  useEffect(() => {
+    stopAyahAudio();
+    setAyahAudioError(null);
+    setExpandedTafsirAyahs({});
+  }, [currentSurah.id, stopAyahAudio]);
 
   // Reload stream when surah or reciter changes
   useEffect(() => {
@@ -374,16 +420,137 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
   // Keep playbackRate, volume, muted synced without reloading audio
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-    audio.playbackRate = playbackRate;
+    if (audio) audio.playbackRate = playbackRate;
+    const ayahAudio = ayahAudioRef.current;
+    if (ayahAudio) ayahAudio.playbackRate = playbackRate;
   }, [playbackRate]);
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-    audio.volume = volume;
-    audio.muted = isMuted;
+    if (audio) {
+      audio.volume = volume;
+      audio.muted = isMuted;
+    }
+    const ayahAudio = ayahAudioRef.current;
+    if (ayahAudio) {
+      ayahAudio.volume = volume;
+      ayahAudio.muted = isMuted;
+    }
   }, [volume, isMuted]);
+
+  const playSingleAyah = useCallback(
+    async (ayahNum: number, scrollIntoView = false) => {
+      if (playingAyahNum === ayahNum && !scrollIntoView) {
+        stopAyahAudio();
+        return;
+      }
+      // Pause full-surah stream if active
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      }
+      const ayahAudio = ayahAudioRef.current;
+      if (!ayahAudio) return;
+
+      const url = getAyahAudioUrl(currentSurah.id, ayahNum, reciterId);
+      setAyahAudioError(null);
+      setPlayingAyahNum(ayahNum);
+      setAyahAudioBuffering(true);
+      ayahAudio.src = url;
+      ayahAudio.playbackRate = playbackRate;
+      ayahAudio.volume = volume;
+      ayahAudio.muted = isMuted;
+
+      if (scrollIntoView) {
+        document
+          .getElementById(`quran-ayah-${ayahNum}`)
+          ?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      }
+
+      saveLastReadPosition({
+        surahId: currentSurah.id,
+        surahNameBn: currentSurah.nameBn,
+        ayah: ayahNum,
+        totalAyahs: currentSurah.totalAyahs,
+      });
+
+      try {
+        await ayahAudio.play();
+      } catch (err) {
+        if ((err as DOMException)?.name !== 'AbortError') {
+          setAyahAudioError(
+            `আয়াত ${toBengaliDigits(ayahNum)}-এর অডিও লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।`
+          );
+          setPlayingAyahNum(null);
+        }
+      } finally {
+        setAyahAudioBuffering(false);
+      }
+    },
+    [
+      playingAyahNum,
+      stopAyahAudio,
+      currentSurah.id,
+      currentSurah.nameBn,
+      currentSurah.totalAyahs,
+      reciterId,
+      playbackRate,
+      volume,
+      isMuted,
+    ]
+  );
+
+  const handleAyahAudioEnded = useCallback(() => {
+    if (playingAyahNum === null) return;
+    if (autoPlayNextAyah && playingAyahNum < currentSurah.totalAyahs) {
+      const nextAyah = playingAyahNum + 1;
+      void playSingleAyah(nextAyah, true);
+      return;
+    }
+    setPlayingAyahNum(null);
+    setAyahAudioBuffering(false);
+  }, [playingAyahNum, autoPlayNextAyah, currentSurah.totalAyahs, playSingleAyah]);
+
+  const loadTafsirForAyah = useCallback(
+    async (ayahNum: number, sourceOverride?: TafsirSourceId) => {
+      const src = sourceOverride || tafsirSource;
+      const key = `${src}:${currentSurah.id}:${ayahNum}`;
+      if (tafsirCache[key]) return;
+      setTafsirLoadingKey(key);
+      setTafsirErrors((prev) => {
+        const next = {...prev};
+        delete next[key];
+        return next;
+      });
+      try {
+        const entry = await fetchAyahTafsir(currentSurah.id, ayahNum, src);
+        setTafsirCache((prev) => ({
+          ...prev,
+          [key]: entry,
+          [`${entry.sourceId}:${currentSurah.id}:${ayahNum}`]: entry,
+        }));
+      } catch (err) {
+        setTafsirErrors((prev) => ({
+          ...prev,
+          [key]:
+            err instanceof Error
+              ? err.message
+              : 'তাফসির লোড করতে সমস্যা হয়েছে।',
+        }));
+      } finally {
+        setTafsirLoadingKey((prev) => (prev === key ? null : prev));
+      }
+    },
+    [tafsirSource, currentSurah.id, tafsirCache]
+  );
+
+  const toggleTafsirForAyah = (ayahNum: number) => {
+    const nextOpen = !expandedTafsirAyahs[ayahNum];
+    setExpandedTafsirAyahs((prev) => ({...prev, [ayahNum]: nextOpen}));
+    if (nextOpen) {
+      void loadTafsirForAyah(ayahNum);
+    }
+  };
 
   const togglePlay = async () => {
     const audio = audioRef.current;
@@ -1076,18 +1243,70 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
                 </div>
               </div>
 
-              {audioError && (
+              {/* Active Ayah-by-Ayah Status & Auto-Play Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200/70 dark:border-emerald-950/70 text-xs">
+                <label className="inline-flex items-center gap-2 text-stone-700 dark:text-stone-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoPlayNextAyah}
+                    onChange={(e) => setAutoPlayNextAyah(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-700"
+                  />
+                  <span>আয়াত ভিত্তিক অডিও ধারাবাহিকভাবে চালান</span>
+                </label>
+
+                {playingAyahNum !== null && (
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      চলছে: আয়াত {toBengaliDigits(playingAyahNum)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={stopAyahAudio}
+                      className="min-h-[30px] px-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-semibold"
+                    >
+                      থামান
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {(audioError || ayahAudioError) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
-                  <span>{audioError}</span>
+                  <span>{ayahAudioError || audioError}</span>
                   <button
                     type="button"
-                    onClick={() => void startPlayback()}
+                    onClick={() => {
+                      if (ayahAudioError && playingAyahNum !== null) {
+                        void playSingleAyah(playingAyahNum, false);
+                      } else {
+                        setAyahAudioError(null);
+                        void startPlayback();
+                      }
+                    }}
                     className="font-semibold underline hover:no-underline"
                   >
                     পুনরায় চেষ্টা করুন
                   </button>
                 </div>
               )}
+
+              <audio
+                ref={ayahAudioRef}
+                preload="none"
+                onWaiting={() => setAyahAudioBuffering(true)}
+                onPlaying={() => setAyahAudioBuffering(false)}
+                onEnded={handleAyahAudioEnded}
+                onError={() => {
+                  setAyahAudioBuffering(false);
+                  if (playingAyahNum !== null) {
+                    setAyahAudioError(
+                      `আয়াত ${toBengaliDigits(playingAyahNum)}-এর অডিও লোড করতে সমস্যা হয়েছে।`
+                    );
+                    setPlayingAyahNum(null);
+                  }
+                }}
+              />
 
               <audio
                 ref={audioRef}
@@ -1191,6 +1410,12 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
                 resumeState?.lastReadSurahId === currentSurah.id &&
                 resumeState?.lastReadAyah === verse.numberInSurah;
               const isHighlighted = highlightedAyah === verse.numberInSurah;
+              const isAyahPlaying = playingAyahNum === verse.numberInSurah;
+              const isTafsirOpen = Boolean(expandedTafsirAyahs[verse.numberInSurah]);
+              const tafsirKey = `${tafsirSource}:${currentSurah.id}:${verse.numberInSurah}`;
+              const tafsirEntry = tafsirCache[tafsirKey];
+              const isTafsirLoading = tafsirLoadingKey === tafsirKey;
+              const tafsirError = tafsirErrors[tafsirKey];
 
               return (
                 <article
@@ -1198,31 +1423,89 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
                   id={`quran-ayah-${verse.numberInSurah}`}
                   data-ayah-num={verse.numberInSurah}
                   className={`rounded-2xl border p-5 space-y-3 transition-all ${
-                    isHighlighted
-                      ? 'border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/30'
-                      : isResumePoint
-                        ? 'border-emerald-400/80 dark:border-emerald-700 bg-white dark:bg-[#121C19]'
-                        : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+                    isAyahPlaying
+                      ? 'border-emerald-600 ring-2 ring-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/45'
+                      : isHighlighted
+                        ? 'border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/30'
+                        : isResumePoint
+                          ? 'border-emerald-400/80 dark:border-emerald-700 bg-white dark:bg-[#121C19]'
+                          : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
                     <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
                       <BookOpen className="w-3.5 h-3.5" />
                       সূরা {currentSurah.nameBn} · আয়াত {toBengaliDigits(verse.numberInSurah)}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={() => handleMarkAyahStoppingPoint(verse.numberInSurah)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                        isResumePoint
-                          ? 'bg-emerald-700 border-emerald-700 text-white'
-                          : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-                      }`}
-                    >
-                      <BookmarkCheck className="w-3.5 h-3.5" />
-                      <span>{isResumePoint ? 'সর্বশেষ পঠিত' : 'এখানে থামলাম'}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void playSingleAyah(verse.numberInSurah)}
+                        className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                          isAyahPlaying
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                        }`}
+                        aria-label={`আয়াত ${toBengaliDigits(verse.numberInSurah)} শুনুন`}
+                      >
+                        {isAyahPlaying && ayahAudioBuffering ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : isAyahPlaying ? (
+                          <Pause className="w-3.5 h-3.5" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isAyahPlaying ? 'থামান' : 'অডিও'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleTafsirForAyah(verse.numberInSurah)}
+                        className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                          isTafsirOpen
+                            ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                            : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/40'
+                        }`}
+                      >
+                        <BookText className="w-3.5 h-3.5" />
+                        <span>তাফসির</span>
+                      </button>
+
+                      {onShareCard && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onShareCard({
+                              badge: 'কুরআনের বাণী',
+                              arabic: verse.arabic,
+                              bangla: verse.bengali,
+                              reference: `সূরা ${currentSurah.nameBn}: ${toBengaliDigits(
+                                verse.numberInSurah
+                              )}`,
+                            })
+                          }
+                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/40 transition-colors"
+                          aria-label="আয়াত ছবি হিসেবে শেয়ার করুন"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>শেয়ার</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleMarkAyahStoppingPoint(verse.numberInSurah)}
+                        className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                          isResumePoint
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                        }`}
+                      >
+                        <BookmarkCheck className="w-3.5 h-3.5" />
+                        <span>{isResumePoint ? 'সর্বশেষ পঠিত' : 'থামলাম'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <p
@@ -1240,6 +1523,58 @@ export const QuranView: React.FC<QuranViewProps> = ({initialSurahId, initialAyah
                   <p className="text-sm sm:text-base text-stone-700 dark:text-stone-300 leading-relaxed">
                     {verse.bengali}
                   </p>
+
+                  {isTafsirOpen && (
+                    <div className="mt-2 rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-[#0F1815] p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/60 dark:border-emerald-950/60 pb-2">
+                        <span className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                          <BookText className="w-3.5 h-3.5" />
+                          <span>
+                            {tafsirEntry?.sourceNameBn ||
+                              TAFSIR_SOURCES.find((s) => s.id === tafsirSource)?.labelBn}
+                          </span>
+                        </span>
+                        <select
+                          value={tafsirSource}
+                          onChange={(e) => {
+                            const nextSrc = e.target.value as TafsirSourceId;
+                            setTafsirSource(nextSrc);
+                            void loadTafsirForAyah(verse.numberInSurah, nextSrc);
+                          }}
+                          aria-label="তাফসির গ্রন্থ পরিবর্তন করুন"
+                          className="min-h-[30px] px-2 rounded-lg border border-amber-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-[11px] font-medium text-stone-700 dark:text-stone-200"
+                        >
+                          {TAFSIR_SOURCES.map((src) => (
+                            <option key={src.id} value={src.id}>
+                              {src.labelBn}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {isTafsirLoading ? (
+                        <div className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 py-1">
+                          <Loader2 className="w-4 h-4 animate-spin text-emerald-700 dark:text-emerald-400" />
+                          <span>সংক্ষিপ্ত তাফসির লোড হচ্ছে...</span>
+                        </div>
+                      ) : tafsirError ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+                          <span>{tafsirError}</span>
+                          <button
+                            type="button"
+                            onClick={() => void loadTafsirForAyah(verse.numberInSurah)}
+                            className="underline font-semibold"
+                          >
+                            পুনরায় চেষ্টা করুন
+                          </button>
+                        </div>
+                      ) : tafsirEntry ? (
+                        <p className="text-xs sm:text-sm text-stone-800 dark:text-stone-200 leading-relaxed whitespace-pre-line">
+                          {tafsirEntry.text}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                 </article>
               );
             })}
