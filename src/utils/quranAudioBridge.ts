@@ -64,9 +64,10 @@ const QURAN_AUDIO_MODE_KEY = 'noor_quran_translation_audio';
 export function loadQuranAudioLanguageMode(): QuranAudioLanguageMode {
   try {
     const val = localStorage.getItem(QURAN_AUDIO_MODE_KEY);
-    return val === 'arabic_and_bangla' ? 'arabic_and_bangla' : 'arabic_only';
+    if (val === 'arabic_only') return 'arabic_only';
+    return 'arabic_and_bangla';
   } catch {
-    return 'arabic_only';
+    return 'arabic_and_bangla';
   }
 }
 
@@ -76,6 +77,55 @@ export function saveQuranAudioLanguageMode(mode: QuranAudioLanguageMode): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export function splitBengaliTtsChunks(text: string, maxLen = 165): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  const chunks: string[] = [];
+  const sentences = clean.split(/(?<=[।?!;,])\s+/);
+  let current = '';
+
+  const pushLongSegment = (seg: string) => {
+    const words = seg.split(' ');
+    let buf = '';
+    for (const w of words) {
+      if (!w) continue;
+      if (buf && buf.length + 1 + w.length > maxLen) {
+        chunks.push(buf);
+        buf = w;
+      } else {
+        buf = buf ? `${buf} ${w}` : w;
+      }
+    }
+    if (buf) chunks.push(buf);
+  };
+
+  for (const s of sentences) {
+    if (!s) continue;
+    if (s.length > maxLen) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      pushLongSegment(s);
+      continue;
+    }
+    if (current && current.length + 1 + s.length > maxLen) {
+      chunks.push(current);
+      current = s;
+    } else {
+      current = current ? `${current} ${s}` : s;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+export function buildWebBanglaTtsUrl(chunk: string): string {
+  return `/api/tts/bn?q=${encodeURIComponent(chunk)}`;
 }
 
 let cachedNativePlayerPlugin: NoorQuranPlayerPlugin | null = null;
@@ -198,14 +248,15 @@ export function speakWebBengaliText(
 
   return new Promise((resolve) => {
     let settled = false;
+    let started = false;
+    let startWatchdog: number | null = null;
     let fallbackTimer: number | null = null;
 
     const finish = (res: {spoken: boolean; reason?: 'unsupported' | 'cancelled' | 'error'}) => {
       if (settled) return;
       settled = true;
-      if (fallbackTimer !== null) {
-        window.clearTimeout(fallbackTimer);
-      }
+      if (startWatchdog !== null) window.clearTimeout(startWatchdog);
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
       if (activeSpeechCancel === cancelSpeech) {
         activeSpeechCancel = null;
       }
@@ -241,13 +292,31 @@ export function speakWebBengaliText(
       utterance.rate = Math.max(0.75, Math.min(1.4, rate));
       utterance.pitch = 1;
 
+      utterance.onstart = () => {
+        started = true;
+        if (startWatchdog !== null) {
+          window.clearTimeout(startWatchdog);
+          startWatchdog = null;
+        }
+      };
       utterance.onend = () => finish({spoken: true});
       utterance.onerror = () => finish({spoken: false, reason: 'error'});
 
-      // Safety guard in case browser speechSynthesis stalls silently
-      const estimatedMs = Math.max(10000, Math.min(45000, clean.length * 140));
+      // If browser never starts speech within 1.8s (common on mobile WebView), fail fast so next ayah doesn't hang
+      startWatchdog = window.setTimeout(() => {
+        if (!started) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            // ignore
+          }
+          finish({spoken: false, reason: 'unsupported'});
+        }
+      }, 1800);
+
+      const estimatedMs = Math.max(12000, Math.min(45000, clean.length * 140));
       fallbackTimer = window.setTimeout(() => {
-        finish({spoken: false, reason: 'error'});
+        finish({spoken: started, reason: started ? undefined : 'error'});
       }, estimatedMs);
 
       window.speechSynthesis.speak(utterance);

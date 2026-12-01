@@ -471,6 +471,34 @@ async function startServer() {
     res.json({ok: true});
   });
 
+  app.get('/api/tts/bn', async (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (!q || q.length > 220) {
+      res.status(400).json({error: 'Invalid TTS query'});
+      return;
+    }
+    try {
+      const upstreamUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=gtx&q=${encodeURIComponent(q)}`;
+      const upstream = await fetch(upstreamUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+        },
+        referrerPolicy: 'no-referrer',
+      });
+      if (!upstream.ok) {
+        res.status(502).json({error: 'TTS upstream failed'});
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buf);
+    } catch {
+      res.status(502).json({error: 'TTS proxy error'});
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
