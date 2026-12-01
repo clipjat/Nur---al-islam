@@ -14,6 +14,7 @@ export const BACKUP_LOCAL_STORAGE_KEYS = [
   'noor_quran_bookmarks',
   'noor_quran_reciter',
   'noor_quran_translation_audio',
+  'noor_quran_keep_screen_on',
   'noor_quran_khatam_v1',
   'noor_quran_hifz_v1',
   'noor_quran_resume_v1',

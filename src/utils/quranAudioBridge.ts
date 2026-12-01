@@ -52,6 +52,7 @@ export interface NoorQuranPlayerPlugin {
   setIncludeBangla?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   setAutoAdvance?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   setPlaybackRate?: (options: {rate: number}) => Promise<{ok: boolean}>;
+  setKeepScreenOn?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   getState?: () => Promise<NativeQuranPlayerState>;
   addListener?: (
     eventName: string,
@@ -60,6 +61,7 @@ export interface NoorQuranPlayerPlugin {
 }
 
 const QURAN_AUDIO_MODE_KEY = 'noor_quran_translation_audio';
+const QURAN_KEEP_SCREEN_ON_KEY = 'noor_quran_keep_screen_on';
 
 export function loadQuranAudioLanguageMode(): QuranAudioLanguageMode {
   try {
@@ -79,8 +81,49 @@ export function saveQuranAudioLanguageMode(mode: QuranAudioLanguageMode): void {
   }
 }
 
-export function splitBengaliTtsChunks(text: string, maxLen = 165): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
+export function loadQuranKeepScreenOn(): boolean {
+  try {
+    const val = localStorage.getItem(QURAN_KEEP_SCREEN_ON_KEY);
+    if (val === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveQuranKeepScreenOn(enabled: boolean): void {
+  try {
+    localStorage.setItem(QURAN_KEEP_SCREEN_ON_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function cleanBengaliTextForTts(text: string): string {
+  return text
+    .replace(/[\u200B-\u200D\uFEFF\u0640]/g, '')
+    .replace(/ﷺ/g, ' সাল্লাল্লাহু আলাইহি ওয়া সাল্লাম ')
+    .replace(/\(\s*(?:সা[ঃ.]?|স\.|সাল্লাল্লাহু[^)]*)\s*\)/g, ', সাল্লাল্লাহু আলাইহি ওয়া সাল্লাম, ')
+    .replace(/\(\s*(?:আ[ঃ.]?|আলাইহিস সালাম)\s*\)/g, ', আলাইহিস সালাম, ')
+    .replace(/\(\s*(?:রা[ঃ.]?|রাদিয়াল্লাহু[^)]*)\s*\)/g, ', রাদিয়াল্লাহু আনহু, ')
+    .replace(/\[[০-৯0-9]+\]|\([০-৯0-9]+\)/g, ' ')
+    .replace(/[[\]]/g, ' ')
+    .replace(/[()]/g, ', ')
+    .replace(/[«»“”"'*_`~]/g, ' ')
+    .replace(/\s*\/\s*/g, ' বা ')
+    .replace(/[—–]+|--+|[:;]/g, ', ')
+    .replace(/\.{2,}/g, '। ')
+    .replace(/\s+([।?!,])/g, '$1')
+    .replace(/([।?!,])/g, '$1 ')
+    .replace(/,\s*,+/g, ',')
+    .replace(/।\s*।+/g, '।')
+    .replace(/\s+/g, ' ')
+    .replace(/^[,\s]+/, '')
+    .trim();
+}
+
+export function splitBengaliTtsChunks(text: string, maxLen = 175): string[] {
+  const clean = cleanBengaliTextForTts(text);
   if (!clean) return [];
   if (clean.length <= maxLen) return [clean];
 
@@ -121,11 +164,78 @@ export function splitBengaliTtsChunks(text: string, maxLen = 165): string[] {
     }
   }
   if (current) chunks.push(current);
+
+  // Merge tiny trailing chunk with previous chunk when within server limit (<= 195 chars)
+  if (chunks.length >= 2) {
+    const last = chunks[chunks.length - 1];
+    const prev = chunks[chunks.length - 2];
+    if (last.length < 36 && prev.length + 1 + last.length <= 195) {
+      chunks[chunks.length - 2] = `${prev} ${last}`;
+      chunks.pop();
+    }
+  }
+
   return chunks;
 }
 
 export function buildWebBanglaTtsUrl(chunk: string): string {
   return `/api/tts/bn?q=${encodeURIComponent(chunk)}`;
+}
+
+const banglaBlobUrlCache = new Map<string, string>();
+const banglaInflightMap = new Map<string, Promise<string | null>>();
+const MAX_BANGLA_BLOB_CACHE = 80;
+
+export function prefetchWebBanglaChunk(chunk: string): Promise<string | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  const key = chunk.trim();
+  if (!key) return Promise.resolve(null);
+
+  const existing = banglaBlobUrlCache.get(key);
+  if (existing) {
+    banglaBlobUrlCache.delete(key);
+    banglaBlobUrlCache.set(key, existing);
+    return Promise.resolve(existing);
+  }
+
+  const inflight = banglaInflightMap.get(key);
+  if (inflight) return inflight;
+
+  const task = fetch(buildWebBanglaTtsUrl(key))
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size < 120) return null;
+      const objUrl = URL.createObjectURL(blob);
+      if (banglaBlobUrlCache.size >= MAX_BANGLA_BLOB_CACHE) {
+        const oldestKey = banglaBlobUrlCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          const oldUrl = banglaBlobUrlCache.get(oldestKey);
+          banglaBlobUrlCache.delete(oldestKey);
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+        }
+      }
+      banglaBlobUrlCache.set(key, objUrl);
+      return objUrl;
+    })
+    .catch(() => null)
+    .finally(() => {
+      banglaInflightMap.delete(key);
+    });
+
+  banglaInflightMap.set(key, task);
+  return task;
+}
+
+export function prefetchWebBanglaChunks(chunks: string[]): void {
+  for (const c of chunks.slice(0, 6)) {
+    void prefetchWebBanglaChunk(c);
+  }
+}
+
+export async function getWebBanglaAudioSrc(chunk: string): Promise<string> {
+  const blobUrl = await prefetchWebBanglaChunk(chunk);
+  return blobUrl || buildWebBanglaTtsUrl(chunk);
 }
 
 let cachedNativePlayerPlugin: NoorQuranPlayerPlugin | null = null;

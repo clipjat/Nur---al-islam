@@ -471,27 +471,69 @@ async function startServer() {
     res.json({ok: true});
   });
 
+  const ttsCache = new Map<string, {buf: Buffer; ts: number}>();
+  const TTS_CACHE_MAX = 250;
+  const TTS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
   app.get('/api/tts/bn', async (req: Request, res: Response) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (!q || q.length > 220) {
       res.status(400).json({error: 'Invalid TTS query'});
       return;
     }
+
+    const cached = ttsCache.get(q);
+    if (cached && Date.now() - cached.ts < TTS_CACHE_TTL_MS) {
+      ttsCache.delete(q);
+      ttsCache.set(q, cached);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', String(cached.buf.length));
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cached.buf);
+      return;
+    }
+
+    const ua =
+      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+    const encodedQ = encodeURIComponent(q);
+    const urls = [
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=gtx&q=${encodedQ}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=tw-ob&q=${encodedQ}`,
+    ];
+
     try {
-      const upstreamUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=gtx&q=${encodeURIComponent(q)}`;
-      const upstream = await fetch(upstreamUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-        },
-        referrerPolicy: 'no-referrer',
-      });
-      if (!upstream.ok) {
+      let buf: Buffer | null = null;
+      for (const upstreamUrl of urls) {
+        try {
+          const upstream = await fetch(upstreamUrl, {
+            headers: {'User-Agent': ua},
+            referrerPolicy: 'no-referrer',
+          });
+          if (upstream.ok) {
+            const candidate = Buffer.from(await upstream.arrayBuffer());
+            if (candidate.length > 100) {
+              buf = candidate;
+              break;
+            }
+          }
+        } catch {
+          // try next client endpoint
+        }
+      }
+
+      if (!buf) {
         res.status(502).json({error: 'TTS upstream failed'});
         return;
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
+
+      if (ttsCache.size >= TTS_CACHE_MAX) {
+        const oldestKey = ttsCache.keys().next().value;
+        if (oldestKey !== undefined) ttsCache.delete(oldestKey);
+      }
+      ttsCache.set(q, {buf, ts: Date.now()});
+
       res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', String(buf.length));
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(buf);
     } catch {
