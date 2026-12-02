@@ -203,12 +203,18 @@ export const QuranView: React.FC<QuranViewProps> = ({
   );
   const audioLanguageModeRef = useRef<QuranAudioLanguageMode>(audioLanguageMode);
   const autoPlayNextAyahRef = useRef<boolean>(autoPlayNextAyah);
+  const repeatModeRef = useRef<RepeatMode>(repeatMode);
   const ayahSessionTokenRef = useRef<number>(0);
   const playingAyahNumRef = useRef<number | null>(null);
   const ayahAudioPhaseRef = useRef<NativePlayerPhase>('idle');
   const banglaTtsChunksRef = useRef<string[]>([]);
   const banglaTtsChunkIndexRef = useRef<number>(0);
   const lastNativeScrolledAyahRef = useRef<number | null>(null);
+  const lastHandledCompletionSeqRef = useRef<number>(0);
+  const [pendingAutoPlayTarget, setPendingAutoPlayTarget] = useState<{
+    surahId: number;
+    ayahNum: number;
+  } | null>(null);
   const isNativePlayer = useMemo(() => isNativeQuranPlayerSupported(), []);
   const [nativeStreamActive, setNativeStreamActive] = useState(false);
 
@@ -236,6 +242,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
   useEffect(() => {
     autoPlayNextAyahRef.current = autoPlayNextAyah;
   }, [autoPlayNextAyah]);
+
+  useEffect(() => {
+    repeatModeRef.current = repeatMode;
+  }, [repeatMode]);
 
   // Track visibility so Screen Wake Lock only applies while user is actively viewing the Quran reader
   useEffect(() => {
@@ -486,6 +496,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   const stopAyahAudio = useCallback(() => {
     clearBanglaPauseTimer();
+    setPendingAutoPlayTarget(null);
     ayahSessionTokenRef.current += 1;
     banglaTtsChunksRef.current = [];
     banglaTtsChunkIndexRef.current = 0;
@@ -551,6 +562,25 @@ export const QuranView: React.FC<QuranViewProps> = ({
             totalAyahs: currentSurah.totalAyahs,
           });
         }
+        if (
+          state.playlistEnded &&
+          !state.isPlaying &&
+          state.completionSeq &&
+          state.completionSeq !== lastHandledCompletionSeqRef.current
+        ) {
+          lastHandledCompletionSeqRef.current = state.completionSeq;
+          if (autoPlayNextAyahRef.current && repeatModeRef.current !== 'off') {
+            if (repeatModeRef.current === 'one') {
+              setPendingAutoPlayTarget({surahId: state.surahId || currentSurah.id, ayahNum: 1});
+            } else {
+              const curIdx = QURAN_SURAHS.findIndex((s) => s.id === (state.surahId || currentSurah.id));
+              const nextIdx = (curIdx >= 0 ? curIdx + 1 : 1) % QURAN_SURAHS.length;
+              const nextSurahId = QURAN_SURAHS[nextIdx].id;
+              setPendingAutoPlayTarget({surahId: nextSurahId, ayahNum: 1});
+              setSelectedSurahId(nextSurahId);
+            }
+          }
+        }
       } else if (state.mode === 'stream') {
         playingAyahNumRef.current = null;
         ayahAudioPhaseRef.current = state.isPlaying ? 'stream' : 'idle';
@@ -558,7 +588,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         setPlayingAyahNum(null);
         setAyahAudioBuffering(false);
         setAyahAudioPhase(state.isPlaying ? 'stream' : 'idle');
-        setNativeStreamActive(true);
+        setNativeStreamActive(!state.streamCompleted);
         setIsPlaying(Boolean(state.isPlaying));
         setIsBuffering(Boolean(state.isBuffering));
         if (Number.isFinite(state.durationSec) && state.durationSec > 0) {
@@ -568,6 +598,20 @@ export const QuranView: React.FC<QuranViewProps> = ({
           setCurrentTime(state.currentTimeSec);
         }
         if (state.error) setAudioError(state.error);
+        if (
+          state.streamCompleted &&
+          !state.isPlaying &&
+          state.completionSeq &&
+          state.completionSeq !== lastHandledCompletionSeqRef.current
+        ) {
+          lastHandledCompletionSeqRef.current = state.completionSeq;
+          if (repeatModeRef.current === 'all') {
+            const curIdx = QURAN_SURAHS.findIndex((s) => s.id === (state.surahId || currentSurah.id));
+            const nextIdx = (curIdx >= 0 ? curIdx + 1 : 1) % QURAN_SURAHS.length;
+            shouldAutoPlayRef.current = true;
+            setSelectedSurahId(QURAN_SURAHS[nextIdx].id);
+          }
+        }
       } else {
         playingAyahNumRef.current = null;
         ayahAudioPhaseRef.current = 'idle';
@@ -606,6 +650,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
     if (nativePlugin?.playSurahStream) {
       setIsBuffering(true);
       try {
+        const surahQueue = QURAN_SURAHS.map((s) => ({
+          surahId: s.id,
+          surahNameBn: s.nameBn,
+          audioUrl: activeReciter.buildUrl(s.id, s.audioUrl),
+        }));
         await nativePlugin.playSurahStream({
           surahId: currentSurah.id,
           surahNameBn: currentSurah.nameBn,
@@ -613,6 +662,8 @@ export const QuranView: React.FC<QuranViewProps> = ({
           audioUrl: streamUrl,
           playbackRate,
           seekToSec: pendingSeekTimeRef.current || 0,
+          repeatMode: repeatModeRef.current,
+          surahQueue,
         });
         pendingSeekTimeRef.current = null;
         setNativeStreamActive(true);
@@ -650,7 +701,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     stopAyahAudio,
     currentSurah.id,
     currentSurah.nameBn,
-    activeReciter.nameBn,
+    activeReciter,
     streamUrl,
     playbackRate,
   ]);
@@ -793,6 +844,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
             startIndex: startIdx,
             includeBangla,
             autoAdvance: autoPlayNextAyahRef.current,
+            repeatMode: repeatModeRef.current,
             playbackRate,
             tracks,
           });
@@ -900,9 +952,29 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setPlayingAyahNum(null);
       setAyahAudioBuffering(false);
       setAyahAudioPhase('idle');
+      if (autoPlayNextAyahRef.current && endedAyah >= currentSurah.totalAyahs && repeatModeRef.current !== 'off') {
+        if (repeatModeRef.current === 'one') {
+          setPendingAutoPlayTarget({surahId: currentSurah.id, ayahNum: 1});
+        } else {
+          const nextIdx = (currentIndex + 1) % QURAN_SURAHS.length;
+          const nextSurahId = QURAN_SURAHS[nextIdx].id;
+          setPendingAutoPlayTarget({surahId: nextSurahId, ayahNum: 1});
+          setSelectedSurahId(nextSurahId);
+        }
+      }
     },
-    [currentSurah.totalAyahs, playSingleAyah]
+    [currentSurah.id, currentSurah.totalAyahs, currentIndex, playSingleAyah]
   );
+
+  // Trigger ayah 1 playback automatically once next Surah's verses finish loading
+  useEffect(() => {
+    if (!pendingAutoPlayTarget) return;
+    if (pendingAutoPlayTarget.surahId !== currentSurah.id) return;
+    if (versesLoading || displayedVerses.length === 0) return;
+    const targetAyah = pendingAutoPlayTarget.ayahNum;
+    setPendingAutoPlayTarget(null);
+    void playSingleAyah(targetAyah, true, true);
+  }, [pendingAutoPlayTarget, currentSurah.id, versesLoading, displayedVerses.length, playSingleAyah]);
 
   const playBanglaChunkAt = useCallback(
     async (chunkIdx: number, endedAyah: number, sessionToken: number): Promise<void> => {
@@ -1228,8 +1300,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
       if (isPlaying) {
         await nativePlugin.pause?.().catch(() => {});
         setIsPlaying(false);
+      } else if (duration > 0 && currentTime >= duration - 1) {
+        await startPlayback();
       } else {
-        await nativePlugin.resume?.().catch(() => {});
+        await nativePlugin.resume?.().catch(() => {
+          void startPlayback();
+        });
         setIsPlaying(true);
       }
       return;
@@ -1254,13 +1330,15 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const handleSelectSurah = (surahId: number, targetAyah?: number) => {
+    setPendingAutoPlayTarget(null);
     const targetMeta = QURAN_SURAHS.find((s) => s.id === surahId);
     suppressAutoTrackUntilRef.current = Date.now() + 2000;
     if (surahId !== currentSurah.id) {
-      if (playingAyahNum !== null) {
+      const wasPlaying = isPlaying;
+      if (playingAyahNum !== null || (!wasPlaying && nativeStreamActive)) {
         stopAyahAudio();
       }
-      shouldAutoPlayRef.current = isPlaying;
+      shouldAutoPlayRef.current = wasPlaying;
       setSelectedSurahId(surahId);
     }
     if (targetAyah && targetAyah > 0) {
@@ -1320,20 +1398,24 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const handlePrevSurah = () => {
-    if (playingAyahNum !== null) {
+    setPendingAutoPlayTarget(null);
+    const wasPlaying = isPlaying;
+    if (playingAyahNum !== null || (!wasPlaying && nativeStreamActive)) {
       stopAyahAudio();
     }
     const prevIdx = (currentIndex - 1 + QURAN_SURAHS.length) % QURAN_SURAHS.length;
-    shouldAutoPlayRef.current = isPlaying;
+    shouldAutoPlayRef.current = wasPlaying;
     setSelectedSurahId(QURAN_SURAHS[prevIdx].id);
   };
 
   const handleNextSurah = (forceAutoPlay = false) => {
-    if (playingAyahNum !== null) {
+    setPendingAutoPlayTarget(null);
+    const wasPlaying = isPlaying;
+    if (playingAyahNum !== null || (!wasPlaying && nativeStreamActive)) {
       stopAyahAudio();
     }
     const nextIdx = (currentIndex + 1) % QURAN_SURAHS.length;
-    shouldAutoPlayRef.current = forceAutoPlay || isPlaying;
+    shouldAutoPlayRef.current = forceAutoPlay || wasPlaying;
     setSelectedSurahId(QURAN_SURAHS[nextIdx].id);
   };
 
@@ -1354,11 +1436,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const handleReciterChange = (nextId: string) => {
-    const wasPlayingAyah = playingAyahNum;
-    if (wasPlayingAyah !== null) {
+    const wasPlaying = isPlaying;
+    if (playingAyahNum !== null || (!wasPlaying && nativeStreamActive)) {
       stopAyahAudio();
     }
-    shouldAutoPlayRef.current = isPlaying;
+    shouldAutoPlayRef.current = wasPlaying;
     setReciterId(nextId);
     try {
       localStorage.setItem('noor_quran_reciter', nextId);
@@ -1374,7 +1456,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const cycleRepeatMode = () => {
-    setRepeatMode((prev) => (prev === 'all' ? 'one' : prev === 'one' ? 'off' : 'all'));
+    const next: RepeatMode = repeatMode === 'all' ? 'one' : repeatMode === 'one' ? 'off' : 'all';
+    setRepeatMode(next);
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin?.setRepeatMode) {
+      void nativePlugin.setRepeatMode({mode: next}).catch(() => {});
+    }
   };
 
   const handleAudioEnded = () => {

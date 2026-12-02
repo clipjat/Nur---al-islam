@@ -20,8 +20,17 @@ export interface NativeQuranPlayerState {
   includeBangla: boolean;
   currentTimeSec: number;
   durationSec: number;
+  playlistEnded?: boolean;
+  streamCompleted?: boolean;
+  completionSeq?: number;
   error?: string | null;
   ttsWarning?: string | null;
+}
+
+export interface NativeSurahQueueItem {
+  surahId: number;
+  surahNameBn: string;
+  audioUrl: string;
 }
 
 export interface NoorQuranPlayerPlugin {
@@ -32,6 +41,8 @@ export interface NoorQuranPlayerPlugin {
     audioUrl: string;
     playbackRate: number;
     seekToSec?: number;
+    repeatMode?: 'off' | 'one' | 'all';
+    surahQueue?: NativeSurahQueueItem[];
   }) => Promise<{ok: boolean}>;
   playAyahPlaylist?: (options: {
     surahId: number;
@@ -40,6 +51,7 @@ export interface NoorQuranPlayerPlugin {
     startIndex: number;
     includeBangla: boolean;
     autoAdvance: boolean;
+    repeatMode?: 'off' | 'one' | 'all';
     playbackRate: number;
     tracks: NativeQuranAyahTrack[];
   }) => Promise<{ok: boolean}>;
@@ -52,6 +64,7 @@ export interface NoorQuranPlayerPlugin {
   setIncludeBangla?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   setAutoAdvance?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   setPlaybackRate?: (options: {rate: number}) => Promise<{ok: boolean}>;
+  setRepeatMode?: (options: {mode: 'off' | 'one' | 'all'}) => Promise<{ok: boolean}>;
   setKeepScreenOn?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   getState?: () => Promise<NativeQuranPlayerState>;
   addListener?: (
