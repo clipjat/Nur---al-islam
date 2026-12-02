@@ -46,6 +46,7 @@ import {IslamicCalendarView} from './components/IslamicCalendarView';
 import {IslamicCardMakerView} from './components/IslamicCardMakerView';
 import {MasailView} from './components/MasailView';
 import {MosqueFinderView} from './components/MosqueFinderView';
+import {MobileAllFeaturesSheet} from './components/MobileAllFeaturesSheet';
 import {NooraniQaidaView} from './components/NooraniQaidaView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
@@ -1528,65 +1529,29 @@ export default function App() {
         </button>
       </nav>
 
-      {/* Mobile "More" Bottom Sheet Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            className="w-full rounded-t-3xl bg-white dark:bg-[#121C19] border-t border-stone-200 dark:border-emerald-900 p-5 space-y-4 max-h-[82vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
-                সকল ফিচার ও সেটিংস
-              </h2>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-500"
-                aria-label="মেনু বন্ধ করুন"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNavigate(item.id)}
-                  className={`min-h-[48px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-left text-xs font-medium ${
-                    activeTab === item.id
-                      ? 'bg-emerald-700 border-emerald-700 text-white'
-                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-950/60 text-stone-800 dark:text-stone-200'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-2.5">
-              <PWAInstallButton onAction={() => setMobileMenuOpen(false)} />
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setSettingsOpen(true);
-                }}
-                className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-emerald-700 text-white text-sm font-medium"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                <span>ড্যাশবোর্ড ও এলার্ম সেটিংস</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Enhanced Mobile "More / All Features" Bottom Sheet Drawer */}
+      <MobileAllFeaturesSheet
+        isOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        navItems={navItems}
+        activeTab={activeTab}
+        onNavigate={handleNavigate}
+        onOpenSettings={() => setSettingsOpen(true)}
+        city={currentCity}
+        now={now}
+        isDark={prefs.isDark}
+        onToggleDark={() => setPrefs((p) => ({...p, isDark: !p.isDark}))}
+        alarmEnabled={prefs.alarmConfig.enabled}
+        onToggleAlarm={() =>
+          setPrefs((p) => ({
+            ...p,
+            alarmConfig: {
+              ...p.alarmConfig,
+              enabled: !p.alarmConfig.enabled,
+            },
+          }))
+        }
+      />
 
       <GlobalSearchModal
         isOpen={globalSearchOpen}
