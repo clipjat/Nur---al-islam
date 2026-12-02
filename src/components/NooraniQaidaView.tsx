@@ -26,11 +26,16 @@ import {
 } from '../data/nooraniQaidaData';
 import {toBengaliDigits} from '../utils/bengali';
 import {
-  getArabicQaidaAudioSrc,
-  getWebBanglaAudioSrc,
+  buildArabicTtsUrl,
+  buildWebBanglaTtsUrl,
+  peekArabicQaidaAudioSync,
+  peekWebBanglaChunkSync,
   prefetchArabicQaidaAudio,
+  prefetchWebBanglaChunk,
+  speakNativeTts,
   speakWebArabicText,
   speakWebBengaliText,
+  stopNativeTts,
   stopWebBengaliSpeech,
 } from '../utils/quranAudioBridge';
 
@@ -103,6 +108,14 @@ export const NooraniQaidaView: React.FC = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playTokenRef = useRef(0);
+  const activeAudioTokenRef = useRef(0);
+  const fallbackHandledTokenRef = useRef(-1);
+  const desiredRateRef = useRef(1);
+  const activeFallbackMetaRef = useRef<{
+    type: 'ar' | 'bn';
+    text: string;
+    rate: number;
+  } | null>(null);
 
   const activeLesson = useMemo(
     () => QAIDA_LESSONS.find((l) => l.id === activeLessonId) || QAIDA_LESSONS[0],
@@ -116,10 +129,17 @@ export const NooraniQaidaView: React.FC = () => {
 
   const stopAllQaidaAudio = useCallback(() => {
     playTokenRef.current += 1;
+    activeFallbackMetaRef.current = null;
     stopWebBengaliSpeech();
+    stopNativeTts();
     if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
+      try {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute('src');
+        audioRef.current.load();
+      } catch {
+        // ignore
+      }
     }
     setPlayingKey(null);
     setLoadingAudioKey(null);
@@ -131,7 +151,7 @@ export const NooraniQaidaView: React.FC = () => {
     };
   }, [stopAllQaidaAudio]);
 
-  // Warm first few basic Arabic letter pronunciations when Lesson 1 opens
+  // Warm first few basic Arabic letter pronunciations when Lesson 1 opens (web only; safe no-op on native)
   useEffect(() => {
     if (activeLessonId === 'mufradat') {
       QAIDA_LETTERS.slice(0, 6).forEach((l) => {
@@ -140,98 +160,172 @@ export const NooraniQaidaView: React.FC = () => {
     }
   }, [activeLessonId]);
 
+  const runQaidaSpeechFallback = useCallback(async (token: number) => {
+    if (playTokenRef.current !== token) return;
+    if (fallbackHandledTokenRef.current === token) return;
+    fallbackHandledTokenRef.current = token;
+
+    const meta = activeFallbackMetaRef.current;
+    setLoadingAudioKey(null);
+    if (!meta) {
+      setPlayingKey(null);
+      return;
+    }
+
+    if (meta.type === 'ar') {
+      let ok = await speakNativeTts(meta.text, 'ar-SA', meta.rate);
+      if (!ok && playTokenRef.current === token) {
+        ok = await speakWebArabicText(meta.text, meta.rate);
+      }
+      if (playTokenRef.current === token) {
+        if (!ok) {
+          setAudioStatusNote(
+            'উচ্চারণ অডিও লোড করা যায়নি; অনুগ্রহ করে ইন্টারনেট সংযোগ বা ডিভাইসের ভয়েস পরীক্ষা করুন।'
+          );
+        }
+        setPlayingKey(null);
+      }
+      return;
+    }
+
+    let ok = await speakNativeTts(meta.text, 'bn-BD', meta.rate);
+    if (!ok && playTokenRef.current === token) {
+      const res = await speakWebBengaliText(meta.text, meta.rate);
+      ok = res.spoken;
+    }
+    if (playTokenRef.current === token) {
+      if (!ok) {
+        setAudioStatusNote(
+          'বাংলা গাইড অডিও চালু করা যায়নি; অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করুন।'
+        );
+      }
+      setPlayingKey(null);
+    }
+  }, []);
+
   const playArabicSound = useCallback(
-    async (key: string, spokenArabic: string, directAudioUrl?: string) => {
+    (key: string, spokenArabic: string, directAudioUrl?: string) => {
       const audio = audioRef.current;
       playTokenRef.current += 1;
       const token = playTokenRef.current;
+      activeAudioTokenRef.current = token;
       stopWebBengaliSpeech();
-      if (audio) {
-        audio.pause();
-        audio.currentTime = 0;
-      }
+      stopNativeTts();
+
+      const targetRate = directAudioUrl
+        ? slowMode
+          ? 0.88
+          : 1.0
+        : slowMode
+          ? 0.9
+          : 1.0;
+      desiredRateRef.current = targetRate;
+      activeFallbackMetaRef.current = {
+        type: 'ar',
+        text: spokenArabic,
+        rate: targetRate,
+      };
 
       setAudioStatusNote(null);
       setLoadingAudioKey(key);
       setPlayingKey(key);
 
-      try {
-        const src = directAudioUrl || (await getArabicQaidaAudioSrc(spokenArabic));
-        if (playTokenRef.current !== token) return;
-
-        if (!audio) {
-          const ok = await speakWebArabicText(spokenArabic, slowMode ? 0.8 : 0.95);
-          if (!ok && playTokenRef.current === token) {
-            setAudioStatusNote('অডিও শুনতে ইন্টারনেট সংযোগ বা ডিভাইসের আরবি ভয়েস প্রয়োজন।');
-          }
-          if (playTokenRef.current === token) {
-            setPlayingKey(null);
-            setLoadingAudioKey(null);
-          }
-          return;
-        }
-
-        audio.src = src;
-        audio.playbackRate = directAudioUrl ? (slowMode ? 0.85 : 1.0) : slowMode ? 0.88 : 1.0;
-        await audio.play();
-        if (playTokenRef.current === token) {
-          setLoadingAudioKey(null);
-        }
-      } catch {
-        if (playTokenRef.current !== token) return;
-        setLoadingAudioKey(null);
-        const ok = await speakWebArabicText(spokenArabic, slowMode ? 0.8 : 0.95);
-        if (playTokenRef.current === token) {
-          if (!ok) {
-            setAudioStatusNote('উচ্চারণ অডিও লোড করা যায়নি; অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করুন।');
-          }
-          setPlayingKey(null);
-        }
-      }
-    },
-    [slowMode]
-  );
-
-  const playBengaliTip = useCallback(async (key: string, tipText: string) => {
-    const audio = audioRef.current;
-    playTokenRef.current += 1;
-    const token = playTokenRef.current;
-    stopWebBengaliSpeech();
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-
-    setAudioStatusNote(null);
-    setLoadingAudioKey(key);
-    setPlayingKey(key);
-
-    try {
-      const src = await getWebBanglaAudioSrc(tipText);
-      if (playTokenRef.current !== token) return;
       if (!audio) {
-        await speakWebBengaliText(tipText, 0.95);
-        if (playTokenRef.current === token) {
-          setPlayingKey(null);
-          setLoadingAudioKey(null);
-        }
+        void runQaidaSpeechFallback(token);
         return;
       }
+
+      const cachedSrc = !directAudioUrl
+        ? peekArabicQaidaAudioSync(spokenArabic)
+        : null;
+      const src = directAudioUrl || cachedSrc || buildArabicTtsUrl(spokenArabic);
+      if (!directAudioUrl && !cachedSrc) {
+        void prefetchArabicQaidaAudio(spokenArabic);
+      }
+
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        // ignore reset errors before src change
+      }
       audio.src = src;
-      audio.playbackRate = 0.95;
-      await audio.play();
-      if (playTokenRef.current === token) {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            if (playTokenRef.current === token) {
+              setLoadingAudioKey(null);
+            }
+          })
+          .catch((err) => {
+            if ((err as DOMException)?.name === 'AbortError') return;
+            void runQaidaSpeechFallback(token);
+          });
+      } else {
         setLoadingAudioKey(null);
       }
-    } catch {
-      if (playTokenRef.current !== token) return;
-      setLoadingAudioKey(null);
-      await speakWebBengaliText(tipText, 0.95);
-      if (playTokenRef.current === token) {
-        setPlayingKey(null);
+    },
+    [slowMode, runQaidaSpeechFallback]
+  );
+
+  const playBengaliTip = useCallback(
+    (key: string, tipText: string) => {
+      const audio = audioRef.current;
+      playTokenRef.current += 1;
+      const token = playTokenRef.current;
+      activeAudioTokenRef.current = token;
+      stopWebBengaliSpeech();
+      stopNativeTts();
+
+      const targetRate = 0.96;
+      desiredRateRef.current = targetRate;
+      activeFallbackMetaRef.current = {
+        type: 'bn',
+        text: tipText,
+        rate: targetRate,
+      };
+
+      setAudioStatusNote(null);
+      setLoadingAudioKey(key);
+      setPlayingKey(key);
+
+      if (!audio) {
+        void runQaidaSpeechFallback(token);
+        return;
       }
-    }
-  }, []);
+
+      const cachedSrc = peekWebBanglaChunkSync(tipText);
+      const src = cachedSrc || buildWebBanglaTtsUrl(tipText);
+      if (!cachedSrc) {
+        void prefetchWebBanglaChunk(tipText);
+      }
+
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      audio.src = src;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            if (playTokenRef.current === token) {
+              setLoadingAudioKey(null);
+            }
+          })
+          .catch((err) => {
+            if ((err as DOMException)?.name === 'AbortError') return;
+            void runQaidaSpeechFallback(token);
+          });
+      } else {
+        setLoadingAudioKey(null);
+      }
+    },
+    [runQaidaSpeechFallback]
+  );
 
   const toggleLessonCompleted = (id: QaidaLesson['id']) => {
     setCompletedLessons((prev) => {
@@ -820,13 +914,27 @@ export const NooraniQaidaView: React.FC = () => {
                     <div dir="rtl" className="flex flex-wrap gap-2">
                       {activeZone.letters.map((glyph) => {
                         const matched = QAIDA_LETTERS.find((l) => l.arabic === glyph);
-                        const spoken = matched ? matched.spokenArabic : glyph;
-                        const label = matched ? matched.nameBn : glyph;
+                        const spoken =
+                          glyph === 'نّ'
+                            ? 'إِنَّ'
+                            : glyph === 'مّ'
+                              ? 'ثُمَّ'
+                              : matched
+                                ? matched.spokenArabic
+                                : glyph;
+                        const label =
+                          glyph === 'نّ'
+                            ? 'নূন গুন্নাহ (إِنَّ)'
+                            : glyph === 'مّ'
+                              ? 'মীম গুন্নাহ (ثُمَّ)'
+                              : matched
+                                ? matched.nameBn
+                                : glyph;
                         return (
                           <button
                             key={glyph}
                             type="button"
-                            onClick={() => void playArabicSound(`zone-${glyph}`, spoken)}
+                            onClick={() => playArabicSound(`zone-${glyph}`, spoken)}
                             className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#121C19] border border-stone-200 dark:border-emerald-900/70 inline-flex items-center gap-2 hover:border-emerald-600 transition-colors"
                           >
                             <span className="font-arabic text-2xl text-stone-900 dark:text-stone-100">
@@ -943,13 +1051,39 @@ export const NooraniQaidaView: React.FC = () => {
       <audio
         ref={audioRef}
         preload="none"
+        onLoadedMetadata={() => {
+          const audio = audioRef.current;
+          if (audio) {
+            try {
+              audio.playbackRate = desiredRateRef.current;
+            } catch {
+              // ignore playbackRate assignment errors on unsupported codecs
+            }
+          }
+        }}
+        onPlaying={() => {
+          const audio = audioRef.current;
+          if (audio) {
+            try {
+              audio.playbackRate = desiredRateRef.current;
+            } catch {
+              // ignore
+            }
+          }
+          if (playTokenRef.current === activeAudioTokenRef.current) {
+            setLoadingAudioKey(null);
+          }
+        }}
         onEnded={() => {
-          setPlayingKey(null);
-          setLoadingAudioKey(null);
+          if (playTokenRef.current === activeAudioTokenRef.current) {
+            setPlayingKey(null);
+            setLoadingAudioKey(null);
+          }
         }}
         onError={() => {
-          setPlayingKey(null);
-          setLoadingAudioKey(null);
+          const token = activeAudioTokenRef.current;
+          if (playTokenRef.current !== token) return;
+          void runQaidaSpeechFallback(token);
         }}
       />
     </div>

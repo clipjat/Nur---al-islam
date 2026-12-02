@@ -11,6 +11,7 @@ import {
   Flame,
   HelpCircle,
   History,
+  Loader2,
   Medal,
   RefreshCw,
   Search,
@@ -37,9 +38,13 @@ import {
 import {ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {
-  getWebBanglaAudioSrc,
+  buildWebBanglaTtsUrl,
+  peekWebBanglaChunkSync,
+  prefetchWebBanglaChunks,
+  speakNativeTts,
   speakWebBengaliText,
   splitBengaliTtsChunks,
+  stopNativeTts,
   stopWebBengaliSpeech,
 } from '../utils/quranAudioBridge';
 
@@ -189,6 +194,8 @@ function buildQuizDeck(
 }
 
 interface QuizAndHadithViewProps {
+  initialSubTab?: 'quiz' | 'hadith';
+  initialHadithQuery?: string;
   onShareCard?: (payload: ShareCardPayload) => void;
 }
 
@@ -203,8 +210,12 @@ function loadStringArrayFromStorage(key: string): string[] {
   }
 }
 
-export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard}) => {
-  const [subTab, setSubTab] = useState<'quiz' | 'hadith'>('quiz');
+export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
+  initialSubTab,
+  initialHadithQuery,
+  onShareCard,
+}) => {
+  const [subTab, setSubTab] = useState<'quiz' | 'hadith'>(() => initialSubTab || 'quiz');
 
   // Quiz state
   const [quizCategory, setQuizCategory] = useState<QuizCategoryFilter>('সকল বিষয়');
@@ -250,7 +261,7 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
   const [hadithCollection, setHadithCollection] = useState<'সকল সংকলন' | HadithCollectionName>('সকল সংকলন');
   const [hadithGrade, setHadithGrade] = useState<'সকল মান' | HadithGrade>('সকল মান');
   const [onlyBookmarkedHadiths, setOnlyBookmarkedHadiths] = useState(false);
-  const [hadithQuery, setHadithQuery] = useState('');
+  const [hadithQuery, setHadithQuery] = useState(() => initialHadithQuery || '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bookmarkedHadiths, setBookmarkedHadiths] = useState<string[]>(() =>
     loadStringArrayFromStorage(HADITH_BOOKMARKS_KEY)
@@ -259,8 +270,27 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
     loadStringArrayFromStorage(HADITH_READ_KEY)
   );
   const [playingHadithId, setPlayingHadithId] = useState<string | null>(null);
+  const [bufferingHadithId, setBufferingHadithId] = useState<string | null>(null);
+  const [hadithAudioError, setHadithAudioError] = useState<string | null>(null);
   const hadithAudioRef = useRef<HTMLAudioElement | null>(null);
   const hadithAudioSessionRef = useRef(0);
+  const hadithChunksRef = useRef<string[]>([]);
+  const hadithChunkIndexRef = useRef(0);
+  const hadithFallbackGuardRef = useRef<string>('');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+    if (initialHadithQuery) {
+      setSubTab('hadith');
+      setHadithCategory('সকল');
+      setHadithCollection('সকল সংকলন');
+      setHadithGrade('সকল মান');
+      setOnlyBookmarkedHadiths(false);
+      setHadithQuery(initialHadithQuery);
+    }
+  }, [initialSubTab, initialHadithQuery]);
 
   const currentQuestion = deck[currentIdx] || deck[0];
 
@@ -453,17 +483,22 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
 
   const stopHadithAudio = () => {
     hadithAudioSessionRef.current += 1;
+    hadithChunksRef.current = [];
+    hadithChunkIndexRef.current = 0;
+    hadithFallbackGuardRef.current = '';
     if (hadithAudioRef.current) {
       try {
         hadithAudioRef.current.pause();
-        hadithAudioRef.current.src = '';
+        hadithAudioRef.current.removeAttribute('src');
+        hadithAudioRef.current.load();
       } catch {
         // ignore
       }
-      hadithAudioRef.current = null;
     }
     stopWebBengaliSpeech();
+    stopNativeTts();
     setPlayingHadithId(null);
+    setBufferingHadithId(null);
   };
 
   useEffect(() => {
@@ -477,12 +512,14 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
         }
       }
       stopWebBengaliSpeech();
+      stopNativeTts();
     };
   }, []);
 
   useEffect(() => {
     if (subTab !== 'hadith') {
       stopHadithAudio();
+      setHadithAudioError(null);
     }
   }, [subTab]);
 
@@ -544,7 +581,85 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
     });
   };
 
-  const handlePlayHadithBangla = async (item: HadithCollectionItem) => {
+  const fallbackHadithWithTts = async (session: number, startChunkIdx: number) => {
+    if (hadithAudioSessionRef.current !== session) return;
+    const guardKey = `${session}:${startChunkIdx}`;
+    if (hadithFallbackGuardRef.current === guardKey) return;
+    hadithFallbackGuardRef.current = guardKey;
+
+    setBufferingHadithId(null);
+    const remaining = hadithChunksRef.current.slice(startChunkIdx).join(' ');
+    if (!remaining) {
+      setPlayingHadithId(null);
+      return;
+    }
+
+    let ok = await speakNativeTts(remaining, 'bn-BD', 0.96);
+    if (!ok && hadithAudioSessionRef.current === session) {
+      const res = await speakWebBengaliText(remaining, 0.96);
+      if (res.reason === 'cancelled') return;
+      ok = res.spoken;
+    }
+
+    if (hadithAudioSessionRef.current === session) {
+      if (!ok) {
+        setHadithAudioError(
+          'হাদিস অডিও চালু করা যায়নি; অনুগ্রহ করে ইন্টারনেট সংযোগ বা ডিভাইসের বাংলা ভয়েস পরীক্ষা করুন।'
+        );
+      }
+      setPlayingHadithId(null);
+    }
+  };
+
+  const playHadithChunkAt = (hadithId: string, chunkIdx: number, session: number) => {
+    if (hadithAudioSessionRef.current !== session) return;
+    const chunks = hadithChunksRef.current;
+    const audio = hadithAudioRef.current;
+    if (chunkIdx >= chunks.length) {
+      setBufferingHadithId(null);
+      setPlayingHadithId(null);
+      return;
+    }
+
+    hadithChunkIndexRef.current = chunkIdx;
+    if (!audio) {
+      void fallbackHadithWithTts(session, chunkIdx);
+      return;
+    }
+
+    const chunk = chunks[chunkIdx];
+    const cachedSrc = peekWebBanglaChunkSync(chunk);
+    const src = cachedSrc || buildWebBanglaTtsUrl(chunk);
+    if (chunkIdx + 1 < chunks.length) {
+      prefetchWebBanglaChunks(chunks.slice(chunkIdx + 1, chunkIdx + 4));
+    }
+
+    setBufferingHadithId(hadithId);
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    audio.src = src;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (hadithAudioSessionRef.current === session) {
+            setBufferingHadithId(null);
+          }
+        })
+        .catch((err) => {
+          if ((err as DOMException)?.name === 'AbortError') return;
+          void fallbackHadithWithTts(session, chunkIdx);
+        });
+    } else {
+      setBufferingHadithId(null);
+    }
+  };
+
+  const handlePlayHadithBangla = (item: HadithCollectionItem) => {
     if (playingHadithId === item.id) {
       stopHadithAudio();
       return;
@@ -552,37 +667,19 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
 
     stopHadithAudio();
     const session = ++hadithAudioSessionRef.current;
+    setHadithAudioError(null);
     setPlayingHadithId(item.id);
 
     const narration = `${item.narrator} হতে বর্ণিত। ${item.bangla}। মূল শিক্ষা: ${item.lessonBn}`;
     const chunks = splitBengaliTtsChunks(narration, 175);
+    hadithChunksRef.current = chunks;
+    hadithChunkIndexRef.current = 0;
 
-    for (const chunk of chunks) {
-      if (hadithAudioSessionRef.current !== session) return;
-      try {
-        const src = await getWebBanglaAudioSrc(chunk);
-        if (hadithAudioSessionRef.current !== session) return;
-        const played = await new Promise<boolean>((resolve) => {
-          const audio = new Audio(src);
-          hadithAudioRef.current = audio;
-          audio.onended = () => resolve(true);
-          audio.onerror = () => resolve(false);
-          void audio.play().catch(() => resolve(false));
-        });
-        if (hadithAudioSessionRef.current !== session) return;
-        if (!played) {
-          await speakWebBengaliText(chunk);
-        }
-      } catch {
-        if (hadithAudioSessionRef.current !== session) return;
-        await speakWebBengaliText(chunk);
-      }
-    }
-
-    if (hadithAudioSessionRef.current === session) {
-      hadithAudioRef.current = null;
+    if (chunks.length === 0) {
       setPlayingHadithId(null);
+      return;
     }
+    playHadithChunkAt(item.id, 0, session);
   };
 
   const handleCopyHadith = async (item: HadithCollectionItem) => {
@@ -1234,6 +1331,12 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
             </div>
           </div>
 
+          {hadithAudioError && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/35 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              {hadithAudioError}
+            </div>
+          )}
+
           {/* Hadith Cards */}
           {filteredHadiths.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-8 text-center space-y-2">
@@ -1260,6 +1363,7 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
                 const isBookmarked = bookmarkedHadiths.includes(h.id);
                 const isRead = readHadiths.includes(h.id);
                 const isPlaying = playingHadithId === h.id;
+                const isBuffering = bufferingHadithId === h.id;
                 const gradeTextClass =
                   h.grade === 'হাসান'
                     ? 'text-sky-700 dark:text-sky-300 font-semibold'
@@ -1291,14 +1395,19 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => void handlePlayHadithBangla(h)}
+                          onClick={() => handlePlayHadithBangla(h)}
                           className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
                             isPlaying
                               ? 'bg-emerald-700 border-emerald-700 text-white'
                               : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
                           }`}
                         >
-                          {isPlaying ? (
+                          {isBuffering ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>লোড হচ্ছে</span>
+                            </>
+                          ) : isPlaying ? (
                             <>
                               <Square className="w-3.5 h-3.5 fill-current" />
                               <span>থামান</span>
@@ -1413,6 +1522,49 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard
           )}
         </div>
       )}
+
+      <audio
+        ref={hadithAudioRef}
+        preload="none"
+        onLoadedMetadata={() => {
+          const audio = hadithAudioRef.current;
+          if (audio) {
+            try {
+              audio.playbackRate = 0.96;
+            } catch {
+              // ignore
+            }
+          }
+        }}
+        onPlaying={() => {
+          const audio = hadithAudioRef.current;
+          if (audio) {
+            try {
+              audio.playbackRate = 0.96;
+            } catch {
+              // ignore
+            }
+          }
+          setBufferingHadithId(null);
+        }}
+        onEnded={() => {
+          const session = hadithAudioSessionRef.current;
+          const activeId = playingHadithId;
+          if (!activeId) return;
+          const nextIdx = hadithChunkIndexRef.current + 1;
+          if (nextIdx < hadithChunksRef.current.length) {
+            playHadithChunkAt(activeId, nextIdx, session);
+          } else {
+            setBufferingHadithId(null);
+            setPlayingHadithId(null);
+          }
+        }}
+        onError={() => {
+          const session = hadithAudioSessionRef.current;
+          if (!playingHadithId) return;
+          void fallbackHadithWithTts(session, hadithChunkIndexRef.current);
+        }}
+      />
     </div>
   );
 };

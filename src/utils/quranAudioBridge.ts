@@ -72,6 +72,8 @@ export interface NoorQuranPlayerPlugin {
   setPlaybackRate?: (options: {rate: number}) => Promise<{ok: boolean}>;
   setRepeatMode?: (options: {mode: 'off' | 'one' | 'all'}) => Promise<{ok: boolean}>;
   setKeepScreenOn?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
+  speakTts?: (options: {text: string; lang: string; rate?: number}) => Promise<{ok: boolean}>;
+  stopTts?: () => Promise<{ok: boolean}>;
   getState?: () => Promise<NativeQuranPlayerState>;
   addListener?: (
     eventName: string,
@@ -216,7 +218,17 @@ export function splitBengaliTtsChunks(text: string, maxLen = 175): string[] {
   return chunks;
 }
 
+function isNativePlatformRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.Capacitor?.isNativePlatform?.())
+  );
+}
+
 export function buildWebBanglaTtsUrl(chunk: string): string {
+  if (isNativePlatformRuntime()) {
+    return `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=tw-ob&q=${encodeURIComponent(chunk)}`;
+  }
   return `/api/tts/bn?q=${encodeURIComponent(chunk)}`;
 }
 
@@ -224,22 +236,34 @@ const banglaBlobUrlCache = new Map<string, string>();
 const banglaInflightMap = new Map<string, Promise<string | null>>();
 const MAX_BANGLA_BLOB_CACHE = 80;
 
-export function prefetchWebBanglaChunk(chunk: string): Promise<string | null> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
+export function peekWebBanglaChunkSync(chunk: string): string | null {
   const key = chunk.trim();
-  if (!key) return Promise.resolve(null);
-
+  if (!key) return null;
   const existing = banglaBlobUrlCache.get(key);
   if (existing) {
     banglaBlobUrlCache.delete(key);
     banglaBlobUrlCache.set(key, existing);
+    return existing;
+  }
+  return null;
+}
+
+export function prefetchWebBanglaChunk(chunk: string): Promise<string | null> {
+  if (typeof window === 'undefined' || isNativePlatformRuntime()) {
+    return Promise.resolve(null);
+  }
+  const key = chunk.trim();
+  if (!key) return Promise.resolve(null);
+
+  const existing = peekWebBanglaChunkSync(key);
+  if (existing) {
     return Promise.resolve(existing);
   }
 
   const inflight = banglaInflightMap.get(key);
   if (inflight) return inflight;
 
-  const task = fetch(buildWebBanglaTtsUrl(key))
+  const task = fetch(buildWebBanglaTtsUrl(key), {referrerPolicy: 'no-referrer'})
     .then(async (res) => {
       if (!res.ok) return null;
       const blob = await res.blob();
@@ -266,12 +290,15 @@ export function prefetchWebBanglaChunk(chunk: string): Promise<string | null> {
 }
 
 export function prefetchWebBanglaChunks(chunks: string[]): void {
+  if (isNativePlatformRuntime()) return;
   for (const c of chunks.slice(0, 6)) {
     void prefetchWebBanglaChunk(c);
   }
 }
 
 export async function getWebBanglaAudioSrc(chunk: string): Promise<string> {
+  const cached = peekWebBanglaChunkSync(chunk);
+  if (cached) return cached;
   const blobUrl = await prefetchWebBanglaChunk(chunk);
   return blobUrl || buildWebBanglaTtsUrl(chunk);
 }
@@ -283,22 +310,33 @@ const arabicInflightMap = new Map<string, Promise<string | null>>();
 const MAX_ARABIC_BLOB_CACHE = 96;
 
 export function buildArabicTtsUrl(text: string): string {
-  const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
-  if (isNative) {
-    return `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=ar&client=gtx&q=${encodeURIComponent(text)}`;
+  if (isNativePlatformRuntime()) {
+    return `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=ar&client=tw-ob&q=${encodeURIComponent(text)}`;
   }
   return `/api/tts/ar?q=${encodeURIComponent(text)}`;
 }
 
-export function prefetchArabicQaidaAudio(text: string): Promise<string | null> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
+export function peekArabicQaidaAudioSync(text: string): string | null {
   const key = text.trim();
-  if (!key) return Promise.resolve(null);
-
+  if (!key) return null;
   const existing = arabicBlobUrlCache.get(key);
   if (existing) {
     arabicBlobUrlCache.delete(key);
     arabicBlobUrlCache.set(key, existing);
+    return existing;
+  }
+  return null;
+}
+
+export function prefetchArabicQaidaAudio(text: string): Promise<string | null> {
+  if (typeof window === 'undefined' || isNativePlatformRuntime()) {
+    return Promise.resolve(null);
+  }
+  const key = text.trim();
+  if (!key) return Promise.resolve(null);
+
+  const existing = peekArabicQaidaAudioSync(key);
+  if (existing) {
     return Promise.resolve(existing);
   }
 
@@ -332,8 +370,34 @@ export function prefetchArabicQaidaAudio(text: string): Promise<string | null> {
 }
 
 export async function getArabicQaidaAudioSrc(text: string): Promise<string> {
+  const cached = peekArabicQaidaAudioSync(text);
+  if (cached) return cached;
   const blobUrl = await prefetchArabicQaidaAudio(text);
   return blobUrl || buildArabicTtsUrl(text);
+}
+
+export async function speakNativeTts(
+  text: string,
+  lang: 'bn-BD' | 'ar-SA',
+  rate = 0.95
+): Promise<boolean> {
+  const clean = text.trim();
+  if (!clean) return false;
+  const plugin = getNativeQuranPlayerPlugin();
+  if (!plugin?.speakTts) return false;
+  try {
+    const res = await plugin.speakTts({text: clean, lang, rate});
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export function stopNativeTts(): void {
+  const plugin = getNativeQuranPlayerPlugin();
+  if (plugin?.stopTts) {
+    void plugin.stopTts().catch(() => {});
+  }
 }
 
 export function speakWebArabicText(text: string, rate = 0.88): Promise<boolean> {

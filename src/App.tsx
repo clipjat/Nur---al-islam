@@ -201,6 +201,9 @@ export default function App() {
   const [tabInitialSearchQuery, setTabInitialSearchQuery] = useState<string | undefined>(
     undefined
   );
+  const [tabInitialSubTab, setTabInitialSubTab] = useState<'quiz' | 'hadith' | undefined>(
+    undefined
+  );
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [isLocating, setIsLocating] = useState(false);
@@ -471,6 +474,7 @@ export default function App() {
       setActiveTab('dashboard');
       setQuranInitialAyah(undefined);
       setTabInitialSearchQuery(undefined);
+      setTabInitialSubTab(undefined);
       setMobileMenuOpen(false);
       window.scrollTo({top: 0, behavior: 'smooth'});
       return;
@@ -935,7 +939,7 @@ export default function App() {
 
   const handleNavigate = (
     tab: AppTab,
-    options?: {surahId?: number; ayah?: number; searchQuery?: string}
+    options?: {surahId?: number; ayah?: number; searchQuery?: string; subTab?: 'quiz' | 'hadith'}
   ) => {
     if (options?.surahId !== undefined) {
       setQuranInitialSurah(options.surahId);
@@ -944,6 +948,7 @@ export default function App() {
       setQuranInitialAyah(undefined);
     }
     setTabInitialSearchQuery(options?.searchQuery);
+    setTabInitialSubTab(options?.subTab);
     if (tab !== activeTab) {
       tabSwitchCountRef.current += 1;
       recordTabSwitchForAds();
@@ -1429,6 +1434,8 @@ export default function App() {
 
           {activeTab === 'quizhadith' && (
             <QuizAndHadithView
+              initialSubTab={tabInitialSubTab === 'hadith' ? 'hadith' : undefined}
+              initialHadithQuery={tabInitialSearchQuery}
               onShareCard={(payload) => setShareCardPayload(payload)}
             />
           )}

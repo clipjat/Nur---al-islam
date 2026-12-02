@@ -44,22 +44,25 @@ import {
   TafsirSourceId,
 } from '../utils/quranTafsir';
 import {
+  buildWebBanglaTtsUrl,
   clearWebMediaSession,
   getNativeQuranPlayerPlugin,
-  getWebBanglaAudioSrc,
   isNativeQuranPlayerSupported,
   loadQuranAudioLanguageMode,
   loadQuranKeepScreenOn,
   loadQuranTajweedEnabled,
   NativePlayerPhase,
   NativeQuranPlayerState,
+  peekWebBanglaChunkSync,
   prefetchWebBanglaChunks,
   QuranAudioLanguageMode,
   saveQuranAudioLanguageMode,
   saveQuranKeepScreenOn,
   saveQuranTajweedEnabled,
+  speakNativeTts,
   speakWebBengaliText,
   splitBengaliTtsChunks,
+  stopNativeTts,
   stopWebBengaliSpeech,
   subscribeNativeQuranPlayerState,
   updateWebMediaSession,
@@ -220,6 +223,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const ayahAudioPhaseRef = useRef<NativePlayerPhase>('idle');
   const banglaTtsChunksRef = useRef<string[]>([]);
   const banglaTtsChunkIndexRef = useRef<number>(0);
+  const banglaFallbackKeyRef = useRef<string | null>(null);
   const lastNativeScrolledAyahRef = useRef<number | null>(null);
   const lastHandledCompletionSeqRef = useRef<number>(0);
   const [pendingAutoPlayTarget, setPendingAutoPlayTarget] = useState<{
@@ -240,6 +244,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [hifzRangeCycleIndex, setHifzRangeCycleIndex] = useState<number>(1);
 
   const hifzLoopEnabledRef = useRef<boolean>(hifzLoopEnabled);
+  const hifzSessionActiveRef = useRef<boolean>(false);
   const hifzLoopStartRef = useRef<number>(hifzLoopStart);
   const hifzLoopEndRef = useRef<number>(hifzLoopEnd);
   const hifzAyahRepeatRef = useRef<number>(hifzAyahRepeat);
@@ -450,6 +455,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
     return currentSurah.verses || [];
   }, [currentSurah, loadedVersesMap]);
 
+  const displayedVersesRef = useRef<SurahVerse[]>(displayedVerses);
+  displayedVersesRef.current = displayedVerses;
+
   const tajweedMap = useMemo(() => {
     if (!tajweedEnabled || displayedVerses.length === 0) return null;
     const map = new Map<number, TajweedSegment[]>();
@@ -458,6 +466,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
     }
     return map;
   }, [tajweedEnabled, displayedVerses]);
+
+  const bismillahTajweedSegments = useMemo(
+    () => (tajweedEnabled ? parseTajweedSegments('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ') : null),
+    [tajweedEnabled]
+  );
 
   const ayahNumbersList = useMemo(
     () => Array.from({length: currentSurah.totalAyahs}, (_, i) => i + 1),
@@ -572,12 +585,15 @@ export const QuranView: React.FC<QuranViewProps> = ({
     ayahSessionTokenRef.current += 1;
     banglaTtsChunksRef.current = [];
     banglaTtsChunkIndexRef.current = 0;
+    banglaFallbackKeyRef.current = null;
     lastNativeScrolledAyahRef.current = null;
+    hifzSessionActiveRef.current = false;
     hifzAyahRepIndexRef.current = 1;
     hifzRangeCycleIndexRef.current = 1;
     setHifzAyahRepIndex(1);
     setHifzRangeCycleIndex(1);
     stopWebBengaliSpeech();
+    stopNativeTts();
     const aAudio = ayahAudioRef.current;
     if (aAudio) {
       aAudio.pause();
@@ -880,7 +896,8 @@ export const QuranView: React.FC<QuranViewProps> = ({
       ayahNum: number,
       scrollIntoView = false,
       forcePlay = false,
-      preserveHifzProgress = false
+      preserveHifzProgress = false,
+      enforceHifzRange = false
     ) => {
       if (playingAyahNum === ayahNum && !scrollIntoView && !forcePlay) {
         stopAyahAudio();
@@ -914,14 +931,21 @@ export const QuranView: React.FC<QuranViewProps> = ({
         Math.max(hifzLoopStartRef.current, hifzLoopEndRef.current)
       );
       const targetAyahNum =
-        loopActive && (ayahNum < rangeStart || ayahNum > rangeEnd) ? rangeStart : ayahNum;
+        loopActive && enforceHifzRange && (ayahNum < rangeStart || ayahNum > rangeEnd)
+          ? rangeStart
+          : ayahNum;
+      const runInHifzLoop =
+        loopActive &&
+        (enforceHifzRange || (targetAyahNum >= rangeStart && targetAyahNum <= rangeEnd));
+      hifzSessionActiveRef.current = runInHifzLoop;
 
       // Native Android Service handles Arabic + Bengali TTS + MediaStyle Lock-Screen Notification
       const nativePlugin = getNativeQuranPlayerPlugin();
       if (nativePlugin?.playAyahPlaylist) {
+        const liveVerses = displayedVersesRef.current;
         const allVersesToQueue: SurahVerse[] =
-          displayedVerses.length > 0
-            ? displayedVerses
+          liveVerses.length > 0
+            ? liveVerses
             : Array.from({length: currentSurah.totalAyahs}, (_, i) => ({
                 numberInSurah: i + 1,
                 arabic: '',
@@ -929,7 +953,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 bengali: '',
               }));
 
-        const versesToQueue = loopActive
+        const versesToQueue = runInHifzLoop
           ? allVersesToQueue.filter(
               (v) => v.numberInSurah >= rangeStart && v.numberInSurah <= rangeEnd
             )
@@ -963,10 +987,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
             reciterNameBn: activeReciter.nameBn,
             startIndex: startIdx,
             includeBangla,
-            autoAdvance: loopActive ? true : autoPlayNextAyahRef.current,
+            autoAdvance: runInHifzLoop ? true : autoPlayNextAyahRef.current,
             repeatMode: repeatModeRef.current,
-            ayahRepeatCount: loopActive ? hifzAyahRepeatRef.current : 1,
-            rangeRepeatCount: loopActive ? hifzRangeRepeatRef.current : 1,
+            ayahRepeatCount: runInHifzLoop ? hifzAyahRepeatRef.current : 1,
+            rangeRepeatCount: runInHifzLoop ? hifzRangeRepeatRef.current : 1,
             playbackRate,
             tracks,
           });
@@ -990,15 +1014,18 @@ export const QuranView: React.FC<QuranViewProps> = ({
       ayahSessionTokenRef.current += 1;
       banglaTtsChunksRef.current = [];
       banglaTtsChunkIndexRef.current = 0;
+      banglaFallbackKeyRef.current = null;
       stopWebBengaliSpeech();
+      stopNativeTts();
 
       // Pre-fetch current & next ayah Bengali TTS blobs while Arabic recites for seamless voice playback
       if (includeBangla) {
-        const curVerse = displayedVerses.find((v) => v.numberInSurah === targetAyahNum);
+        const liveVerses = displayedVersesRef.current;
+        const curVerse = liveVerses.find((v) => v.numberInSurah === targetAyahNum);
         if (curVerse?.bengali) {
           prefetchWebBanglaChunks(splitBengaliTtsChunks(curVerse.bengali, 175));
         }
-        const nextVerse = displayedVerses.find((v) => v.numberInSurah === targetAyahNum + 1);
+        const nextVerse = liveVerses.find((v) => v.numberInSurah === targetAyahNum + 1);
         if (nextVerse?.bengali) {
           prefetchWebBanglaChunks(splitBengaliTtsChunks(nextVerse.bengali, 175));
         }
@@ -1045,7 +1072,6 @@ export const QuranView: React.FC<QuranViewProps> = ({
     [
       playingAyahNum,
       stopAyahAudio,
-      displayedVerses,
       currentSurah.id,
       currentSurah.nameBn,
       currentSurah.totalAyahs,
@@ -1063,9 +1089,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
     (endedAyah: number, sessionToken: number) => {
       banglaTtsChunksRef.current = [];
       banglaTtsChunkIndexRef.current = 0;
+      banglaFallbackKeyRef.current = null;
       if (ayahSessionTokenRef.current !== sessionToken) return;
 
-      if (hifzLoopEnabledRef.current) {
+      if (hifzSessionActiveRef.current) {
         const rangeStart = Math.max(
           1,
           Math.min(hifzLoopStartRef.current, hifzLoopEndRef.current, currentSurah.totalAyahs)
@@ -1078,14 +1105,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
         if (ayahTarget === 0 || hifzAyahRepIndexRef.current < ayahTarget) {
           hifzAyahRepIndexRef.current += 1;
           setHifzAyahRepIndex(hifzAyahRepIndexRef.current);
-          void playSingleAyah(endedAyah, true, true, true);
+          void playSingleAyah(endedAyah, true, true, true, true);
           return;
         }
         hifzAyahRepIndexRef.current = 1;
         setHifzAyahRepIndex(1);
 
         if (endedAyah < rangeEnd) {
-          void playSingleAyah(endedAyah + 1, true, true, true);
+          void playSingleAyah(endedAyah + 1, true, true, true, true);
           return;
         }
 
@@ -1093,10 +1120,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
         if (rangeTarget === 0 || hifzRangeCycleIndexRef.current < rangeTarget) {
           hifzRangeCycleIndexRef.current += 1;
           setHifzRangeCycleIndex(hifzRangeCycleIndexRef.current);
-          void playSingleAyah(rangeStart, true, true, true);
+          void playSingleAyah(rangeStart, true, true, true, true);
           return;
         }
 
+        hifzSessionActiveRef.current = false;
         hifzRangeCycleIndexRef.current = 1;
         setHifzRangeCycleIndex(1);
         playingAyahNumRef.current = null;
@@ -1141,8 +1169,43 @@ export const QuranView: React.FC<QuranViewProps> = ({
     void playSingleAyah(targetAyah, true, true);
   }, [pendingAutoPlayTarget, currentSurah.id, versesLoading, displayedVerses.length, playSingleAyah]);
 
+  const fallbackBanglaChunk = useCallback(
+    async (endedAyah: number, chunkIdx: number, sessionToken: number): Promise<void> => {
+      const key = `${sessionToken}:${endedAyah}:${chunkIdx}`;
+      if (banglaFallbackKeyRef.current === key) return;
+      banglaFallbackKeyRef.current = key;
+
+      const ayahAudio = ayahAudioRef.current;
+      if (ayahAudio && !ayahAudio.paused) {
+        ayahAudio.pause();
+      }
+
+      const remaining = banglaTtsChunksRef.current.slice(chunkIdx).join(' ').trim();
+      if (remaining) {
+        const bnRate = playbackRate === 1 ? 0.95 : Math.max(0.82, Math.min(1.3, playbackRate * 0.96));
+        const nativeSpoken = await speakNativeTts(remaining, 'bn-BD', bnRate);
+        if (ayahSessionTokenRef.current !== sessionToken) return;
+        if (!nativeSpoken) {
+          const res = await speakWebBengaliText(remaining, playbackRate);
+          if (ayahSessionTokenRef.current !== sessionToken || res.reason === 'cancelled') {
+            return;
+          }
+          if (!res.spoken && res.reason === 'unsupported') {
+            setTtsNotice(
+              'বাংলা ভয়েস অনুবাদ এই মুহূর্তে পাওয়া যায়নি; পরবর্তী আয়াত চলছে।'
+            );
+          }
+        }
+      }
+
+      advanceOrFinishAyahPlayback(endedAyah, sessionToken);
+    },
+    [playbackRate, advanceOrFinishAyahPlayback]
+  );
+
   const playBanglaChunkAt = useCallback(
-    async (chunkIdx: number, endedAyah: number, sessionToken: number): Promise<void> => {
+    (chunkIdx: number, endedAyah: number, sessionToken: number): void => {
+      if (ayahSessionTokenRef.current !== sessionToken) return;
       const ayahAudio = ayahAudioRef.current;
       const chunks = banglaTtsChunksRef.current;
       if (!ayahAudio || chunkIdx >= chunks.length) {
@@ -1154,16 +1217,13 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setAyahAudioPhase('bangla');
       setAyahAudioBuffering(true);
 
-      // Eagerly warm the next chunk while this chunk plays
+      // Eagerly warm upcoming chunks while this chunk plays
       if (chunkIdx + 1 < chunks.length) {
-        prefetchWebBanglaChunks(chunks.slice(chunkIdx + 1, chunkIdx + 3));
+        prefetchWebBanglaChunks(chunks.slice(chunkIdx + 1, chunkIdx + 4));
       }
 
-      const audioSrc = await getWebBanglaAudioSrc(chunks[chunkIdx]);
-      if (ayahSessionTokenRef.current !== sessionToken) {
-        setAyahAudioBuffering(false);
-        return;
-      }
+      const chunkText = chunks[chunkIdx];
+      const audioSrc = peekWebBanglaChunkSync(chunkText) || buildWebBanglaTtsUrl(chunkText);
 
       ayahAudio.src = audioSrc;
       (ayahAudio as HTMLAudioElement & {preservesPitch?: boolean}).preservesPitch = true;
@@ -1171,29 +1231,24 @@ export const QuranView: React.FC<QuranViewProps> = ({
         playbackRate === 1 ? 0.95 : Math.max(0.82, Math.min(1.3, playbackRate * 0.96));
       ayahAudio.volume = volume;
       ayahAudio.muted = isMuted;
-      try {
-        await ayahAudio.play();
-        setAyahAudioBuffering(false);
-      } catch (err) {
-        setAyahAudioBuffering(false);
-        if ((err as DOMException)?.name === 'AbortError') return;
-        const remainingText = chunks.slice(chunkIdx).join(' ');
-        const res = await speakWebBengaliText(remainingText, playbackRate);
-        if (ayahSessionTokenRef.current !== sessionToken || res.reason === 'cancelled') {
-          return;
-        }
-        if (!res.spoken && res.reason === 'unsupported') {
-          setTtsNotice(
-            'বাংলা ভয়েস অনুবাদ চালু করতে ইন্টারনেট বা ব্রাউজার বাংলা TTS প্রয়োজন; পরের আয়াত চলছে।'
-          );
-        }
-        advanceOrFinishAyahPlayback(endedAyah, sessionToken);
-      }
+
+      void ayahAudio
+        .play()
+        .then(() => {
+          if (ayahSessionTokenRef.current === sessionToken) {
+            setAyahAudioBuffering(false);
+          }
+        })
+        .catch((err) => {
+          setAyahAudioBuffering(false);
+          if ((err as DOMException)?.name === 'AbortError') return;
+          void fallbackBanglaChunk(endedAyah, chunkIdx, sessionToken);
+        });
     },
-    [advanceOrFinishAyahPlayback, playbackRate, volume, isMuted]
+    [advanceOrFinishAyahPlayback, fallbackBanglaChunk, playbackRate, volume, isMuted]
   );
 
-  const handleAyahAudioEnded = useCallback(async () => {
+  const handleAyahAudioEnded = useCallback(() => {
     const endedAyah = playingAyahNumRef.current;
     if (endedAyah === null) return;
     const sessionToken = ayahSessionTokenRef.current;
@@ -1202,7 +1257,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       ayahAudioPhaseRef.current === 'arabic' &&
       audioLanguageModeRef.current === 'arabic_and_bangla'
     ) {
-      const verse = displayedVerses.find((v) => v.numberInSurah === endedAyah);
+      const verse = displayedVersesRef.current.find((v) => v.numberInSurah === endedAyah);
       const banglaText = verse?.bengali?.trim() || '';
       if (banglaText) {
         const chunks = splitBengaliTtsChunks(banglaText, 175);
@@ -1214,8 +1269,8 @@ export const QuranView: React.FC<QuranViewProps> = ({
           banglaPauseTimerRef.current = window.setTimeout(() => {
             banglaPauseTimerRef.current = null;
             if (ayahSessionTokenRef.current !== sessionToken) return;
-            void playBanglaChunkAt(0, endedAyah, sessionToken);
-          }, 200);
+            playBanglaChunkAt(0, endedAyah, sessionToken);
+          }, 160);
           return;
         }
       }
@@ -1224,13 +1279,13 @@ export const QuranView: React.FC<QuranViewProps> = ({
     if (ayahAudioPhaseRef.current === 'bangla') {
       const nextChunkIdx = banglaTtsChunkIndexRef.current + 1;
       if (nextChunkIdx < banglaTtsChunksRef.current.length) {
-        await playBanglaChunkAt(nextChunkIdx, endedAyah, sessionToken);
+        playBanglaChunkAt(nextChunkIdx, endedAyah, sessionToken);
         return;
       }
     }
 
     advanceOrFinishAyahPlayback(endedAyah, sessionToken);
-  }, [displayedVerses, playBanglaChunkAt, advanceOrFinishAyahPlayback, clearBanglaPauseTimer]);
+  }, [playBanglaChunkAt, advanceOrFinishAyahPlayback, clearBanglaPauseTimer]);
 
   const handleAyahAudioError = useCallback(async () => {
     setAyahAudioBuffering(false);
@@ -1239,21 +1294,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     const sessionToken = ayahSessionTokenRef.current;
 
     if (ayahAudioPhaseRef.current === 'bangla') {
-      const remaining = banglaTtsChunksRef.current
-        .slice(banglaTtsChunkIndexRef.current)
-        .join(' ');
-      if (remaining) {
-        const res = await speakWebBengaliText(remaining, playbackRate);
-        if (ayahSessionTokenRef.current !== sessionToken || res.reason === 'cancelled') {
-          return;
-        }
-        if (!res.spoken && res.reason === 'unsupported') {
-          setTtsNotice(
-            'বাংলা ভয়েস অনুবাদ এই মুহূর্তে পাওয়া যায়নি; পরবর্তী আয়াত চলছে।'
-          );
-        }
-      }
-      advanceOrFinishAyahPlayback(curAyah, sessionToken);
+      await fallbackBanglaChunk(curAyah, banglaTtsChunkIndexRef.current, sessionToken);
       return;
     }
 
@@ -1264,7 +1305,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     ayahAudioPhaseRef.current = 'idle';
     setPlayingAyahNum(null);
     setAyahAudioPhase('idle');
-  }, [playbackRate, advanceOrFinishAyahPlayback]);
+  }, [fallbackBanglaChunk]);
 
   // Web MediaSession API integration for browser lock-screen & notification controls
   useEffect(() => {
@@ -1452,7 +1493,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
             resumeState.lastReadAyah <= currentSurah.totalAyahs
           ? resumeState.lastReadAyah
           : 1;
-      await playSingleAyah(startAyah, true, true);
+      await playSingleAyah(startAyah, true, true, false, hifzLoopEnabled);
       return;
     }
 
@@ -2473,7 +2514,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                           }
                           setHifzLoopEnabled(true);
                           hifzLoopEnabledRef.current = true;
-                          void playSingleAyah(normalizedHifzStart, true, true);
+                          void playSingleAyah(normalizedHifzStart, true, true, false, true);
                         }}
                         className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
                       >
@@ -2523,8 +2564,30 @@ export const QuranView: React.FC<QuranViewProps> = ({
               <audio
                 ref={ayahAudioRef}
                 preload="none"
+                onLoadedMetadata={() => {
+                  const a = ayahAudioRef.current;
+                  if (a) {
+                    a.playbackRate =
+                      ayahAudioPhaseRef.current === 'bangla'
+                        ? playbackRate === 1
+                          ? 0.95
+                          : Math.max(0.82, Math.min(1.3, playbackRate * 0.96))
+                        : playbackRate;
+                  }
+                }}
                 onWaiting={() => setAyahAudioBuffering(true)}
-                onPlaying={() => setAyahAudioBuffering(false)}
+                onPlaying={() => {
+                  setAyahAudioBuffering(false);
+                  const a = ayahAudioRef.current;
+                  if (a) {
+                    a.playbackRate =
+                      ayahAudioPhaseRef.current === 'bangla'
+                        ? playbackRate === 1
+                          ? 0.95
+                          : Math.max(0.82, Math.min(1.3, playbackRate * 0.96))
+                        : playbackRate;
+                  }
+                }}
                 onEnded={() => {
                   void handleAyahAudioEnded();
                 }}
@@ -2654,8 +2717,26 @@ export const QuranView: React.FC<QuranViewProps> = ({
           <div className="space-y-3">
             {currentSurah.id !== 1 && currentSurah.id !== 9 && displayedVerses.length > 0 && (
               <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] py-4 px-5 text-center">
-                <p className="font-arabic text-2xl sm:text-3xl text-emerald-800 dark:text-emerald-300">
-                  بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+                <p
+                  dir="rtl"
+                  className={`font-arabic text-2xl sm:text-3xl ${
+                    bismillahTajweedSegments
+                      ? 'text-stone-900 dark:text-stone-100'
+                      : 'text-emerald-800 dark:text-emerald-300'
+                  }`}
+                >
+                  {bismillahTajweedSegments
+                    ? bismillahTajweedSegments.map((seg, sIdx) => {
+                        const cls = getTajweedRuleClass(seg.rule);
+                        return cls ? (
+                          <span key={sIdx} className={cls}>
+                            {seg.text}
+                          </span>
+                        ) : (
+                          <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                        );
+                      })
+                    : 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'}
                 </p>
               </div>
             )}

@@ -42,14 +42,14 @@ export const TAJWEED_RULE_LEGEND: {
   {
     rule: 'qalqalah',
     labelBn: 'কলকলাহ (ق ط ب ج د)',
-    descBn: 'সাকিন অবস্থায় ধাক্কা বা প্রতিধ্বনি দিয়ে উচ্চারণ',
+    descBn: 'সাকিন বা আয়াত শেষে থামার সময় ধাক্কা দিয়ে উচ্চারণ',
     textClass: 'text-rose-700 dark:text-rose-400',
     swatchClass: 'bg-rose-600 dark:bg-rose-400',
   },
   {
     rule: 'madd',
-    labelBn: 'মাদ্দ (দীর্ঘ টান)',
-    descBn: '৩ থেকে ৬ আলিফ পরিমাণ টেনে পড়া',
+    labelBn: 'মাদ্দ (টানের হরফ ও চিহ্ন)',
+    descBn: '১ থেকে ৬ আলিফ পরিমাণ টেনে পড়া (লাযিম, আরিদ, মুত্তাসিল, খাড়া যবর)',
     textClass: 'text-amber-700 dark:text-amber-400',
     swatchClass: 'bg-amber-600 dark:bg-amber-400',
   },
@@ -75,7 +75,12 @@ const IKHFA_LETTERS = new Set([
 ]);
 const IDGHAM_LETTERS = new Set(['ي', 'ن', 'م', 'و', 'ل', 'ر']);
 const IZHAR_MUTLAQ_WORDS = new Set(['الدنيا', 'بنيان', 'صنوان', 'قنوان']);
+const HAMZA_LETTERS = new Set(['ء', 'أ', 'إ', 'ؤ', 'ئ', 'آ']);
 
+const FATHAH = '\u064E';
+const DAMMAH = '\u064F';
+const KASRAH = '\u0650';
+const DAGGER_ALIF = '\u0670';
 const SHADDAH = '\u0651';
 const SUKUN_PRIMARY = '\u0652';
 const SUKUN_UTHMANI = '\u06E1';
@@ -83,17 +88,33 @@ const MADDAH_ABOVE = '\u0653';
 const MADDAH_SMALL = '\u06E4';
 const SMALL_HIGH_MEEM = '\u06E2';
 const SMALL_LOW_MEEM = '\u06ED';
+const SILENT_ZERO_HIGH = '\u06DF';
+const SILENT_RECT_ZERO = '\u06E0';
 const TANWEEN_CHARS = new Set(['\u064B', '\u064C', '\u064D', '\u08F0', '\u08F1', '\u08F2']);
 const HARAKAH_CHARS = new Set([
-  '\u064E',
-  '\u064F',
-  '\u0650',
+  FATHAH,
+  DAMMAH,
+  KASRAH,
   '\u064B',
   '\u064C',
   '\u064D',
-  '\u0652',
-  '\u06E1',
-  '\u0670',
+  SUKUN_PRIMARY,
+  SUKUN_UTHMANI,
+  DAGGER_ALIF,
+]);
+const VOWEL_OR_SHADDAH_OR_HAMZA = new Set([
+  FATHAH,
+  DAMMAH,
+  KASRAH,
+  '\u064B',
+  '\u064C',
+  '\u064D',
+  '\u08F0',
+  '\u08F1',
+  '\u08F2',
+  SHADDAH,
+  '\u0654',
+  '\u0655',
 ]);
 
 function isCombiningArabicMark(ch: string): boolean {
@@ -112,6 +133,14 @@ interface ArabicUnit {
   marks: string;
   full: string;
   isSpace: boolean;
+}
+
+function isArabicLetterBase(ch: string): boolean {
+  return (ch >= '\u0621' && ch <= '\u064A') || ch === 'ٱ';
+}
+
+function isWaqfPauseBase(ch: string): boolean {
+  return ch >= '\u06D6' && ch <= '\u06DD';
 }
 
 function splitIntoArabicUnits(text: string): ArabicUnit[] {
@@ -170,17 +199,21 @@ function findNextSignificantLetter(
       crossedSpace = true;
       continue;
     }
-    // Skip silent Alif / Wasla / Waqf symbols when looking for the articulated next consonant
-    if (u.base === 'ا' && !u.marks.includes('\u064E') && !u.marks.includes('\u064F') && !u.marks.includes('\u0650')) {
+    if (isWaqfPauseBase(u.base)) {
+      return null;
+    }
+    // Skip silent Alif / Wasla when looking for the articulated next consonant
+    if (
+      u.base === 'ا' &&
+      !u.marks.includes(FATHAH) &&
+      !u.marks.includes(DAMMAH) &&
+      !u.marks.includes(KASRAH)
+    ) {
       continue;
     }
     if (u.base === 'ٱ') continue;
     if (u.base >= '\u0621' && u.base <= '\u064A') {
       return {letter: u.base, idx: i, crossedSpace};
-    }
-    if (u.base >= '\u06D6' && u.base <= '\u06DC') {
-      // Stop-sign symbol: do not carry assimilation across pause marks
-      return null;
     }
   }
   return null;
@@ -210,6 +243,66 @@ function isMeemSakinah(unit: ArabicUnit): boolean {
   return !hasAnyMark(unit.marks, HARAKAH_CHARS) && !unit.marks.includes(SHADDAH);
 }
 
+function isPureMaddLetter(units: ArabicUnit[], idx: number): boolean {
+  if (idx <= 0) return false;
+  const u = units[idx];
+  const prev = units[idx - 1];
+  if (prev.isSpace || !isArabicLetterBase(prev.base)) return false;
+  if (hasAnyMark(u.marks, VOWEL_OR_SHADDAH_OR_HAMZA)) return false;
+  if (u.marks.includes(SILENT_ZERO_HIGH) || u.marks.includes(SILENT_RECT_ZERO)) {
+    return false;
+  }
+
+  if (u.base === 'ا') {
+    if (u.marks.includes(SUKUN_PRIMARY) || u.marks.includes(SUKUN_UTHMANI)) return false;
+    if (prev.base === 'ا' || prev.base === 'ٱ' || prev.base === 'و') return false;
+    return prev.marks.includes(FATHAH);
+  }
+  if (u.base === 'ي') {
+    return prev.marks.includes(KASRAH);
+  }
+  if (u.base === 'و') {
+    return prev.marks.includes(DAMMAH);
+  }
+  return false;
+}
+
+function isPureLeenLetter(units: ArabicUnit[], idx: number): boolean {
+  if (idx <= 0) return false;
+  const u = units[idx];
+  const prev = units[idx - 1];
+  if (prev.isSpace || !isArabicLetterBase(prev.base)) return false;
+  if (u.base !== 'ي' && u.base !== 'و') return false;
+  if (hasAnyMark(u.marks, VOWEL_OR_SHADDAH_OR_HAMZA)) return false;
+  return (
+    prev.marks.includes(FATHAH) &&
+    (u.marks.includes(SUKUN_PRIMARY) || u.marks.includes(SUKUN_UTHMANI))
+  );
+}
+
+function findClauseStopIndices(units: ArabicUnit[]): number[] {
+  const stopIndices: number[] = [];
+  let lastLetterIdx = -1;
+
+  for (let i = 0; i < units.length; i += 1) {
+    const u = units[i];
+    if (isWaqfPauseBase(u.base)) {
+      if (lastLetterIdx >= 0) {
+        stopIndices.push(lastLetterIdx);
+        lastLetterIdx = -1;
+      }
+      continue;
+    }
+    if (isArabicLetterBase(u.base)) {
+      lastLetterIdx = i;
+    }
+  }
+  if (lastLetterIdx >= 0) {
+    stopIndices.push(lastLetterIdx);
+  }
+  return stopIndices;
+}
+
 export function parseTajweedSegments(arabic: string): TajweedSegment[] {
   if (!arabic) return [];
   const units = splitIntoArabicUnits(arabic);
@@ -219,7 +312,7 @@ export function parseTajweedSegments(arabic: string): TajweedSegment[] {
     const u = units[i];
     if (u.isSpace) continue;
 
-    // 1. Maddah (long elongation mark or Alif Maddah)
+    // 1. Explicit Maddah (long elongation mark or Alif Maddah)
     if (
       u.base === 'آ' ||
       u.marks.includes(MADDAH_ABOVE) ||
@@ -235,7 +328,34 @@ export function parseTajweedSegments(arabic: string): TajweedSegment[] {
       continue;
     }
 
-    // 3. Qalqalah: ق ط ب ج د with Sukun (never if Shaddah)
+    // 3. Dagger Alif (Khara Zabar) natural Madd
+    if (u.marks.includes(DAGGER_ALIF)) {
+      rules[i] = 'madd';
+      continue;
+    }
+
+    // 4. Madd Lazim (elongation followed by Shaddah/Sukun in same word) & Madd Muttasil/Munfasil (followed by Hamza)
+    if (isPureMaddLetter(units, i)) {
+      if (i + 1 < units.length && !units[i + 1].isSpace) {
+        const nextUnit = units[i + 1];
+        if (
+          isArabicLetterBase(nextUnit.base) &&
+          (nextUnit.marks.includes(SHADDAH) ||
+            nextUnit.marks.includes(SUKUN_PRIMARY) ||
+            nextUnit.marks.includes(SUKUN_UTHMANI))
+        ) {
+          rules[i] = 'madd';
+          continue;
+        }
+      }
+      const nextArticulated = findNextSignificantLetter(units, i);
+      if (nextArticulated && HAMZA_LETTERS.has(nextArticulated.letter)) {
+        rules[i] = 'madd';
+        continue;
+      }
+    }
+
+    // 5. Qalqalah: ق ط ب ج د with Sukun (never if Shaddah mid-word)
     if (
       QALQALAH_LETTERS.has(u.base) &&
       !u.marks.includes(SHADDAH) &&
@@ -245,15 +365,11 @@ export function parseTajweedSegments(arabic: string): TajweedSegment[] {
       continue;
     }
 
-    // 4. Iqlab marker directly on Noon/Tanween (small meem \u06E2 or \u06ED)
-    if (u.marks.includes(SMALL_HIGH_MEEM) || u.marks.includes(SMALL_LOW_MEEM)) {
-      rules[i] = 'ikhfa';
-      continue;
-    }
-
-    // 5. Noon Sakinah or Tanween rules (Iqlab, Ikhfa, Idgham)
+    // 6. Noon Sakinah or Tanween rules (Iqlab, Ikhfa, Idgham)
     const isTanween = hasAnyMark(u.marks, TANWEEN_CHARS);
-    if (isTanween || isNoonSakinah(u)) {
+    const hasIqlabMeem =
+      u.marks.includes(SMALL_HIGH_MEEM) || u.marks.includes(SMALL_LOW_MEEM);
+    if (isTanween || isNoonSakinah(u) || hasIqlabMeem) {
       const next = findNextSignificantLetter(units, i);
       if (next) {
         if (next.letter === 'ب') {
@@ -272,10 +388,13 @@ export function parseTajweedSegments(arabic: string): TajweedSegment[] {
           rules[i] = 'idgham';
           continue;
         }
+      } else if (hasIqlabMeem) {
+        rules[i] = 'ikhfa';
+        continue;
       }
     }
 
-    // 6. Meem Sakinah rules (Ikhfa Shafawi before ب, Idgham Shafawi before م)
+    // 8. Meem Sakinah rules (Ikhfa Shafawi before ب, Idgham Shafawi before م)
     if (isMeemSakinah(u)) {
       const next = findNextSignificantLetter(units, i);
       if (next) {
@@ -286,6 +405,29 @@ export function parseTajweedSegments(arabic: string): TajweedSegment[] {
         if (next.letter === 'م' && next.crossedSpace) {
           rules[i] = 'idgham';
           continue;
+        }
+      }
+    }
+  }
+
+  // 9. Waqf / End-of-Ayah rules: Qalqalah on stopped letter & Madd Arid lis-Sukun / Madd Leen
+  const stopIndices = findClauseStopIndices(units);
+  for (const stopIdx of stopIndices) {
+    const stopUnit = units[stopIdx];
+    const isSilentTrailingAlif =
+      stopUnit.base === 'ا' && !hasAnyMark(stopUnit.marks, HARAKAH_CHARS);
+
+    if (!isSilentTrailingAlif) {
+      if (QALQALAH_LETTERS.has(stopUnit.base) && rules[stopIdx] === 'normal') {
+        rules[stopIdx] = 'qalqalah';
+      }
+      if (stopIdx - 1 >= 0 && !units[stopIdx - 1].isSpace) {
+        const prevIdx = stopIdx - 1;
+        if (
+          rules[prevIdx] === 'normal' &&
+          (isPureMaddLetter(units, prevIdx) || isPureLeenLetter(units, prevIdx))
+        ) {
+          rules[prevIdx] = 'madd';
         }
       }
     }

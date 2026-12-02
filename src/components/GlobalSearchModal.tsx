@@ -50,6 +50,7 @@ export interface GlobalSearchNavigateOptions {
   surahId?: number;
   ayah?: number;
   searchQuery?: string;
+  subTab?: 'quiz' | 'hadith';
 }
 
 interface GlobalSearchModalProps {
@@ -603,6 +604,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           title: h.bangla.slice(0, 95) + (h.bangla.length > 95 ? '...' : ''),
           subtitle: `${h.collection} · ${h.grade} · ${h.reference}`,
           tab: 'quizhadith',
+          navOptions: {
+            subTab: 'hadith',
+            searchQuery: h.bangla.slice(0, 45),
+          },
           icon: <HelpCircle className="w-4 h-4" />,
         });
       }
