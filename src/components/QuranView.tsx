@@ -50,18 +50,26 @@ import {
   isNativeQuranPlayerSupported,
   loadQuranAudioLanguageMode,
   loadQuranKeepScreenOn,
+  loadQuranTajweedEnabled,
   NativePlayerPhase,
   NativeQuranPlayerState,
   prefetchWebBanglaChunks,
   QuranAudioLanguageMode,
   saveQuranAudioLanguageMode,
   saveQuranKeepScreenOn,
+  saveQuranTajweedEnabled,
   speakWebBengaliText,
   splitBengaliTtsChunks,
   stopWebBengaliSpeech,
   subscribeNativeQuranPlayerState,
   updateWebMediaSession,
 } from '../utils/quranAudioBridge';
+import {
+  getTajweedRuleClass,
+  parseTajweedSegments,
+  TAJWEED_RULE_LEGEND,
+  TajweedSegment,
+} from '../utils/tajweedParser';
 import {QuranPlannerPanel} from './QuranPlannerPanel';
 
 interface QuranViewProps {
@@ -143,6 +151,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const [jumpAyahInput, setJumpAyahInput] = useState('');
   const [fontSize, setFontSize] = useState<number>(26);
   const [showTransliteration, setShowTransliteration] = useState(true);
+  const [tajweedEnabled, setTajweedEnabled] = useState<boolean>(() =>
+    loadQuranTajweedEnabled()
+  );
   const [bookmarks, setBookmarks] = useState<number[]>(() => {
     try {
       const saved = localStorage.getItem('noor_quran_bookmarks');
@@ -218,6 +229,24 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const isNativePlayer = useMemo(() => isNativeQuranPlayerSupported(), []);
   const [nativeStreamActive, setNativeStreamActive] = useState(false);
 
+  // Hifz / Memorization Ayah Range Loop state
+  const [hifzLoopOpen, setHifzLoopOpen] = useState(false);
+  const [hifzLoopEnabled, setHifzLoopEnabled] = useState(false);
+  const [hifzLoopStart, setHifzLoopStart] = useState<number>(1);
+  const [hifzLoopEnd, setHifzLoopEnd] = useState<number>(5);
+  const [hifzAyahRepeat, setHifzAyahRepeat] = useState<number>(3);
+  const [hifzRangeRepeat, setHifzRangeRepeat] = useState<number>(3);
+  const [hifzAyahRepIndex, setHifzAyahRepIndex] = useState<number>(1);
+  const [hifzRangeCycleIndex, setHifzRangeCycleIndex] = useState<number>(1);
+
+  const hifzLoopEnabledRef = useRef<boolean>(hifzLoopEnabled);
+  const hifzLoopStartRef = useRef<number>(hifzLoopStart);
+  const hifzLoopEndRef = useRef<number>(hifzLoopEnd);
+  const hifzAyahRepeatRef = useRef<number>(hifzAyahRepeat);
+  const hifzRangeRepeatRef = useRef<number>(hifzRangeRepeat);
+  const hifzAyahRepIndexRef = useRef<number>(1);
+  const hifzRangeCycleIndexRef = useRef<number>(1);
+
   const clearBanglaPauseTimer = useCallback(() => {
     if (banglaPauseTimerRef.current !== null) {
       window.clearTimeout(banglaPauseTimerRef.current);
@@ -246,6 +275,26 @@ export const QuranView: React.FC<QuranViewProps> = ({
   useEffect(() => {
     repeatModeRef.current = repeatMode;
   }, [repeatMode]);
+
+  useEffect(() => {
+    hifzLoopEnabledRef.current = hifzLoopEnabled;
+  }, [hifzLoopEnabled]);
+
+  useEffect(() => {
+    hifzLoopStartRef.current = hifzLoopStart;
+  }, [hifzLoopStart]);
+
+  useEffect(() => {
+    hifzLoopEndRef.current = hifzLoopEnd;
+  }, [hifzLoopEnd]);
+
+  useEffect(() => {
+    hifzAyahRepeatRef.current = hifzAyahRepeat;
+  }, [hifzAyahRepeat]);
+
+  useEffect(() => {
+    hifzRangeRepeatRef.current = hifzRangeRepeat;
+  }, [hifzRangeRepeat]);
 
   // Track visibility so Screen Wake Lock only applies while user is actively viewing the Quran reader
   useEffect(() => {
@@ -401,6 +450,29 @@ export const QuranView: React.FC<QuranViewProps> = ({
     return currentSurah.verses || [];
   }, [currentSurah, loadedVersesMap]);
 
+  const tajweedMap = useMemo(() => {
+    if (!tajweedEnabled || displayedVerses.length === 0) return null;
+    const map = new Map<number, TajweedSegment[]>();
+    for (const v of displayedVerses) {
+      map.set(v.numberInSurah, parseTajweedSegments(v.arabic));
+    }
+    return map;
+  }, [tajweedEnabled, displayedVerses]);
+
+  const ayahNumbersList = useMemo(
+    () => Array.from({length: currentSurah.totalAyahs}, (_, i) => i + 1),
+    [currentSurah.totalAyahs]
+  );
+
+  const normalizedHifzStart = Math.max(
+    1,
+    Math.min(hifzLoopStart, hifzLoopEnd, currentSurah.totalAyahs)
+  );
+  const normalizedHifzEnd = Math.min(
+    currentSurah.totalAyahs,
+    Math.max(hifzLoopStart, hifzLoopEnd)
+  );
+
   const isPartialFallback =
     !versesLoading &&
     displayedVerses.length > 0 &&
@@ -501,6 +573,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
     banglaTtsChunksRef.current = [];
     banglaTtsChunkIndexRef.current = 0;
     lastNativeScrolledAyahRef.current = null;
+    hifzAyahRepIndexRef.current = 1;
+    hifzRangeCycleIndexRef.current = 1;
+    setHifzAyahRepIndex(1);
+    setHifzRangeCycleIndex(1);
     stopWebBengaliSpeech();
     const aAudio = ayahAudioRef.current;
     if (aAudio) {
@@ -548,6 +624,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
         setPlayingAyahNum(nextAyahNum);
         setAyahAudioBuffering(Boolean(state.isBuffering));
         setAyahAudioPhase(nextPhase);
+        if (typeof state.ayahRepeatIndex === 'number' && state.ayahRepeatIndex >= 1) {
+          hifzAyahRepIndexRef.current = state.ayahRepeatIndex;
+          setHifzAyahRepIndex(state.ayahRepeatIndex);
+        }
+        if (typeof state.rangeLoopIndex === 'number' && state.rangeLoopIndex >= 1) {
+          hifzRangeCycleIndexRef.current = state.rangeLoopIndex;
+          setHifzRangeCycleIndex(state.rangeLoopIndex);
+        }
         if (state.error) setAyahAudioError(state.error);
         if (state.ttsWarning) setTtsNotice(state.ttsWarning);
         if (nextAyahNum && state.surahId === currentSurah.id) {
@@ -569,7 +653,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
           state.completionSeq !== lastHandledCompletionSeqRef.current
         ) {
           lastHandledCompletionSeqRef.current = state.completionSeq;
-          if (autoPlayNextAyahRef.current && repeatModeRef.current !== 'off') {
+          if (!hifzLoopEnabledRef.current && autoPlayNextAyahRef.current && repeatModeRef.current !== 'off') {
             if (repeatModeRef.current === 'one') {
               setPendingAutoPlayTarget({surahId: state.surahId || currentSurah.id, ayahNum: 1});
             } else {
@@ -706,7 +790,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     playbackRate,
   ]);
 
-  // Reset ayah audio & expanded tafsirs when surah changes (unless native player owns that surah)
+  // Reset ayah audio, Hifz range bounds & expanded tafsirs when surah changes
   const prevSurahIdRef = useRef<number>(currentSurah.id);
   useEffect(() => {
     if (prevSurahIdRef.current !== currentSurah.id) {
@@ -717,8 +801,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setAyahAudioError(null);
       setTtsNotice(null);
       setExpandedTafsirAyahs({});
+      setHifzLoopStart(1);
+      setHifzLoopEnd(Math.min(5, currentSurah.totalAyahs));
+      hifzAyahRepIndexRef.current = 1;
+      hifzRangeCycleIndexRef.current = 1;
+      setHifzAyahRepIndex(1);
+      setHifzRangeCycleIndex(1);
     }
-  }, [currentSurah.id, isNativePlayer, stopAyahAudio]);
+  }, [currentSurah.id, currentSurah.totalAyahs, isNativePlayer, stopAyahAudio]);
 
   // Reload stream when surah or reciter changes
   useEffect(() => {
@@ -786,10 +876,22 @@ export const QuranView: React.FC<QuranViewProps> = ({
   }, [volume, isMuted]);
 
   const playSingleAyah = useCallback(
-    async (ayahNum: number, scrollIntoView = false, forcePlay = false) => {
+    async (
+      ayahNum: number,
+      scrollIntoView = false,
+      forcePlay = false,
+      preserveHifzProgress = false
+    ) => {
       if (playingAyahNum === ayahNum && !scrollIntoView && !forcePlay) {
         stopAyahAudio();
         return;
+      }
+
+      if (!preserveHifzProgress) {
+        hifzAyahRepIndexRef.current = 1;
+        hifzRangeCycleIndexRef.current = 1;
+        setHifzAyahRepIndex(1);
+        setHifzRangeCycleIndex(1);
       }
 
       // Pause full-surah stream if active
@@ -802,11 +904,22 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setTtsNotice(null);
 
       const includeBangla = audioLanguageModeRef.current === 'arabic_and_bangla';
+      const loopActive = hifzLoopEnabledRef.current;
+      const rangeStart = Math.max(
+        1,
+        Math.min(hifzLoopStartRef.current, hifzLoopEndRef.current, currentSurah.totalAyahs)
+      );
+      const rangeEnd = Math.min(
+        currentSurah.totalAyahs,
+        Math.max(hifzLoopStartRef.current, hifzLoopEndRef.current)
+      );
+      const targetAyahNum =
+        loopActive && (ayahNum < rangeStart || ayahNum > rangeEnd) ? rangeStart : ayahNum;
 
       // Native Android Service handles Arabic + Bengali TTS + MediaStyle Lock-Screen Notification
       const nativePlugin = getNativeQuranPlayerPlugin();
       if (nativePlugin?.playAyahPlaylist) {
-        const versesToQueue: SurahVerse[] =
+        const allVersesToQueue: SurahVerse[] =
           displayedVerses.length > 0
             ? displayedVerses
             : Array.from({length: currentSurah.totalAyahs}, (_, i) => ({
@@ -816,23 +929,30 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 bengali: '',
               }));
 
+        const versesToQueue = loopActive
+          ? allVersesToQueue.filter(
+              (v) => v.numberInSurah >= rangeStart && v.numberInSurah <= rangeEnd
+            )
+          : allVersesToQueue;
+
+        const safeQueue = versesToQueue.length > 0 ? versesToQueue : allVersesToQueue;
         const startIdx = Math.max(
           0,
-          versesToQueue.findIndex((v) => v.numberInSurah === ayahNum)
+          safeQueue.findIndex((v) => v.numberInSurah === targetAyahNum)
         );
-        const tracks = versesToQueue.map((v) => ({
+        const tracks = safeQueue.map((v) => ({
           ayahNum: v.numberInSurah,
           arabicAudioUrl: getAyahAudioUrl(currentSurah.id, v.numberInSurah, reciterId),
           banglaText: v.bengali || '',
         }));
 
-        setPlayingAyahNum(ayahNum);
+        setPlayingAyahNum(targetAyahNum);
         setAyahAudioBuffering(true);
         setAyahAudioPhase('arabic');
 
         if (scrollIntoView) {
           document
-            .getElementById(`quran-ayah-${ayahNum}`)
+            .getElementById(`quran-ayah-${targetAyahNum}`)
             ?.scrollIntoView({behavior: 'smooth', block: 'center'});
         }
 
@@ -843,14 +963,16 @@ export const QuranView: React.FC<QuranViewProps> = ({
             reciterNameBn: activeReciter.nameBn,
             startIndex: startIdx,
             includeBangla,
-            autoAdvance: autoPlayNextAyahRef.current,
+            autoAdvance: loopActive ? true : autoPlayNextAyahRef.current,
             repeatMode: repeatModeRef.current,
+            ayahRepeatCount: loopActive ? hifzAyahRepeatRef.current : 1,
+            rangeRepeatCount: loopActive ? hifzRangeRepeatRef.current : 1,
             playbackRate,
             tracks,
           });
         } catch {
           setAyahAudioError(
-            `আয়াত ${toBengaliDigits(ayahNum)}-এর প্লেয়ার চালু করা যায়নি।`
+            `আয়াত ${toBengaliDigits(targetAyahNum)}-এর প্লেয়ার চালু করা যায়নি।`
           );
           setPlayingAyahNum(null);
           setAyahAudioPhase('idle');
@@ -872,20 +994,20 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
       // Pre-fetch current & next ayah Bengali TTS blobs while Arabic recites for seamless voice playback
       if (includeBangla) {
-        const curVerse = displayedVerses.find((v) => v.numberInSurah === ayahNum);
+        const curVerse = displayedVerses.find((v) => v.numberInSurah === targetAyahNum);
         if (curVerse?.bengali) {
           prefetchWebBanglaChunks(splitBengaliTtsChunks(curVerse.bengali, 175));
         }
-        const nextVerse = displayedVerses.find((v) => v.numberInSurah === ayahNum + 1);
+        const nextVerse = displayedVerses.find((v) => v.numberInSurah === targetAyahNum + 1);
         if (nextVerse?.bengali) {
           prefetchWebBanglaChunks(splitBengaliTtsChunks(nextVerse.bengali, 175));
         }
       }
 
-      const url = getAyahAudioUrl(currentSurah.id, ayahNum, reciterId);
-      playingAyahNumRef.current = ayahNum;
+      const url = getAyahAudioUrl(currentSurah.id, targetAyahNum, reciterId);
+      playingAyahNumRef.current = targetAyahNum;
       ayahAudioPhaseRef.current = 'arabic';
-      setPlayingAyahNum(ayahNum);
+      setPlayingAyahNum(targetAyahNum);
       setAyahAudioBuffering(true);
       setAyahAudioPhase('arabic');
       ayahAudio.src = url;
@@ -894,13 +1016,13 @@ export const QuranView: React.FC<QuranViewProps> = ({
       ayahAudio.muted = isMuted;
 
       if (scrollIntoView) {
-        scrollToAyahCard(ayahNum);
+        scrollToAyahCard(targetAyahNum);
       }
 
       saveLastReadPosition({
         surahId: currentSurah.id,
         surahNameBn: currentSurah.nameBn,
-        ayah: ayahNum,
+        ayah: targetAyahNum,
         totalAyahs: currentSurah.totalAyahs,
       });
 
@@ -909,7 +1031,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       } catch (err) {
         if ((err as DOMException)?.name !== 'AbortError') {
           setAyahAudioError(
-            `আয়াত ${toBengaliDigits(ayahNum)}-এর অডিও লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।`
+            `আয়াত ${toBengaliDigits(targetAyahNum)}-এর অডিও লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।`
           );
           playingAyahNumRef.current = null;
           ayahAudioPhaseRef.current = 'idle';
@@ -942,6 +1064,49 @@ export const QuranView: React.FC<QuranViewProps> = ({
       banglaTtsChunksRef.current = [];
       banglaTtsChunkIndexRef.current = 0;
       if (ayahSessionTokenRef.current !== sessionToken) return;
+
+      if (hifzLoopEnabledRef.current) {
+        const rangeStart = Math.max(
+          1,
+          Math.min(hifzLoopStartRef.current, hifzLoopEndRef.current, currentSurah.totalAyahs)
+        );
+        const rangeEnd = Math.min(
+          currentSurah.totalAyahs,
+          Math.max(hifzLoopStartRef.current, hifzLoopEndRef.current)
+        );
+        const ayahTarget = hifzAyahRepeatRef.current; // 0 = infinite
+        if (ayahTarget === 0 || hifzAyahRepIndexRef.current < ayahTarget) {
+          hifzAyahRepIndexRef.current += 1;
+          setHifzAyahRepIndex(hifzAyahRepIndexRef.current);
+          void playSingleAyah(endedAyah, true, true, true);
+          return;
+        }
+        hifzAyahRepIndexRef.current = 1;
+        setHifzAyahRepIndex(1);
+
+        if (endedAyah < rangeEnd) {
+          void playSingleAyah(endedAyah + 1, true, true, true);
+          return;
+        }
+
+        const rangeTarget = hifzRangeRepeatRef.current; // 0 = infinite
+        if (rangeTarget === 0 || hifzRangeCycleIndexRef.current < rangeTarget) {
+          hifzRangeCycleIndexRef.current += 1;
+          setHifzRangeCycleIndex(hifzRangeCycleIndexRef.current);
+          void playSingleAyah(rangeStart, true, true, true);
+          return;
+        }
+
+        hifzRangeCycleIndexRef.current = 1;
+        setHifzRangeCycleIndex(1);
+        playingAyahNumRef.current = null;
+        ayahAudioPhaseRef.current = 'idle';
+        setPlayingAyahNum(null);
+        setAyahAudioBuffering(false);
+        setAyahAudioPhase('idle');
+        return;
+      }
+
       if (autoPlayNextAyahRef.current && endedAyah < currentSurah.totalAyahs) {
         const nextAyah = endedAyah + 1;
         void playSingleAyah(nextAyah, true, true);
@@ -1274,16 +1439,17 @@ export const QuranView: React.FC<QuranViewProps> = ({
   };
 
   const togglePlay = async () => {
-    // If Bengali translation mode is active and user clicks main Play, run ayah-by-ayah playback
-    if (audioLanguageMode === 'arabic_and_bangla') {
+    // If Hifz Ayah Loop or Bengali translation mode is active and user clicks main Play, run ayah-by-ayah playback
+    if (hifzLoopEnabled || audioLanguageMode === 'arabic_and_bangla') {
       if (playingAyahNum !== null) {
         stopAyahAudio();
         return;
       }
-      const startAyah =
-        resumeState?.lastReadSurahId === currentSurah.id &&
-        resumeState.lastReadAyah > 0 &&
-        resumeState.lastReadAyah <= currentSurah.totalAyahs
+      const startAyah = hifzLoopEnabled
+        ? normalizedHifzStart
+        : resumeState?.lastReadSurahId === currentSurah.id &&
+            resumeState.lastReadAyah > 0 &&
+            resumeState.lastReadAyah <= currentSurah.totalAyahs
           ? resumeState.lastReadAyah
           : 1;
       await playSingleAyah(startAyah, true, true);
@@ -1738,6 +1904,22 @@ export const QuranView: React.FC<QuranViewProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  onClick={() => {
+                    const next = !tajweedEnabled;
+                    setTajweedEnabled(next);
+                    saveQuranTajweedEnabled(next);
+                  }}
+                  className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                    tajweedEnabled
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                      : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-emerald-950/40'
+                  }`}
+                >
+                  তাজবিদ রঙ: {tajweedEnabled ? 'চালু' : 'বন্ধ'}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowTransliteration(!showTransliteration)}
                   className="min-h-[40px] px-3 rounded-xl text-xs font-medium border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
                 >
@@ -2124,10 +2306,17 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 </div>
 
                 {playingAyahNum !== null && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      চলছে: আয়াত {toBengaliDigits(playingAyahNum)}
-                      {ayahAudioPhase === 'bangla' ? ' (বাংলা অনুবাদ)' : ''}
+                      {hifzLoopEnabled ? 'মুখস্থ লুপ: ' : 'চলছে: '}আয়াত {toBengaliDigits(playingAyahNum)}
+                      {hifzLoopEnabled
+                        ? ` (${toBengaliDigits(hifzAyahRepIndex)}/${
+                            hifzAyahRepeat === 0 ? '∞' : toBengaliDigits(hifzAyahRepeat)
+                          } বার · চক্র ${toBengaliDigits(hifzRangeCycleIndex)}/${
+                            hifzRangeRepeat === 0 ? '∞' : toBengaliDigits(hifzRangeRepeat)
+                          })`
+                        : ''}
+                      {ayahAudioPhase === 'bangla' ? ' · বাংলা অনুবাদ' : ''}
                     </span>
                     <button
                       type="button"
@@ -2136,6 +2325,171 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     >
                       থামান
                     </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Hifz / Memorization Ayah Range Loop Control Panel */}
+              <div className="rounded-xl border border-stone-200/90 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] overflow-hidden">
+                <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHifzLoopOpen((v) => !v)}
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+                  >
+                    <Repeat className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                    <span>
+                      হিফজ / মুখস্থ লুপ (আয়াত {toBengaliDigits(normalizedHifzStart)}–
+                      {toBengaliDigits(normalizedHifzEnd)})
+                    </span>
+                    <span className="text-[11px] font-normal text-stone-500 dark:text-stone-400">
+                      {hifzLoopOpen ? '▲' : '▼'}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !hifzLoopEnabled;
+                        setHifzLoopEnabled(next);
+                        hifzLoopEnabledRef.current = next;
+                        if (!hifzLoopOpen && next) setHifzLoopOpen(true);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                        hifzLoopEnabled
+                          ? 'bg-emerald-700 border-emerald-700 text-white'
+                          : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {hifzLoopEnabled ? 'লুপ চালু আছে' : 'লুপ চালু করুন'}
+                    </button>
+                  </div>
+                </div>
+
+                {hifzLoopOpen && (
+                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-stone-100 dark:border-emerald-950/60 space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                          শুরুর আয়াত
+                        </span>
+                        <select
+                          value={normalizedHifzStart}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setHifzLoopStart(val);
+                            if (val > hifzLoopEnd) setHifzLoopEnd(val);
+                          }}
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-800 dark:text-stone-200 tabular-nums"
+                        >
+                          {ayahNumbersList.map((n) => (
+                            <option key={n} value={n}>
+                              আয়াত {toBengaliDigits(n)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                          শেষ আয়াত
+                        </span>
+                        <select
+                          value={normalizedHifzEnd}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setHifzLoopEnd(val);
+                            if (val < hifzLoopStart) setHifzLoopStart(val);
+                          }}
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-800 dark:text-stone-200 tabular-nums"
+                        >
+                          {ayahNumbersList
+                            .filter((n) => n >= normalizedHifzStart)
+                            .map((n) => (
+                              <option key={n} value={n}>
+                                আয়াত {toBengaliDigits(n)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 block">
+                        প্রতিটি আয়াত কতবার পুনরাবৃত্তি হবে
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([1, 2, 3, 5, 7, 10, 0] as const).map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => setHifzAyahRepeat(cnt)}
+                            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
+                              hifzAyahRepeat === cnt
+                                ? 'bg-emerald-700 border-emerald-700 text-white'
+                                : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+                            }`}
+                          >
+                            {cnt === 0 ? 'অসীম (∞)' : `${toBengaliDigits(cnt)} বার`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 block">
+                        নির্বাচিত সম্পূর্ণ অংশ ({toBengaliDigits(normalizedHifzStart)}–
+                        {toBengaliDigits(normalizedHifzEnd)}) মোট কত চক্র ঘুরবে
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([1, 3, 5, 0] as const).map((cyc) => (
+                          <button
+                            key={cyc}
+                            type="button"
+                            onClick={() => setHifzRangeRepeat(cyc)}
+                            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
+                              hifzRangeRepeat === cyc
+                                ? 'bg-emerald-700 border-emerald-700 text-white'
+                                : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+                            }`}
+                          >
+                            {cyc === 0 ? 'অসীম (∞)' : `${toBengaliDigits(cyc)} চক্র`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                        মুখস্থ করার সময় শুধু আরবি রাখলে দ্রুত পুনরাবৃত্তি হয়; লক-স্ক্রিনেও কাজ করবে।
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (playingAyahNum !== null && hifzLoopEnabled) {
+                            stopAyahAudio();
+                            return;
+                          }
+                          setHifzLoopEnabled(true);
+                          hifzLoopEnabledRef.current = true;
+                          void playSingleAyah(normalizedHifzStart, true, true);
+                        }}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                      >
+                        {playingAyahNum !== null && hifzLoopEnabled ? (
+                          <>
+                            <Pause className="w-3.5 h-3.5" />
+                            <span>লুপ থামান</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3.5 h-3.5" />
+                            <span>মুখস্থ লুপ শুরু করুন</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2266,6 +2620,36 @@ export const QuranView: React.FC<QuranViewProps> = ({
             </div>
           )}
 
+          {/* Tajweed Rule Color Legend */}
+          {tajweedEnabled && displayedVerses.length > 0 && (
+            <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] px-4 py-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-stone-800 dark:text-stone-200">
+                  তাজবিদ কালার গাইড (সহীহ তিলাওয়াত সহায়িকা)
+                </span>
+                <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                  আরবি হরফের রঙ অনুযায়ী গুন্নাহ, ইখফা, ইদগাম, কলকলাহ ও মাদ্দ চিনুন
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5 text-xs">
+                {TAJWEED_RULE_LEGEND.map((item) => (
+                  <div key={item.rule} className="flex items-start gap-2">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 mt-1 ${item.swatchClass}`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 leading-snug">
+                      <span className={`font-semibold ${item.textClass}`}>{item.labelBn}</span>
+                      <span className="text-stone-500 dark:text-stone-400 text-[11px] ml-1.5">
+                        — {item.descBn}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Verses List */}
           <div className="space-y-3">
             {currentSurah.id !== 1 && currentSurah.id !== 9 && displayedVerses.length > 0 && (
@@ -2282,6 +2666,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 resumeState?.lastReadAyah === verse.numberInSurah;
               const isHighlighted = highlightedAyah === verse.numberInSurah;
               const isAyahPlaying = playingAyahNum === verse.numberInSurah;
+              const isInHifzRange =
+                hifzLoopEnabled &&
+                verse.numberInSurah >= normalizedHifzStart &&
+                verse.numberInSurah <= normalizedHifzEnd;
+              const tajweedSegments = tajweedMap?.get(verse.numberInSurah);
               const isTafsirOpen = Boolean(expandedTafsirAyahs[verse.numberInSurah]);
               const tafsirKey = `${tafsirSource}:${currentSurah.id}:${verse.numberInSurah}`;
               const tafsirEntry = tafsirCache[tafsirKey];
@@ -2298,15 +2687,18 @@ export const QuranView: React.FC<QuranViewProps> = ({
                       ? 'border-emerald-600 ring-2 ring-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/45'
                       : isHighlighted
                         ? 'border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/30'
-                        : isResumePoint
-                          ? 'border-emerald-400/80 dark:border-emerald-700 bg-white dark:bg-[#121C19]'
-                          : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+                        : isInHifzRange
+                          ? 'border-amber-300/90 dark:border-amber-800/70 bg-amber-50/25 dark:bg-amber-950/15'
+                          : isResumePoint
+                            ? 'border-emerald-400/80 dark:border-emerald-700 bg-white dark:bg-[#121C19]'
+                            : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
                     <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
                       <BookOpen className="w-3.5 h-3.5" />
                       সূরা {currentSurah.nameBn} · আয়াত {toBengaliDigits(verse.numberInSurah)}
+                      {isInHifzRange ? ' · মুখস্থ অংশ' : ''}
                     </span>
 
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -2384,7 +2776,18 @@ export const QuranView: React.FC<QuranViewProps> = ({
                     className="font-arabic text-right text-stone-900 dark:text-stone-100 leading-[2.2]"
                     style={{fontSize: `${fontSize}px`}}
                   >
-                    {verse.arabic}
+                    {tajweedSegments
+                      ? tajweedSegments.map((seg, sIdx) => {
+                          const cls = getTajweedRuleClass(seg.rule);
+                          return cls ? (
+                            <span key={sIdx} className={cls}>
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                          );
+                        })
+                      : verse.arabic}
                   </p>
                   {showTransliteration && verse.transliteration && (
                     <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">

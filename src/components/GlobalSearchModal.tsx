@@ -7,6 +7,7 @@ import {
   Calendar,
   Clock,
   Compass,
+  GraduationCap,
   HandHeart,
   Heart,
   HelpCircle,
@@ -125,6 +126,13 @@ const APP_TOOLS_INDEX: {
     subtitle: 'ইসলামী মীরাস ও সম্পত্তি বণ্টন হিসাব',
     keywords: 'ফারায়েজ উত্তরাধিকার মীরাস ওয়ারিশ সম্পত্তি বণ্টন faraid inheritance',
     icon: <Scale className="w-4 h-4" />,
+  },
+  {
+    id: 'qaida',
+    title: 'নূরানি ক্বায়দা ও মাখরাজ শিক্ষা',
+    subtitle: 'আরবি ২৯ হরফ, হরকত, তাজবিদ ও ১৭টি মাখরাজ উচ্চারণ',
+    keywords: 'নূরানি ক্বায়দা মাখরাজ আরবি হরফ তাজবিদ আলিফ বা qaida makhraj tajweed',
+    icon: <GraduationCap className="w-4 h-4" />,
   },
   {
     id: 'salahguide',
@@ -580,15 +588,20 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     for (const h of HADITH_COLLECTION) {
       if (
         h.bangla.toLowerCase().includes(q) ||
+        h.arabic.includes(q) ||
         h.category.toLowerCase().includes(q) ||
-        h.reference.toLowerCase().includes(q)
+        h.narrator.toLowerCase().includes(q) ||
+        h.collection.toLowerCase().includes(q) ||
+        h.grade.toLowerCase().includes(q) ||
+        h.reference.toLowerCase().includes(q) ||
+        h.lessonBn.toLowerCase().includes(q)
       ) {
         items.push({
           id: `hadith-${h.id}`,
           group: 'knowledge',
           badge: `হাদীস · ${h.category}`,
           title: h.bangla.slice(0, 95) + (h.bangla.length > 95 ? '...' : ''),
-          subtitle: h.reference,
+          subtitle: `${h.collection} · ${h.grade} · ${h.reference}`,
           tab: 'quizhadith',
           icon: <HelpCircle className="w-4 h-4" />,
         });

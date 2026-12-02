@@ -14,6 +14,7 @@ import {
   Coins,
   Compass,
   Flame,
+  GraduationCap,
   HandHeart,
   HelpCircle,
   History,
@@ -1109,6 +1110,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {[
               {
+                id: 'qaida' as AppTab,
+                title: 'নূরানি ক্বায়দা ও মাখরাজ',
+                subtitle: 'আরবি হরফ, হরকত ও উচ্চারণ',
+                icon: <GraduationCap className="w-5 h-5" />,
+                accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
+              {
                 id: 'asmaulhusna' as AppTab,
                 title: 'আল্লাহর ৯৯ নাম',
                 subtitle: 'অর্থ ও অডিও উচ্চারণ',
@@ -1132,7 +1140,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {
                 id: 'quizhadith' as AppTab,
                 title: 'কুইজ ও হাদিস',
-                subtitle: 'প্রশ্নোত্তর ও লিডারবোর্ড',
+                subtitle: '৪২টি বিষয়ভিত্তিক সহীহ হাদিস ও কুইজ',
                 icon: <HelpCircle className="w-5 h-5" />,
                 accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
               },

@@ -10,6 +10,7 @@ import {
   Clock,
   Coins,
   Compass,
+  GraduationCap,
   HandHeart,
   HelpCircle,
   Image as ImageIcon,
@@ -45,6 +46,7 @@ import {IslamicCalendarView} from './components/IslamicCalendarView';
 import {IslamicCardMakerView} from './components/IslamicCardMakerView';
 import {MasailView} from './components/MasailView';
 import {MosqueFinderView} from './components/MosqueFinderView';
+import {NooraniQaidaView} from './components/NooraniQaidaView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
 import {PrayerTimesView} from './components/PrayerTimesView';
@@ -1045,6 +1047,7 @@ export default function App() {
     {id: 'prayers', label: 'নামাজের সময়', icon: <Clock className="w-4 h-4" />},
     {id: 'qibla', label: 'কিবলা কম্পাস', icon: <Compass className="w-4 h-4" />},
     {id: 'quran', label: 'কুরআন তিলাওয়াত', icon: <BookOpen className="w-4 h-4" />},
+    {id: 'qaida', label: 'নূরানি ক্বায়দা ও মাখরাজ', icon: <GraduationCap className="w-4 h-4" />},
     {id: 'tasbih', label: 'জিকির ও তাসবিহ', icon: <RotateCw className="w-4 h-4" />},
     {id: 'adhkar', label: 'সকাল-সন্ধ্যার আযকার', icon: <Sunrise className="w-4 h-4" />},
     {id: 'duas', label: 'প্রতিদিনের দোয়া', icon: <HandHeart className="w-4 h-4" />},
@@ -1377,6 +1380,8 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'qaida' && <NooraniQaidaView />}
+
           {activeTab === 'tasbih' && <TasbihView timeZone={currentCity.timeZone} />}
 
           {activeTab === 'adhkar' && (
@@ -1422,7 +1427,11 @@ export default function App() {
 
           {activeTab === 'salahguide' && <SalahGuideView />}
 
-          {activeTab === 'quizhadith' && <QuizAndHadithView />}
+          {activeTab === 'quizhadith' && (
+            <QuizAndHadithView
+              onShareCard={(payload) => setShareCardPayload(payload)}
+            />
+          )}
 
           {activeTab === 'hajjguide' && <HajjFitraGuideView />}
 

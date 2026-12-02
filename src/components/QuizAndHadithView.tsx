@@ -1,6 +1,7 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Award,
+  Bookmark,
   BookOpen,
   Check,
   CheckCircle2,
@@ -13,27 +14,56 @@ import {
   Medal,
   RefreshCw,
   Search,
+  Share2,
   Shuffle,
+  Square,
   Timer,
   Trash2,
   Trophy,
   User,
+  Volume2,
   XCircle,
 } from 'lucide-react';
 import {
   HADITH_COLLECTION,
   HadithCollectionItem,
+  HadithCollectionName,
+  HadithGrade,
   ISLAMIC_QUIZ_QUESTIONS,
   QUIZ_CATEGORIES,
   QuizCategory,
   QuizQuestion,
 } from '../data/islamicQuizAndHadith';
+import {ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
+import {
+  getWebBanglaAudioSrc,
+  speakWebBengaliText,
+  splitBengaliTtsChunks,
+  stopWebBengaliSpeech,
+} from '../utils/quranAudioBridge';
 
 const HIGH_SCORE_KEY = 'noor_quiz_highscore_v2';
 const BEST_STREAK_KEY = 'noor_quiz_best_streak_v1';
 const LEADERBOARD_KEY = 'noor_quiz_leaderboard_v1';
 const PLAYER_NAME_KEY = 'noor_quiz_player_name_v1';
+const HADITH_BOOKMARKS_KEY = 'noor_hadith_bookmarks_v1';
+const HADITH_READ_KEY = 'noor_hadith_read_v1';
+
+const HADITH_COLLECTIONS: ('সকল সংকলন' | HadithCollectionName)[] = [
+  'সকল সংকলন',
+  'ইমাম নববীর ৪০ হাদিস',
+  'রিয়াদুস সালেহীন',
+  'সহীহ বুখারী ও মুসলিম',
+  'সুনান ও জামে গ্রন্থ',
+];
+
+const HADITH_GRADES: ('সকল মান' | HadithGrade)[] = [
+  'সকল মান',
+  'সহীহ (মুত্তাফাকুন আলাইহি)',
+  'সহীহ',
+  'হাসান',
+];
 
 type QuizCategoryFilter = 'সকল বিষয়' | QuizCategory;
 type QuizRoundMode = 'quick10' | 'full';
@@ -158,7 +188,22 @@ function buildQuizDeck(
   return mode === 'quick10' ? shuffled.slice(0, Math.min(10, shuffled.length)) : shuffled;
 }
 
-export const QuizAndHadithView: React.FC = () => {
+interface QuizAndHadithViewProps {
+  onShareCard?: (payload: ShareCardPayload) => void;
+}
+
+function loadStringArrayFromStorage(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({onShareCard}) => {
   const [subTab, setSubTab] = useState<'quiz' | 'hadith'>('quiz');
 
   // Quiz state
@@ -200,10 +245,22 @@ export const QuizAndHadithView: React.FC = () => {
     }
   });
 
-  // Hadith filter state
+  // Hadith filter, bookmark, read & audio state
   const [hadithCategory, setHadithCategory] = useState<string>('সকল');
+  const [hadithCollection, setHadithCollection] = useState<'সকল সংকলন' | HadithCollectionName>('সকল সংকলন');
+  const [hadithGrade, setHadithGrade] = useState<'সকল মান' | HadithGrade>('সকল মান');
+  const [onlyBookmarkedHadiths, setOnlyBookmarkedHadiths] = useState(false);
   const [hadithQuery, setHadithQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [bookmarkedHadiths, setBookmarkedHadiths] = useState<string[]>(() =>
+    loadStringArrayFromStorage(HADITH_BOOKMARKS_KEY)
+  );
+  const [readHadiths, setReadHadiths] = useState<string[]>(() =>
+    loadStringArrayFromStorage(HADITH_READ_KEY)
+  );
+  const [playingHadithId, setPlayingHadithId] = useState<string | null>(null);
+  const hadithAudioRef = useRef<HTMLAudioElement | null>(null);
+  const hadithAudioSessionRef = useRef(0);
 
   const currentQuestion = deck[currentIdx] || deck[0];
 
@@ -394,6 +451,41 @@ export const QuizAndHadithView: React.FC = () => {
     return idx >= 0 ? idx + 1 : null;
   }, [leaderboard, lastSavedEntryId]);
 
+  const stopHadithAudio = () => {
+    hadithAudioSessionRef.current += 1;
+    if (hadithAudioRef.current) {
+      try {
+        hadithAudioRef.current.pause();
+        hadithAudioRef.current.src = '';
+      } catch {
+        // ignore
+      }
+      hadithAudioRef.current = null;
+    }
+    stopWebBengaliSpeech();
+    setPlayingHadithId(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      hadithAudioSessionRef.current += 1;
+      if (hadithAudioRef.current) {
+        try {
+          hadithAudioRef.current.pause();
+        } catch {
+          // ignore
+        }
+      }
+      stopWebBengaliSpeech();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (subTab !== 'hadith') {
+      stopHadithAudio();
+    }
+  }, [subTab]);
+
   const categories = useMemo(
     () => ['সকল', ...Array.from(new Set(HADITH_COLLECTION.map((h) => h.category)))],
     []
@@ -401,19 +493,100 @@ export const QuizAndHadithView: React.FC = () => {
 
   const filteredHadiths = useMemo(() => {
     const q = hadithQuery.trim().toLowerCase();
+    const bookmarkSet = new Set(bookmarkedHadiths);
     return HADITH_COLLECTION.filter((h) => {
       if (hadithCategory !== 'সকল' && h.category !== hadithCategory) return false;
+      if (hadithCollection !== 'সকল সংকলন' && h.collection !== hadithCollection) return false;
+      if (hadithGrade !== 'সকল মান' && h.grade !== hadithGrade) return false;
+      if (onlyBookmarkedHadiths && !bookmarkSet.has(h.id)) return false;
       if (!q) return true;
       return (
         h.bangla.toLowerCase().includes(q) ||
+        h.arabic.includes(q) ||
+        h.narrator.toLowerCase().includes(q) ||
         h.reference.toLowerCase().includes(q) ||
-        h.category.toLowerCase().includes(q)
+        h.collection.toLowerCase().includes(q) ||
+        h.grade.toLowerCase().includes(q) ||
+        h.category.toLowerCase().includes(q) ||
+        h.lessonBn.toLowerCase().includes(q)
       );
     });
-  }, [hadithCategory, hadithQuery]);
+  }, [
+    hadithCategory,
+    hadithCollection,
+    hadithGrade,
+    onlyBookmarkedHadiths,
+    hadithQuery,
+    bookmarkedHadiths,
+  ]);
+
+  const toggleHadithBookmark = (id: string) => {
+    setBookmarkedHadiths((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        localStorage.setItem(HADITH_BOOKMARKS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleHadithRead = (id: string) => {
+    setReadHadiths((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        localStorage.setItem(HADITH_READ_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const handlePlayHadithBangla = async (item: HadithCollectionItem) => {
+    if (playingHadithId === item.id) {
+      stopHadithAudio();
+      return;
+    }
+
+    stopHadithAudio();
+    const session = ++hadithAudioSessionRef.current;
+    setPlayingHadithId(item.id);
+
+    const narration = `${item.narrator} হতে বর্ণিত। ${item.bangla}। মূল শিক্ষা: ${item.lessonBn}`;
+    const chunks = splitBengaliTtsChunks(narration, 175);
+
+    for (const chunk of chunks) {
+      if (hadithAudioSessionRef.current !== session) return;
+      try {
+        const src = await getWebBanglaAudioSrc(chunk);
+        if (hadithAudioSessionRef.current !== session) return;
+        const played = await new Promise<boolean>((resolve) => {
+          const audio = new Audio(src);
+          hadithAudioRef.current = audio;
+          audio.onended = () => resolve(true);
+          audio.onerror = () => resolve(false);
+          void audio.play().catch(() => resolve(false));
+        });
+        if (hadithAudioSessionRef.current !== session) return;
+        if (!played) {
+          await speakWebBengaliText(chunk);
+        }
+      } catch {
+        if (hadithAudioSessionRef.current !== session) return;
+        await speakWebBengaliText(chunk);
+      }
+    }
+
+    if (hadithAudioSessionRef.current === session) {
+      hadithAudioRef.current = null;
+      setPlayingHadithId(null);
+    }
+  };
 
   const handleCopyHadith = async (item: HadithCollectionItem) => {
-    const text = `${item.arabic}\n\n“${item.bangla}”\n— ${item.reference}`;
+    const text = `${item.arabic}\n\n“${item.bangla}”\n\nরাবী: ${item.narrator}\nসংকলন ও সূত্র: ${item.collection} · ${item.reference}\nহাদিসের মান: ${item.grade}\nমূল শিক্ষা: ${item.lessonBn}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(item.id);
@@ -939,77 +1112,305 @@ export const QuizAndHadithView: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Hadith Search & Category Strip */}
-          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={hadithQuery}
-                onChange={(e) => setHadithQuery(e.target.value)}
-                placeholder="হাদিস বা গ্রন্থের নাম দিয়ে খুঁজুন..."
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
-              />
+          {/* Hadith Progress, Search & Multi-Filters */}
+          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-300 tabular-nums">
+              <span>
+                প্রদর্শিত হচ্ছে {toBengaliDigits(filteredHadiths.length)} / {toBengaliDigits(HADITH_COLLECTION.length)}টি প্রামাণিক হাদিস
+              </span>
+              <div className="flex items-center gap-3">
+                <span>
+                  পঠিত:{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-400">
+                    {toBengaliDigits(readHadiths.length)}/{toBengaliDigits(HADITH_COLLECTION.length)}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  বুকমার্ক:{' '}
+                  <strong className="text-amber-700 dark:text-amber-300">
+                    {toBengaliDigits(bookmarkedHadiths.length)}
+                  </strong>
+                </span>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setHadithCategory(cat)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
-                    hadithCategory === cat
-                      ? 'bg-emerald-700 border-emerald-700 text-white'
-                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
-                  }`}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={hadithQuery}
+                  onChange={(e) => setHadithQuery(e.target.value)}
+                  placeholder="হাদিস, রাবী, গ্রন্থ বা মূল শিক্ষা দিয়ে খুঁজুন..."
+                  className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOnlyBookmarkedHadiths((v) => !v)}
+                className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-4 rounded-xl border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                  onlyBookmarkedHadiths
+                    ? 'bg-amber-600 border-amber-600 text-white'
+                    : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:border-amber-500/60'
+                }`}
+              >
+                <Bookmark className="w-4 h-4" />
+                <span>বুকমার্ক করা ({toBengaliDigits(bookmarkedHadiths.length)})</span>
+              </button>
+            </div>
+
+            {/* Category Filter */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                বিষয়ভিত্তিক বাছাই:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setHadithCategory(cat)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                      hadithCategory === cat
+                        ? 'bg-emerald-700 border-emerald-700 text-white'
+                        : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:border-emerald-600/50'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Collection & Hadith Grade Filters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="hadith-collection-select"
+                  className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
                 >
-                  {cat}
-                </button>
-              ))}
+                  হাদিস সংকলন:
+                </label>
+                <select
+                  id="hadith-collection-select"
+                  value={hadithCollection}
+                  onChange={(e) =>
+                    setHadithCollection(e.target.value as 'সকল সংকলন' | HadithCollectionName)
+                  }
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs sm:text-sm text-stone-800 dark:text-stone-100 focus:outline-none focus:border-emerald-600"
+                >
+                  {HADITH_COLLECTIONS.map((col) => (
+                    <option key={col} value={col}>
+                      {col}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="hadith-grade-select"
+                  className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                >
+                  হাদিসের মান:
+                </label>
+                <select
+                  id="hadith-grade-select"
+                  value={hadithGrade}
+                  onChange={(e) =>
+                    setHadithGrade(e.target.value as 'সকল মান' | HadithGrade)
+                  }
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs sm:text-sm text-stone-800 dark:text-stone-100 focus:outline-none focus:border-emerald-600"
+                >
+                  {HADITH_GRADES.map((gr) => (
+                    <option key={gr} value={gr}>
+                      {gr}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
           {/* Hadith Cards */}
-          <div className="space-y-3.5">
-            {filteredHadiths.map((h) => (
-              <article
-                key={h.id}
-                className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3"
+          {filteredHadiths.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-8 text-center space-y-2">
+              <p className="text-sm font-medium text-stone-700 dark:text-stone-200">
+                এই ফিল্টারে কোনো হাদিস পাওয়া যায়নি।
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setHadithCategory('সকল');
+                  setHadithCollection('সকল সংকলন');
+                  setHadithGrade('সকল মান');
+                  setOnlyBookmarkedHadiths(false);
+                  setHadithQuery('');
+                }}
+                className="min-h-[38px] px-4 rounded-xl bg-emerald-700 text-white text-xs font-medium"
               >
-                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
-                  <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                    {h.category} · {h.reference}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyHadith(h)}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-emerald-900/70 text-xs text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                সকল ফিল্টার রিসেট করুন
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredHadiths.map((h) => {
+                const isBookmarked = bookmarkedHadiths.includes(h.id);
+                const isRead = readHadiths.includes(h.id);
+                const isPlaying = playingHadithId === h.id;
+                const gradeTextClass =
+                  h.grade === 'হাসান'
+                    ? 'text-sky-700 dark:text-sky-300 font-semibold'
+                    : 'text-emerald-700 dark:text-emerald-400 font-semibold';
+
+                return (
+                  <article
+                    key={h.id}
+                    className={`rounded-2xl border p-5 sm:p-6 space-y-4 transition-colors ${
+                      isRead
+                        ? 'border-emerald-300/80 dark:border-emerald-800/80 bg-emerald-50/20 dark:bg-[#121C19]'
+                        : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+                    }`}
                   >
-                    {copiedId === h.id ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>কপি হয়েছে</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>কপি</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                    {/* Unboxed Typographic Metadata Header (Zero-Pill) */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                      <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+                        <span className="font-semibold text-stone-800 dark:text-stone-200">
+                          {h.category}
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{h.collection}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>
+                          হাদিসের মান: <span className={gradeTextClass}>{h.grade}</span>
+                        </span>
+                      </p>
 
-                <p className="font-arabic text-xl sm:text-2xl text-right text-emerald-900 dark:text-emerald-200 leading-loose">
-                  {h.arabic}
-                </p>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handlePlayHadithBangla(h)}
+                          className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+                            isPlaying
+                              ? 'bg-emerald-700 border-emerald-700 text-white'
+                              : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+                          }`}
+                        >
+                          {isPlaying ? (
+                            <>
+                              <Square className="w-3.5 h-3.5 fill-current" />
+                              <span>থামান</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>শুনুন</span>
+                            </>
+                          )}
+                        </button>
 
-                <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed">
-                  “{h.bangla}”
-                </p>
-              </article>
-            ))}
-          </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleHadithBookmark(h.id)}
+                          aria-label={isBookmarked ? 'বুকমার্ক সরান' : 'বুকমার্ক করুন'}
+                          className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+                            isBookmarked
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-medium'
+                              : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+                          }`}
+                        >
+                          <Bookmark className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+                          <span>{isBookmarked ? 'সংরক্ষিত' : 'সেভ'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleHadithRead(h.id)}
+                          className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+                            isRead
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 font-medium'
+                              : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isRead ? 'পঠিত' : 'পড়েছি'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyHadith(h)}
+                          className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-emerald-900/70 text-xs text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                        >
+                          {copiedId === h.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>কপি হয়েছে</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>কপি</span>
+                            </>
+                          )}
+                        </button>
+
+                        {onShareCard && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onShareCard({
+                                badge: `${h.collection} · ${h.grade}`,
+                                arabic: h.arabic,
+                                bangla: h.bangla,
+                                reference: `${h.narrator} · ${h.reference}`,
+                              })
+                            }
+                            className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-emerald-900/70 text-xs text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>শেয়ার</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="font-arabic text-xl sm:text-2xl text-right text-emerald-900 dark:text-emerald-200 leading-loose"
+                    >
+                      {h.arabic}
+                    </p>
+
+                    <p className="text-sm sm:text-base text-stone-800 dark:text-stone-100 leading-relaxed">
+                      “{h.bangla}”
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
+                      <span>
+                        রাবী: <strong className="font-medium text-stone-700 dark:text-stone-200">{h.narrator}</strong>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        সূত্র: <strong className="font-medium text-stone-700 dark:text-stone-200">{h.reference}</strong>
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl bg-emerald-50/70 dark:bg-[#0E1A16] border border-emerald-200/70 dark:border-emerald-900/60 px-3.5 py-2.5">
+                      <p className="text-xs sm:text-sm text-emerald-950 dark:text-emerald-100 leading-relaxed">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                          মূল শিক্ষা:{' '}
+                        </span>
+                        {h.lessonBn}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

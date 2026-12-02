@@ -20,6 +20,10 @@ export interface NativeQuranPlayerState {
   includeBangla: boolean;
   currentTimeSec: number;
   durationSec: number;
+  ayahRepeatCount?: number;
+  rangeRepeatCount?: number;
+  ayahRepeatIndex?: number;
+  rangeLoopIndex?: number;
   playlistEnded?: boolean;
   streamCompleted?: boolean;
   completionSeq?: number;
@@ -52,6 +56,8 @@ export interface NoorQuranPlayerPlugin {
     includeBangla: boolean;
     autoAdvance: boolean;
     repeatMode?: 'off' | 'one' | 'all';
+    ayahRepeatCount?: number;
+    rangeRepeatCount?: number;
     playbackRate: number;
     tracks: NativeQuranAyahTrack[];
   }) => Promise<{ok: boolean}>;
@@ -75,6 +81,7 @@ export interface NoorQuranPlayerPlugin {
 
 const QURAN_AUDIO_MODE_KEY = 'noor_quran_translation_audio';
 const QURAN_KEEP_SCREEN_ON_KEY = 'noor_quran_keep_screen_on';
+const QURAN_TAJWEED_KEY = 'noor_quran_tajweed_v1';
 
 export function loadQuranAudioLanguageMode(): QuranAudioLanguageMode {
   try {
@@ -107,6 +114,24 @@ export function loadQuranKeepScreenOn(): boolean {
 export function saveQuranKeepScreenOn(enabled: boolean): void {
   try {
     localStorage.setItem(QURAN_KEEP_SCREEN_ON_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadQuranTajweedEnabled(): boolean {
+  try {
+    const val = localStorage.getItem(QURAN_TAJWEED_KEY);
+    if (val === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveQuranTajweedEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(QURAN_TAJWEED_KEY, enabled ? 'true' : 'false');
   } catch {
     // ignore storage errors
   }
@@ -249,6 +274,94 @@ export function prefetchWebBanglaChunks(chunks: string[]): void {
 export async function getWebBanglaAudioSrc(chunk: string): Promise<string> {
   const blobUrl = await prefetchWebBanglaChunk(chunk);
   return blobUrl || buildWebBanglaTtsUrl(chunk);
+}
+
+// --- Arabic Pronunciation Audio Cache (for Noorani Qaida & Makhraj) ---
+
+const arabicBlobUrlCache = new Map<string, string>();
+const arabicInflightMap = new Map<string, Promise<string | null>>();
+const MAX_ARABIC_BLOB_CACHE = 96;
+
+export function buildArabicTtsUrl(text: string): string {
+  const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+  if (isNative) {
+    return `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=ar&client=gtx&q=${encodeURIComponent(text)}`;
+  }
+  return `/api/tts/ar?q=${encodeURIComponent(text)}`;
+}
+
+export function prefetchArabicQaidaAudio(text: string): Promise<string | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  const key = text.trim();
+  if (!key) return Promise.resolve(null);
+
+  const existing = arabicBlobUrlCache.get(key);
+  if (existing) {
+    arabicBlobUrlCache.delete(key);
+    arabicBlobUrlCache.set(key, existing);
+    return Promise.resolve(existing);
+  }
+
+  const inflight = arabicInflightMap.get(key);
+  if (inflight) return inflight;
+
+  const task = fetch(buildArabicTtsUrl(key), {referrerPolicy: 'no-referrer'})
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size < 120) return null;
+      const objUrl = URL.createObjectURL(blob);
+      if (arabicBlobUrlCache.size >= MAX_ARABIC_BLOB_CACHE) {
+        const oldestKey = arabicBlobUrlCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          const oldUrl = arabicBlobUrlCache.get(oldestKey);
+          arabicBlobUrlCache.delete(oldestKey);
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+        }
+      }
+      arabicBlobUrlCache.set(key, objUrl);
+      return objUrl;
+    })
+    .catch(() => null)
+    .finally(() => {
+      arabicInflightMap.delete(key);
+    });
+
+  arabicInflightMap.set(key, task);
+  return task;
+}
+
+export async function getArabicQaidaAudioSrc(text: string): Promise<string> {
+  const blobUrl = await prefetchArabicQaidaAudio(text);
+  return blobUrl || buildArabicTtsUrl(text);
+}
+
+export function speakWebArabicText(text: string, rate = 0.88): Promise<boolean> {
+  if (!isWebSpeechSynthesisSupported()) return Promise.resolve(false);
+  const clean = text.trim();
+  if (!clean) return Promise.resolve(false);
+  stopWebBengaliSpeech();
+  return new Promise((resolve) => {
+    try {
+      const utterance = new SpeechSynthesisUtterance(clean);
+      const voices = window.speechSynthesis.getVoices() || [];
+      const arVoice =
+        voices.find((v) => v.lang.toLowerCase() === 'ar-sa') ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
+      if (arVoice) {
+        utterance.voice = arVoice;
+        utterance.lang = arVoice.lang;
+      } else {
+        utterance.lang = 'ar-SA';
+      }
+      utterance.rate = Math.max(0.65, Math.min(1.25, rate));
+      utterance.onend = () => resolve(true);
+      utterance.onerror = () => resolve(false);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 let cachedNativePlayerPlugin: NoorQuranPlayerPlugin | null = null;

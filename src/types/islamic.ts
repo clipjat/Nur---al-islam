@@ -3,6 +3,7 @@ export type AppTab =
   | 'prayers'
   | 'qibla'
   | 'quran'
+  | 'qaida'
   | 'tasbih'
   | 'duas'
   | 'ramadan'

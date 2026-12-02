@@ -472,20 +472,23 @@ async function startServer() {
   });
 
   const ttsCache = new Map<string, {buf: Buffer; ts: number}>();
-  const TTS_CACHE_MAX = 250;
+  const TTS_CACHE_MAX = 320;
   const TTS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
-  app.get('/api/tts/bn', async (req: Request, res: Response) => {
+  app.get('/api/tts/:lang', async (req: Request, res: Response) => {
+    const langParam = typeof req.params.lang === 'string' ? req.params.lang.trim().toLowerCase() : '';
+    const lang = langParam === 'bn' || langParam === 'ar' ? langParam : '';
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    if (!q || q.length > 220) {
+    if (!lang || !q || q.length > 220) {
       res.status(400).json({error: 'Invalid TTS query'});
       return;
     }
 
-    const cached = ttsCache.get(q);
+    const cacheKey = `${lang}:${q}`;
+    const cached = ttsCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < TTS_CACHE_TTL_MS) {
-      ttsCache.delete(q);
-      ttsCache.set(q, cached);
+      ttsCache.delete(cacheKey);
+      ttsCache.set(cacheKey, cached);
       res.setHeader('Content-Type', 'audio/mpeg');
       res.setHeader('Content-Length', String(cached.buf.length));
       res.setHeader('Cache-Control', 'public, max-age=86400');
@@ -497,8 +500,8 @@ async function startServer() {
       'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
     const encodedQ = encodeURIComponent(q);
     const urls = [
-      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=gtx&q=${encodedQ}`,
-      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=tw-ob&q=${encodedQ}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${lang}&client=gtx&q=${encodedQ}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${lang}&client=tw-ob&q=${encodedQ}`,
     ];
 
     try {
@@ -530,7 +533,7 @@ async function startServer() {
         const oldestKey = ttsCache.keys().next().value;
         if (oldestKey !== undefined) ttsCache.delete(oldestKey);
       }
-      ttsCache.set(q, {buf, ts: Date.now()});
+      ttsCache.set(cacheKey, {buf, ts: Date.now()});
 
       res.setHeader('Content-Type', 'audio/mpeg');
       res.setHeader('Content-Length', String(buf.length));
