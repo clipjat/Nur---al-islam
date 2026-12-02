@@ -73,6 +73,7 @@ export interface NoorQuranPlayerPlugin {
   setRepeatMode?: (options: {mode: 'off' | 'one' | 'all'}) => Promise<{ok: boolean}>;
   setKeepScreenOn?: (options: {enabled: boolean}) => Promise<{ok: boolean}>;
   speakTts?: (options: {text: string; lang: string; rate?: number}) => Promise<{ok: boolean}>;
+  prefetchTts?: (options: {text: string; lang: string}) => Promise<{ok: boolean}>;
   stopTts?: () => Promise<{ok: boolean}>;
   getState?: () => Promise<NativeQuranPlayerState>;
   addListener?: (
@@ -249,11 +250,12 @@ export function peekWebBanglaChunkSync(chunk: string): string | null {
 }
 
 export function prefetchWebBanglaChunk(chunk: string): Promise<string | null> {
-  if (typeof window === 'undefined' || isNativePlatformRuntime()) {
+  const key = chunk.trim();
+  if (!key || typeof window === 'undefined') return Promise.resolve(null);
+  if (isNativePlatformRuntime()) {
+    prefetchNativeTts(key, 'bn-BD');
     return Promise.resolve(null);
   }
-  const key = chunk.trim();
-  if (!key) return Promise.resolve(null);
 
   const existing = peekWebBanglaChunkSync(key);
   if (existing) {
@@ -290,7 +292,6 @@ export function prefetchWebBanglaChunk(chunk: string): Promise<string | null> {
 }
 
 export function prefetchWebBanglaChunks(chunks: string[]): void {
-  if (isNativePlatformRuntime()) return;
   for (const c of chunks.slice(0, 6)) {
     void prefetchWebBanglaChunk(c);
   }
@@ -329,11 +330,12 @@ export function peekArabicQaidaAudioSync(text: string): string | null {
 }
 
 export function prefetchArabicQaidaAudio(text: string): Promise<string | null> {
-  if (typeof window === 'undefined' || isNativePlatformRuntime()) {
+  const key = text.trim();
+  if (!key || typeof window === 'undefined') return Promise.resolve(null);
+  if (isNativePlatformRuntime()) {
+    prefetchNativeTts(key, 'ar-SA');
     return Promise.resolve(null);
   }
-  const key = text.trim();
-  if (!key) return Promise.resolve(null);
 
   const existing = peekArabicQaidaAudioSync(key);
   if (existing) {
@@ -374,6 +376,19 @@ export async function getArabicQaidaAudioSrc(text: string): Promise<string> {
   if (cached) return cached;
   const blobUrl = await prefetchArabicQaidaAudio(text);
   return blobUrl || buildArabicTtsUrl(text);
+}
+
+export function hasNativeTtsSupport(): boolean {
+  return Boolean(getNativeQuranPlayerPlugin()?.speakTts);
+}
+
+export function prefetchNativeTts(text: string, lang: 'bn-BD' | 'ar-SA'): void {
+  const clean = text.trim();
+  if (!clean) return;
+  const plugin = getNativeQuranPlayerPlugin();
+  if (plugin?.prefetchTts) {
+    void plugin.prefetchTts({text: clean, lang}).catch(() => {});
+  }
 }
 
 export async function speakNativeTts(

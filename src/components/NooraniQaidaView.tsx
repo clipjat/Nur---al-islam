@@ -28,6 +28,7 @@ import {toBengaliDigits} from '../utils/bengali';
 import {
   buildArabicTtsUrl,
   buildWebBanglaTtsUrl,
+  hasNativeTtsSupport,
   peekArabicQaidaAudioSync,
   peekWebBanglaChunkSync,
   prefetchArabicQaidaAudio,
@@ -146,6 +147,7 @@ export const NooraniQaidaView: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    audioRef.current?.setAttribute('referrerpolicy', 'no-referrer');
     return () => {
       stopAllQaidaAudio();
     };
@@ -173,7 +175,12 @@ export const NooraniQaidaView: React.FC = () => {
     }
 
     if (meta.type === 'ar') {
+      const spinTimer = window.setTimeout(() => {
+        if (playTokenRef.current === token) setLoadingAudioKey(null);
+      }, 260);
       let ok = await speakNativeTts(meta.text, 'ar-SA', meta.rate);
+      window.clearTimeout(spinTimer);
+      if (playTokenRef.current === token) setLoadingAudioKey(null);
       if (!ok && playTokenRef.current === token) {
         ok = await speakWebArabicText(meta.text, meta.rate);
       }
@@ -188,7 +195,12 @@ export const NooraniQaidaView: React.FC = () => {
       return;
     }
 
+    const spinTimer = window.setTimeout(() => {
+      if (playTokenRef.current === token) setLoadingAudioKey(null);
+    }, 260);
     let ok = await speakNativeTts(meta.text, 'bn-BD', meta.rate);
+    window.clearTimeout(spinTimer);
+    if (playTokenRef.current === token) setLoadingAudioKey(null);
     if (!ok && playTokenRef.current === token) {
       const res = await speakWebBengaliText(meta.text, meta.rate);
       ok = res.spoken;
@@ -230,7 +242,7 @@ export const NooraniQaidaView: React.FC = () => {
       setLoadingAudioKey(key);
       setPlayingKey(key);
 
-      if (!audio) {
+      if ((!directAudioUrl && hasNativeTtsSupport()) || !audio) {
         void runQaidaSpeechFallback(token);
         return;
       }
@@ -290,7 +302,7 @@ export const NooraniQaidaView: React.FC = () => {
       setLoadingAudioKey(key);
       setPlayingKey(key);
 
-      if (!audio) {
+      if (hasNativeTtsSupport() || !audio) {
         void runQaidaSpeechFallback(token);
         return;
       }

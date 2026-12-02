@@ -39,7 +39,9 @@ import {ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {
   buildWebBanglaTtsUrl,
+  hasNativeTtsSupport,
   peekWebBanglaChunkSync,
+  prefetchNativeTts,
   prefetchWebBanglaChunks,
   speakNativeTts,
   speakWebBengaliText,
@@ -502,6 +504,7 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
   };
 
   useEffect(() => {
+    hadithAudioRef.current?.setAttribute('referrerpolicy', 'no-referrer');
     return () => {
       hadithAudioSessionRef.current += 1;
       if (hadithAudioRef.current) {
@@ -679,6 +682,39 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
       setPlayingHadithId(null);
       return;
     }
+
+    if (hasNativeTtsSupport()) {
+      void (async () => {
+        for (let i = 0; i < chunks.length; i++) {
+          if (hadithAudioSessionRef.current !== session) return;
+          if (i + 1 < chunks.length) {
+            prefetchNativeTts(chunks[i + 1], 'bn-BD');
+          }
+          if (i === 0) {
+            setBufferingHadithId(item.id);
+          }
+          const spinTimer = window.setTimeout(() => {
+            if (hadithAudioSessionRef.current === session) {
+              setBufferingHadithId(null);
+            }
+          }, 260);
+          const ok = await speakNativeTts(chunks[i], 'bn-BD', 0.96);
+          window.clearTimeout(spinTimer);
+          if (hadithAudioSessionRef.current !== session) return;
+          setBufferingHadithId(null);
+          if (!ok) {
+            await fallbackHadithWithTts(session, i);
+            return;
+          }
+        }
+        if (hadithAudioSessionRef.current === session) {
+          setBufferingHadithId(null);
+          setPlayingHadithId(null);
+        }
+      })();
+      return;
+    }
+
     playHadithChunkAt(item.id, 0, session);
   };
 

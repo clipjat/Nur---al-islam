@@ -1381,6 +1381,8 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   // Cleanup speech & pending timers on unmount
   useEffect(() => {
+    ayahAudioRef.current?.setAttribute('referrerpolicy', 'no-referrer');
+    audioRef.current?.setAttribute('referrerpolicy', 'no-referrer');
     return () => {
       clearBanglaPauseTimer();
       stopWebBengaliSpeech();
