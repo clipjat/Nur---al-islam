@@ -73,6 +73,68 @@
   animation: noorSplashProgress 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes qaidaSpotlightRing {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  70% {
+    opacity: 0.16;
+    transform: scale(1.07);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes qaidaWaveBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes qaidaMakhrajPulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+.qaida-active-card {
+  position: relative;
+  transform: translateY(-2px) scale(1.035);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease, border-color 180ms ease;
+}
+
+.qaida-active-card::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid rgba(245, 158, 11, 0.75);
+  pointer-events: none;
+  animation: qaidaSpotlightRing 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.qaida-wave-bar {
+  transform-origin: bottom center;
+  animation: qaidaWaveBar 0.72s ease-in-out infinite;
+}
+
+.qaida-makhraj-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qaidaMakhrajPulse 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -81,3 +143,4 @@
     scroll-behavior: auto !important;
   }
 }
+

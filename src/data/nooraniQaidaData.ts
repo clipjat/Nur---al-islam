@@ -26,16 +26,81 @@ export interface QaidaExampleItem {
 export interface QaidaLesson {
   id:
     | 'mufradat'
+    | 'murakkabat'
+    | 'similar_letters'
     | 'harakat'
     | 'tanween'
     | 'sukun_qalqalah'
     | 'tashdid_ghunnah'
+    | 'noon_meem_rules'
     | 'madd'
+    | 'takhti_spelling'
+    | 'handwriting'
     | 'makhraj_map';
   order: number;
   titleBn: string;
   subtitleBn: string;
   introBn: string;
+}
+
+export interface MurakkabatFormRow {
+  id: string;
+  nameBn: string;
+  isolated: string;
+  initial: string;
+  medial: string;
+  final: string;
+  spokenArabic: string;
+  noteBn: string;
+  nonConnectorLeft?: boolean;
+}
+
+export interface MurakkabatWordExample {
+  id: string;
+  letters: {ar: string; spoken: string; nameBn: string}[];
+  joinedAr: string;
+  spokenArabic: string;
+  transliterationBn: string;
+  meaningBn: string;
+}
+
+export interface SimilarLetterComparisonGroup {
+  id: string;
+  titleBn: string;
+  focusBn: string;
+  items: {
+    id: string;
+    arabic: string;
+    spokenArabic: string;
+    nameBn: string;
+    makhrajHintBn: string;
+    contrastWordAr: string;
+    contrastWordBn: string;
+  }[];
+}
+
+export interface TakhtiWordItem {
+  id: string;
+  fullWordAr: string;
+  spokenArabic: string;
+  transliterationBn: string;
+  meaningBn: string;
+  steps: {
+    partAr: string;
+    spokenArabic: string;
+    spellingBn: string;
+  }[];
+  ayahAudioUrl?: string;
+}
+
+export interface TajweedQuizQuestion {
+  id: string;
+  promptBn: string;
+  arabicExample: string;
+  spokenArabic: string;
+  correctOptionId: string;
+  options: {id: string; labelBn: string}[];
+  explanationBn: string;
 }
 
 export interface MakhrajZoneInfo {
@@ -55,57 +120,97 @@ export const QAIDA_LESSONS: QaidaLesson[] = [
     id: 'mufradat',
     order: 1,
     titleBn: 'হুরুফুল হিজা (২৯টি হরফ)',
-    subtitleBn: 'আলিফ থেকে ইয়া — সঠিক নাম ও উচ্চারণ',
+    subtitleBn: 'আলিফ থেকে ইয়া — নাম ও উচ্চারণ',
     introBn:
-      'প্রতিটি আরবি হরফের ওপর ট্যাপ করলে শুদ্ধ উচ্চারণ শোনা যাবে এবং নিচে সেই হরফের উচ্চারণস্থল (মাখরাজ) দেখাবে।',
+      'প্রতিটি আরবি হরফে ট্যাপ করুন অথবা “সবগুলো ধারাবাহিকভাবে পড়ুন” চালু করে হাইলাইটিং অ্যানিমেশনসহ উচ্চারণ শিখুন।',
+  },
+  {
+    id: 'murakkabat',
+    order: 2,
+    titleBn: 'মুরাক্কাবাত (যুক্তাক্ষরের রূপ)',
+    subtitleBn: 'শুরু, মাঝ ও শেষ অবস্থায় হরফের রূপ',
+    introBn:
+      'কুরআনের শব্দে হরফগুলো একে অপরের সাথে যুক্ত হলে আকার বদলায়। প্রতিটি রূপ ও শব্দ গঠনের ধাপ ট্যাপ করে দেখুন।',
+  },
+  {
+    id: 'similar_letters',
+    order: 3,
+    titleBn: 'একই রকম হরফের পার্থক্য',
+    subtitleBn: 'ت/ط, ث/س/ص, ذ/ز/ظ, ق/ك, ح/ه তুলনা',
+    introBn:
+      'বাংলায় যেসব হরফের উচ্চারণ প্রায় কাছাকাছি শোনায়, পাশাপাশি অডিও শুনে তাদের সূক্ষ্ম পার্থক্য চিনে নিন।',
   },
   {
     id: 'harakat',
-    order: 2,
+    order: 4,
     titleBn: 'হরকত (যবর, যের, পেশ)',
     subtitleBn: 'টান না দিয়ে দ্রুত ১ আলিফের কম উচ্চারণ',
     introBn:
-      'যবর (َ) আ-কার, যের (ِ) ই-কার এবং পেশ (ُ) উ-কার ধ্বনি দেয়। নিচে যেকোনো হরফ বেছে নিয়ে নিজে মিলিয়ে শুনুন।',
+      'যবর (َ) আ-কার, যের (ِ) ই-কার এবং পেশ (ُ) উ-কার ধ্বনি দেয়। যেকোনো হরফ বেছে নিজে মিলিয়ে শুনুন।',
   },
   {
     id: 'tanween',
-    order: 3,
-    titleBn: 'তানভীন (দুই যবর, দুই যের, দুই পেশ)',
+    order: 5,
+    titleBn: 'তানভীন (দুই যবর, যের, পেশ)',
     subtitleBn: 'শেষে নূন সাকিন যুক্ত ধ্বনি (আন, ইন, উন)',
     introBn:
       'তানভীন (ً ٍ ٌ) শব্দের শেষে আসে এবং এর উচ্চারণে একটি নূন সাকিন-এর ধ্বনি শোনা যায়।',
   },
   {
     id: 'sukun_qalqalah',
-    order: 4,
+    order: 6,
     titleBn: 'জযম / সুকূন ও কলকলাহ',
     subtitleBn: 'থামা হরফ ও কুতুব জাদ্দিন (ق ط ب ج د)',
     introBn:
-      'সাকিনযুক্ত (ْ) হরফ পূর্বের হরকতের সাথে মিলিয়ে পড়তে হয়। তবে ق ط ب ج د হরফে সাকিন হলে ধাক্কা/প্রতিধ্বনিসহ (কলকলাহ) পড়তে হয়।',
+      'সাকিনযুক্ত (ْ) হরফ পূর্বের হরকতের সাথে মিলিয়ে পড়তে হয়। তবে ق ط ب ج د হরফে সাকিন হলে ধাক্কাসহ (কলকলাহ) পড়তে হয়।',
   },
   {
     id: 'tashdid_ghunnah',
-    order: 5,
+    order: 7,
     titleBn: 'তাশদীদ ও ওয়াজিব গুন্নাহ',
     subtitleBn: 'দ্বিত্ব উচ্চারণ (ّ) এবং نّ ও مّ-এ নাকের সুর',
     introBn:
-      'তাশদীদযুক্ত হরফ দুবার উচ্চারিত হয়—প্রথমবার থেমে এবং দ্বিতীয়বার হরকতসহ। نّ ও مّ হলে নাকের বাঁশি থেকে ১ আলিফ পরিমাণ গুন্নাহ করতে হয়।',
+      'তাশদীদযুক্ত হরফ দুবার উচ্চারিত হয়—প্রথমবার থেমে এবং দ্বিতীয়বার হরকতসহ। نّ ও مّ হলে নাকের বাঁশি থেকে ১ আলিফ গুন্নাহ করতে হয়।',
+  },
+  {
+    id: 'noon_meem_rules',
+    order: 8,
+    titleBn: 'নূন সাকিন ও মীম সাকিনের নিয়ম',
+    subtitleBn: 'ইযহার, ইদগাম, ইকলাব ও ইখফা শিক্ষা',
+    introBn:
+      'তাজবিদের অন্যতম প্রধান ৪টি নিয়ম—ইযহার, ইদগাম, ইকলাব ও ইখফা কুরআনের উদাহরণ ও ক্বারীর তিলাওয়াতসহ শিখুন।',
   },
   {
     id: 'madd',
-    order: 6,
+    order: 9,
     titleBn: 'মাদ্দ (দীর্ঘ টান শিক্ষা)',
     subtitleBn: '১ আলিফ, ৩–৪ আলিফ ও ৬ আলিফ টানের নিয়ম',
     introBn:
-      'যবরের পর খালি আলিফ, যেরের পর ইয়া সাকিন ও পেশের পর ওয়াও সাকিন হলে ১ আলিফ মাদ্দ হয়। ~ চিহ্ন (মাদ্দ) থাকলে ৩ থেকে ৬ আলিফ টানতে হয়।',
+      'যবরের পর খালি আলিফ, যেরের পর ইয়া সাকিন ও পেশের পর ওয়াও সাকিন হলে ১ আলিফ মাদ্দ হয়। ~ চিহ্ন থাকলে ৩ থেকে ৬ আলিফ টানতে হয়।',
+  },
+  {
+    id: 'takhti_spelling',
+    order: 10,
+    titleBn: 'তখতি ও বানান করে পড়া',
+    subtitleBn: 'ধাপে ধাপে অক্ষর বানান করে কুরআনের শব্দ পড়া',
+    introBn:
+      '“বানান করে শুনুন” বাটনে চাপ দিলে প্রতিটি শব্দাংশ একে একে হাইলাইট হয়ে উচ্চারিত হবে এবং শেষে পুরো শব্দটি পড়া হবে।',
+  },
+  {
+    id: 'handwriting',
+    order: 11,
+    titleBn: 'আঙুলে হরফ লেখা (ট্রেসিং)',
+    subtitleBn: 'শিশুদের জন্য দাগের ওপর হাত ঘোরানোর অনুশীলন',
+    introBn:
+      'যেকোনো আরবি হরফ বেছে নিন এবং ডটেড গাইডের ওপর আঙুল বা মাউস ঘুরিয়ে আরবি লেখা ও উচ্চারণ অনুশীলন করুন।',
   },
   {
     id: 'makhraj_map',
-    order: 7,
-    titleBn: '১৭টি মাখরাজ ও অনুশীলন কুইজ',
-    subtitleBn: 'মুখ ও কণ্ঠনালীর মানচিত্র এবং হরফ চেনার পরীক্ষা',
+    order: 12,
+    titleBn: '১৭টি মাখরাজ ও পাঠভিত্তিক কুইজ',
+    subtitleBn: 'ভিজ্যুয়াল ডায়াগ্রাম এবং শোনা ও তাজবিদ পরীক্ষা',
     introBn:
-      'মুখগহ্বর, কণ্ঠনালী, জিহ্বা, দুই ঠোঁট ও নাসিকামূল—এই ৫টি প্রধান অঞ্চলের অধীনে আরবি ২৯টি হরফের ১৭টি মাখরাজ সহজভাবে দেখুন ও অনুশীলন করুন।',
+      'মুখ ও কণ্ঠনালীর ভিজ্যুয়াল মানচিত্রে ৫টি প্রধান অঞ্চল ও ১৭টি মাখরাজ দেখুন এবং শোনা-চেনা ও তাজবিদ কুইজে অংশ নিন।',
   },
 ];
 
@@ -747,3 +852,620 @@ export const MADD_EXAMPLES: QaidaExampleItem[] = [
     ruleBn: 'মাদ্দে লাযিম কালিমী মুসাক্কাল — মাদ্দের পর তাশদীদ (৬ আলিফ টান)',
   },
 ];
+
+export const MURAKKABAT_FORMS: MurakkabatFormRow[] = [
+  {
+    id: 'mr_ba',
+    nameBn: 'বা (ب)',
+    isolated: 'ب',
+    initial: 'بـ',
+    medial: 'ـبـ',
+    final: 'ـب',
+    spokenArabic: 'بَاءْ',
+    noteBn: 'নিচে ১ নুকতা — শুরু ও মাঝে ছোট দাঁতের মতো হয়',
+  },
+  {
+    id: 'mr_jeem',
+    nameBn: 'জীম (ج)',
+    isolated: 'ج',
+    initial: 'جـ',
+    medial: 'ـجـ',
+    final: 'ـج',
+    spokenArabic: 'جِيمْ',
+    noteBn: 'শুরু ও মাঝে নিচের গোল অংশ থাকে না, শুধু মাথা থাকে',
+  },
+  {
+    id: 'mr_seen',
+    nameBn: 'সীন (س)',
+    isolated: 'س',
+    initial: 'سـ',
+    medial: 'ـسـ',
+    final: 'ـس',
+    spokenArabic: 'سِينْ',
+    noteBn: '৩টি ছোট দাঁত রেখে পরের হরফে মিশে যায়',
+  },
+  {
+    id: 'mr_ayn',
+    nameBn: 'আইন (ع)',
+    isolated: 'ع',
+    initial: 'عـ',
+    medial: 'ـعـ',
+    final: 'ـع',
+    spokenArabic: 'عَيْنْ',
+    noteBn: 'মাঝখানে ও শেষে আইন-এর মাথা ভরাট ত্রিভুজের মতো দেখায়',
+  },
+  {
+    id: 'mr_fa',
+    nameBn: 'ফা (ف)',
+    isolated: 'ف',
+    initial: 'فـ',
+    medial: 'ـفـ',
+    final: 'ـف',
+    spokenArabic: 'فَاءْ',
+    noteBn: 'ওপরে ১ নুকতা — গোল মাথার নিচে গলা খোলা থাকে',
+  },
+  {
+    id: 'mr_kaf',
+    nameBn: 'কাফ (ك)',
+    isolated: 'ك',
+    initial: 'كـ',
+    medial: 'ـكـ',
+    final: 'ـك',
+    spokenArabic: 'كَافْ',
+    noteBn: 'শুরু ও মাঝে বাঁকা কোণ বিশিষ্ট রূপ নেয়',
+  },
+  {
+    id: 'mr_lam',
+    nameBn: 'লাম (ل)',
+    isolated: 'ل',
+    initial: 'لـ',
+    medial: 'ـلـ',
+    final: 'ـل',
+    spokenArabic: 'لَامْ',
+    noteBn: 'আলিফের মতো লম্বা হলেও পরের হরফের সাথে যুক্ত হয়',
+  },
+  {
+    id: 'mr_meem',
+    nameBn: 'মীম (م)',
+    isolated: 'م',
+    initial: 'مـ',
+    medial: 'ـمـ',
+    final: 'ـم',
+    spokenArabic: 'مِيمْ',
+    noteBn: 'ছোট গোল বৃত্তের মতো; শেষে নিচে লেজ নেমে আসে',
+  },
+  {
+    id: 'mr_ha_round',
+    nameBn: 'গোল হা (ه)',
+    isolated: 'ه',
+    initial: 'هـ',
+    medial: 'ـهـ',
+    final: 'ـه',
+    spokenArabic: 'هَاءْ',
+    noteBn: 'শুরুতে চোখের মতো, মাঝে প্রজাপতির মতো ও শেষে গোল হয়',
+  },
+  {
+    id: 'mr_ya',
+    nameBn: 'ইয়া (ي)',
+    isolated: 'ي',
+    initial: 'يـ',
+    medial: 'ـيـ',
+    final: 'ـي',
+    spokenArabic: 'يَاءْ',
+    noteBn: 'শুরু ও মাঝে নিচে ২ নুকতা থাকে, অনেকটা বা-এর মতো',
+  },
+  {
+    id: 'mr_alif',
+    nameBn: 'আলিফ (ا)',
+    isolated: 'ا',
+    initial: 'ا',
+    medial: 'ـا',
+    final: 'ـا',
+    spokenArabic: 'أَلِفْ',
+    noteBn: 'অসংযুক্ত হরফ — ডানে যুক্ত হয়, বামে কোনো হরফে যুক্ত হয় না',
+    nonConnectorLeft: true,
+  },
+  {
+    id: 'mr_dal',
+    nameBn: 'দাল (د)',
+    isolated: 'د',
+    initial: 'د',
+    medial: 'ـد',
+    final: 'ـد',
+    spokenArabic: 'دَالْ',
+    noteBn: 'বামে যুক্ত হয় না; রেখা ধরে ডানে যুক্ত হতে পারে',
+    nonConnectorLeft: true,
+  },
+  {
+    id: 'mr_ra',
+    nameBn: 'রা (ر)',
+    isolated: 'ر',
+    initial: 'ر',
+    medial: 'ـر',
+    final: 'ـر',
+    spokenArabic: 'رَاءْ',
+    noteBn: 'বামে যুক্ত হয় না — ধাল, যা ও ওয়াও-ও একই নিয়ম মানে',
+    nonConnectorLeft: true,
+  },
+  {
+    id: 'mr_waw',
+    nameBn: 'ওয়াও (و)',
+    isolated: 'و',
+    initial: 'و',
+    medial: 'ـو',
+    final: 'ـو',
+    spokenArabic: 'وَاوْ',
+    noteBn: 'বামে যুক্ত হয় না; পরের হরফ আলাদা হয়ে শুরু হয়',
+    nonConnectorLeft: true,
+  },
+];
+
+export const MURAKKABAT_WORDS: MurakkabatWordExample[] = [
+  {
+    id: 'mw1',
+    letters: [
+      {ar: 'كَ', spoken: 'كَ', nameBn: 'কা'},
+      {ar: 'تَ', spoken: 'تَ', nameBn: 'তা'},
+      {ar: 'بَ', spoken: 'بَ', nameBn: 'বা'},
+    ],
+    joinedAr: 'كَتَبَ',
+    spokenArabic: 'كَتَبَ',
+    transliterationBn: 'কাতাবা',
+    meaningBn: 'সে লিখেছে',
+  },
+  {
+    id: 'mw2',
+    letters: [
+      {ar: 'عَ', spoken: 'عَ', nameBn: 'আ'},
+      {ar: 'لِ', spoken: 'لِ', nameBn: 'লি'},
+      {ar: 'مَ', spoken: 'مَ', nameBn: 'মা'},
+    ],
+    joinedAr: 'عَلِمَ',
+    spokenArabic: 'عَلِمَ',
+    transliterationBn: 'আলিমা',
+    meaningBn: 'সে জেনেছে',
+  },
+  {
+    id: 'mw3',
+    letters: [
+      {ar: 'حَ', spoken: 'حَ', nameBn: 'হা'},
+      {ar: 'مِ', spoken: 'مِ', nameBn: 'মি'},
+      {ar: 'دَ', spoken: 'دَ', nameBn: 'দা'},
+    ],
+    joinedAr: 'حَمِدَ',
+    spokenArabic: 'حَمِدَ',
+    transliterationBn: 'হামিদা',
+    meaningBn: 'সে প্রশংসা করেছে',
+  },
+  {
+    id: 'mw4',
+    letters: [
+      {ar: 'نَ', spoken: 'نَ', nameBn: 'না'},
+      {ar: 'صَ', spoken: 'صَ', nameBn: 'স্বা'},
+      {ar: 'رَ', spoken: 'رَ', nameBn: 'রা'},
+    ],
+    joinedAr: 'نَصَرَ',
+    spokenArabic: 'نَصَرَ',
+    transliterationBn: 'নাসারা',
+    meaningBn: 'সে সাহায্য করেছে',
+  },
+  {
+    id: 'mw5',
+    letters: [
+      {ar: 'جَ', spoken: 'جَ', nameBn: 'জা'},
+      {ar: 'عَ', spoken: 'عَ', nameBn: 'আ'},
+      {ar: 'لَ', spoken: 'لَ', nameBn: 'লা'},
+    ],
+    joinedAr: 'جَعَلَ',
+    spokenArabic: 'جَعَلَ',
+    transliterationBn: 'জাআলা',
+    meaningBn: 'তিনি সৃষ্টি করেছেন / বানিয়েছেন',
+  },
+  {
+    id: 'mw6',
+    letters: [
+      {ar: 'رَ', spoken: 'رَ', nameBn: 'রা'},
+      {ar: 'سُ', spoken: 'سُ', nameBn: 'সু'},
+      {ar: 'و', spoken: 'وَاوْ', nameBn: 'ওয়াও'},
+      {ar: 'لٌ', spoken: 'لٌ', nameBn: 'লুন'},
+    ],
+    joinedAr: 'رَسُولٌ',
+    spokenArabic: 'رَسُولٌ',
+    transliterationBn: 'রাসূলুন',
+    meaningBn: 'বার্তাবাহক (ر ও و বামে যুক্ত হয়নি)',
+  },
+];
+
+export const SIMILAR_LETTER_GROUPS: SimilarLetterComparisonGroup[] = [
+  {
+    id: 'sim_ta_tta',
+    titleBn: 'নরম ‘তা’ বনাম মোটা ‘তোয়া’',
+    focusBn: 'ت হালকা ও পাতলা; ط জিহ্বার গোড়া তুলে মুখ ভরে মোটা হয়',
+    items: [
+      {
+        id: 'sim_ta',
+        arabic: 'ت',
+        spokenArabic: 'تَاءْ',
+        nameBn: 'তা (পাতলা)',
+        makhrajHintBn: 'দাঁতের গোড়া থেকে নরম বাংলা ‘ত’-এর মতো',
+        contrastWordAr: 'تِينِ',
+        contrastWordBn: 'তীন (ডুমুর)',
+      },
+      {
+        id: 'sim_tta',
+        arabic: 'ط',
+        spokenArabic: 'طَاءْ',
+        nameBn: 'তোয়া (মোটা)',
+        makhrajHintBn: 'মুখ ভরে ও জিহ্বার পেছন উঁচু করে ভারী',
+        contrastWordAr: 'طِينٍ',
+        contrastWordBn: 'ত্বীন (কাদামাটি)',
+      },
+    ],
+  },
+  {
+    id: 'sim_sa_group',
+    titleBn: '‘সা’, ‘সীন’ ও ‘সোয়াদ’-এর পার্থক্য',
+    focusBn: 'ث শিস ছাড়া নরম; س পাতলা শিস; ص মোটা ও ভারী শিস',
+    items: [
+      {
+        id: 'sim_tha',
+        arabic: 'ث',
+        spokenArabic: 'ثَاءْ',
+        nameBn: 'সা (নরম)',
+        makhrajHintBn: 'জিহ্বার ডগা সামনের দাঁতের আগায়, কোনো শিস নেই',
+        contrastWordAr: 'ثُمَّ',
+        contrastWordBn: 'সুম্মা (অতঃপর)',
+      },
+      {
+        id: 'sim_seen',
+        arabic: 'س',
+        spokenArabic: 'سِينْ',
+        nameBn: 'সীন (পাতলা শিস)',
+        makhrajHintBn: 'নিচের দাঁতের ভেতর থেকে পরিষ্কার চিকন শিস',
+        contrastWordAr: 'سَلَامٌ',
+        contrastWordBn: 'সালামুন (শান্তি)',
+      },
+      {
+        id: 'sim_sad',
+        arabic: 'ص',
+        spokenArabic: 'صَادْ',
+        nameBn: 'সোয়াদ (মোটা শিস)',
+        makhrajHintBn: 'জিহ্বার গোড়া উঁচু করে মুখ ভরে মোটা শিস',
+        contrastWordAr: 'صِرَاطَ',
+        contrastWordBn: 'সিরাতা (পথ)',
+      },
+    ],
+  },
+  {
+    id: 'sim_za_group',
+    titleBn: '‘যাল’, ‘যা’ ও ‘যোয়া’-এর পার্থক্য',
+    focusBn: 'ذ শিসহীন নরম; ز কম্পনযুক্ত শিস; ظ মোটা ও নরম',
+    items: [
+      {
+        id: 'sim_dhal',
+        arabic: 'ذ',
+        spokenArabic: 'ذَالْ',
+        nameBn: 'যাল (নরম)',
+        makhrajHintBn: 'জিহ্বার ডগা দাঁতের আগায় রেখে নরমভাবে',
+        contrastWordAr: 'ذَٰلِكَ',
+        contrastWordBn: 'যালিকা (ওটি)',
+      },
+      {
+        id: 'sim_zay',
+        arabic: 'ز',
+        spokenArabic: 'زَايْ',
+        nameBn: 'যা (শিসযুক্ত)',
+        makhrajHintBn: 'ইংরেজি Z-এর মতো পরিষ্কার কম্পন ও শিস',
+        contrastWordAr: 'زَكَاةً',
+        contrastWordBn: 'যাকাতান (যাকাত)',
+      },
+      {
+        id: 'sim_dha',
+        arabic: 'ظ',
+        spokenArabic: 'ظَاءْ',
+        nameBn: 'যোয়া (মোটা)',
+        makhrajHintBn: 'জিহ্বার ডগা দাঁতের আগায় রেখে ভারী ও মোটা',
+        contrastWordAr: 'ظُلُمَاتٍ',
+        contrastWordBn: 'যুলুমাতিন (অন্ধকার)',
+      },
+    ],
+  },
+  {
+    id: 'sim_qaf_kaf',
+    titleBn: 'মোটা ‘ক্বফ’ বনাম পাতলা ‘কাফ’',
+    focusBn: 'ق গলার ভেতরের নরম তালু থেকে; ك একটু সামনে পাতলা তালু থেকে',
+    items: [
+      {
+        id: 'sim_qaf',
+        arabic: 'ق',
+        spokenArabic: 'قَافْ',
+        nameBn: 'ক্বফ (গভীর ও মোটা)',
+        makhrajHintBn: 'জিহ্বার গোড়া পেছন তালুতে লাগিয়ে মোটা ক্ব',
+        contrastWordAr: 'قَلْبٌ',
+        contrastWordBn: 'ক্বালবুন (অন্তর)',
+      },
+      {
+        id: 'sim_kaf',
+        arabic: 'ك',
+        spokenArabic: 'كَافْ',
+        nameBn: 'কাফ (পাতলা)',
+        makhrajHintBn: 'বাংলা ‘ক’-এর মতো সামনে থেকে পাতলা',
+        contrastWordAr: 'كَلْبٌ',
+        contrastWordBn: 'কালবুন (কুকুর — অর্থ বদলে যায়!)',
+      },
+    ],
+  },
+  {
+    id: 'sim_ha_group',
+    titleBn: 'গলার মাঝের ‘বড় হা’ বনাম বুকের ‘গোল হা’',
+    focusBn: 'ح চেপে বাতাস বের করে; ه বুক থেকে হালকা খোলা আওয়াজে',
+    items: [
+      {
+        id: 'sim_ha',
+        arabic: 'ح',
+        spokenArabic: 'حَاءْ',
+        nameBn: 'বড় হা (ح)',
+        makhrajHintBn: 'কণ্ঠনালীর মাঝখান চেপে তীক্ষ্ণ বাতাসে',
+        contrastWordAr: 'حَمْدُ',
+        contrastWordBn: 'হামদু (প্রশংসা)',
+      },
+      {
+        id: 'sim_ha_round',
+        arabic: 'ه',
+        spokenArabic: 'هَاءْ',
+        nameBn: 'গোল হা (ه)',
+        makhrajHintBn: 'কণ্ঠের একেবারে নিচ থেকে নরম ও উন্মুক্ত',
+        contrastWordAr: 'هُدًى',
+        contrastWordBn: 'হুদান (পথনির্দেশ)',
+      },
+    ],
+  },
+  {
+    id: 'sim_dal_dad',
+    titleBn: 'নরম ‘দাল’ বনাম ভারী ‘দোয়াদ’',
+    focusBn: 'د দাঁতের গোড়া থেকে নরম; ض জিহ্বার কিনারা মাড়িতে চেপে ভারী',
+    items: [
+      {
+        id: 'sim_dal',
+        arabic: 'د',
+        spokenArabic: 'دَالْ',
+        nameBn: 'দাল (নরম দ)',
+        makhrajHintBn: 'বাংলা ‘দ’-এর মতো পাতলা উচ্চারণ',
+        contrastWordAr: 'دِينِ',
+        contrastWordBn: 'দীনি (দ্বীন)',
+      },
+      {
+        id: 'sim_dad',
+        arabic: 'ض',
+        spokenArabic: 'ضَادْ',
+        nameBn: 'দোয়াদ (মোটা দ)',
+        makhrajHintBn: 'জিহ্বার পাশ উপরের মাড়ির দাঁতে চেপে ভারী ধ্বনি',
+        contrastWordAr: 'ضَلَالٍ',
+        contrastWordBn: 'দলা-লিন (পথভ্রষ্টতা)',
+      },
+    ],
+  },
+];
+
+export const NOON_SAKIN_EXAMPLES: QaidaExampleItem[] = [
+  {
+    id: 'ns_izhar',
+    arabic: 'فَصَلِّ لِرَبِّكَ وَانْحَرْ',
+    spokenArabic: 'فَصَلِّ لِرَبِّكَ وَانْحَرْ',
+    transliterationBn: 'ফাসাল্লি লিরাব্বিকা ওয়ানহার (ইযহার)',
+    meaningBn: 'অতএব আপনার প্রতিপালকের উদ্দেশ্যে সালাত আদায় করুন এবং কুরবানি করুন',
+    ruleBn: '১. ইযহার (৬ হরফ: ء ه ع ح غ خ) — وَانْحَرْ-এ নূন সাকিনের পর ح থাকায় গুন্নাহ ছাড়া স্পষ্ট উচ্চারণ',
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6206.mp3',
+  },
+  {
+    id: 'ns_idgham_ghunnah',
+    arabic: 'مَن يَقُولُ',
+    spokenArabic: 'مَن يَقُولُ',
+    transliterationBn: 'মাইঁ ইয়াক্বূলু (ইদগামে বা-গুন্নাহ)',
+    meaningBn: 'যে বলে',
+    ruleBn: '২ক. ইদগামে বা-গুন্নাহ (৪ হরফ: ي ن م و) — নূন সাকিনের পর ي থাকায় নাকের সুরে মিলিয়ে পড়ুন',
+  },
+  {
+    id: 'ns_idgham_bila',
+    arabic: 'وَلَمْ يَكُن لَّهُ كُفُوًا أَحَدٌ',
+    spokenArabic: 'وَلَمْ يَكُن لَّهُ كُفُوًا أَحَدٌ',
+    transliterationBn: 'ওয়া লাম ইয়াকুল লাহু কুফুওয়ান আহাদ্',
+    meaningBn: 'এবং তাঁর সমতুল্য কেউই নেই',
+    ruleBn: '২খ. ইদগামে বিলা-গুন্নাহ (ل ও ر) — يَكُن لَّهُ-তে নূন সাকিনের পর ل থাকায় গুন্নাহ ছাড়া মিলিয়ে পড়ুন; শেষে কُفُوًا أَحَدٌ-এ ইযহার',
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6225.mp3',
+  },
+  {
+    id: 'ns_iqlab',
+    arabic: 'كَلَّا ۖ لَيُنبَذَنَّ فِي الْحُطَمَةِ',
+    spokenArabic: 'كَلَّا لَيُنبَذَنَّ فِي الْحُطَمَةِ',
+    transliterationBn: 'কাল্লা- লাইয়ুম্বাযান্না ফিল হুত্বামাহ (ইকলাব)',
+    meaningBn: 'কখনোই না, সে অবশ্যই নিক্ষিপ্ত হবে হুতামায়',
+    ruleBn: '৩. ইকলাব (১ হরফ: ب) — নূন সাকিনের পর ب থাকায় নূন মীম (م)-এ রূপান্তরিত হয়ে গুন্নাহসহ পড়া হবে',
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6183.mp3',
+  },
+  {
+    id: 'ns_ikhfa',
+    arabic: 'مِن شَرِّ مَا خَلَقَ',
+    spokenArabic: 'مِن شَرِّ مَا خَلَقَ',
+    transliterationBn: 'মিং শাররি মা- খালাক্ব (ইখফা)',
+    meaningBn: 'তিনি যা সৃষ্টি করেছেন তার অনিষ্ট থেকে',
+    ruleBn: '৪. ইখফা (বাকি ১৫ হরফ: ت ث ج د ذ ز س ش ص ض ط ظ ف ق ك) — নূন সাকিনের পর ش থাকায় ১ আলিফ গোপন গুন্নাহ',
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6227.mp3',
+  },
+];
+
+export const MEEM_SAKIN_EXAMPLES: QaidaExampleItem[] = [
+  {
+    id: 'ms_ikhfa',
+    arabic: 'تَرْمِيهِم بِحِجَارَةٍ مِّن سِجِّيلٍ',
+    spokenArabic: 'تَرْمِيهِم بِحِجَارَةٍ مِّن سِجِّيلٍ',
+    transliterationBn: 'তারমীহিম্ বিহিজা-রাতিম্ মিং সিজ্জীল',
+    meaningBn: 'তাদের ওপর পোড়ামাটির কঙ্কর নিক্ষেপ করেছিল',
+    ruleBn: 'ইখফা শাফাওয়ী — মীম সাকিনের পর ب (تَرْمِيهِم بِحِجَارَةٍ) থাকায় ঠোঁট হালকা মিলিয়ে ১ আলিফ গুন্নাহ',
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6192.mp3',
+  },
+  {
+    id: 'ms_idgham',
+    arabic: 'لَهُم مَّغْفِرَةٌ',
+    spokenArabic: 'لَهُم مَّغْفِرَةٌ',
+    transliterationBn: 'লাহুম্ মাগফিরাতুন (ইদগামে শাফাওয়ী)',
+    meaningBn: 'তাদের জন্য রয়েছে ক্ষমা',
+    ruleBn: 'ইদগাম শাফাওয়ী — মীম সাকিনের পর আরেকটি م আসলে মিলিয়ে ১ আলিফ গুন্নাহ করতে হয়',
+  },
+  {
+    id: 'ms_izhar',
+    arabic: 'لَمْ يَلِدْ وَلَمْ يُولَدْ',
+    spokenArabic: 'لَمْ يَلِدْ وَلَمْ يُولَدْ',
+    transliterationBn: 'লাম ইয়ালিদ ওয়া লাম ইয়ূলাদ্ (ইযহারে শাফাওয়ী)',
+    meaningBn: 'তিনি কাউকে জন্ম দেননি ও কারও থেকে জন্ম নেননি',
+    ruleBn: 'ইযহার শাফাওয়ী — মীম সাকিনের পর ب ও م ছাড়া অন্য হরফ (ي) আসায় গুন্নাহ ছাড়া স্পষ্ট উচ্চারণ',
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6224.mp3',
+  },
+];
+
+export const TAKHTI_WORDS: TakhtiWordItem[] = [
+  {
+    id: 'tk_bismi',
+    fullWordAr: 'بِسْمِ',
+    spokenArabic: 'بِسْمِ',
+    transliterationBn: 'বিসমি',
+    meaningBn: 'নামে (সূরা ফাতিহা ১:১)',
+    steps: [
+      {partAr: 'بِسْ', spokenArabic: 'بِسْ', spellingBn: 'বা যের সীন সাকিন = বিস্'},
+      {partAr: 'مِ', spokenArabic: 'مِ', spellingBn: 'মীম যের = মি'},
+    ],
+  },
+  {
+    id: 'tk_hamdu',
+    fullWordAr: 'حَمْدُ',
+    spokenArabic: 'حَمْدُ',
+    transliterationBn: 'হামদু',
+    meaningBn: 'সমস্ত প্রশংসা',
+    steps: [
+      {partAr: 'حَمْ', spokenArabic: 'حَمْ', spellingBn: 'হা যবর মীম সাকিন = হাম্'},
+      {partAr: 'دُ', spokenArabic: 'دُ', spellingBn: 'দাল পেশ = দু'},
+    ],
+  },
+  {
+    id: 'tk_rabbi',
+    fullWordAr: 'رَبِّ',
+    spokenArabic: 'رَبِّ',
+    transliterationBn: 'রাব্বি',
+    meaningBn: 'প্রতিপালক',
+    steps: [
+      {partAr: 'رَبْ', spokenArabic: 'رَبْ', spellingBn: 'রা যবর বা তাশদীদ = রাব্'},
+      {partAr: 'بِ', spokenArabic: 'بِ', spellingBn: 'বা যের = বি'},
+    ],
+  },
+  {
+    id: 'tk_maliki',
+    fullWordAr: 'مَلِكِ',
+    spokenArabic: 'مَلِكِ',
+    transliterationBn: 'মালিকি',
+    meaningBn: 'অধিপতি / মালিক',
+    steps: [
+      {partAr: 'مَ', spokenArabic: 'مَ', spellingBn: 'মীম যবর = মা'},
+      {partAr: 'لِ', spokenArabic: 'لِ', spellingBn: 'লাম যের = লি'},
+      {partAr: 'كِ', spokenArabic: 'كِ', spellingBn: 'কাফ যের = কি'},
+    ],
+  },
+  {
+    id: 'tk_nabudu',
+    fullWordAr: 'نَعْبُدُ',
+    spokenArabic: 'نَعْبُدُ',
+    transliterationBn: 'না‘বুদু',
+    meaningBn: 'আমরা ইবাদত করি',
+    steps: [
+      {partAr: 'نَعْ', spokenArabic: 'نَعْ', spellingBn: 'নূন যবর আইন সাকিন = না‘'},
+      {partAr: 'بُ', spokenArabic: 'بُ', spellingBn: 'বা পেশ = বু'},
+      {partAr: 'دُ', spokenArabic: 'دُ', spellingBn: 'দাল পেশ = দু'},
+    ],
+  },
+  {
+    id: 'tk_ahadun',
+    fullWordAr: 'أَحَدٌ',
+    spokenArabic: 'أَحَدٌ',
+    transliterationBn: 'আহাদুন',
+    meaningBn: 'এক ও অদ্বিতীয় (সূরা ইখলাস)',
+    steps: [
+      {partAr: 'أَ', spokenArabic: 'أَ', spellingBn: 'হামযাহ যবর = আ'},
+      {partAr: 'حَ', spokenArabic: 'حَ', spellingBn: 'হা যবর = হা'},
+      {partAr: 'دٌ', spokenArabic: 'دٌ', spellingBn: 'দাল দুই পেশ = দুন'},
+    ],
+    ayahAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary/6222.mp3',
+  },
+];
+
+export const TAJWEED_QUIZ_QUESTIONS: TajweedQuizQuestion[] = [
+  {
+    id: 'tq1',
+    promptBn: 'নিচের শব্দে দাল (د)-এর ওপর কোন নিয়ম প্রযোজ্য?',
+    arabicExample: 'أَحَدْ',
+    spokenArabic: 'أَحَدْ',
+    correctOptionId: 'qalqalah',
+    options: [
+      {id: 'qalqalah', labelBn: 'কলকলাহ (প্রতিধ্বনি)'},
+      {id: 'ghunnah', labelBn: 'ওয়াজিব গুন্নাহ'},
+      {id: 'iqlab', labelBn: 'ইকলাব'},
+      {id: 'madd_lazim', labelBn: '৬ আলিফ মাদ্দ'},
+    ],
+    explanationBn: 'ق ط ب ج د এই ৫টি হরফে সুকূন বা ওয়াকফ হলে কলকলাহ (হালকা ধাক্কা) হয়।',
+  },
+  {
+    id: 'tq2',
+    promptBn: 'إِنَّ শব্দে নূনের ওপর তাশদীদ (نّ) থাকায় কোন নিয়ম হবে?',
+    arabicExample: 'إِنَّ',
+    spokenArabic: 'إِنَّ',
+    correctOptionId: 'ghunnah',
+    options: [
+      {id: 'izhar', labelBn: 'ইযহার (গুন্নাহ ছাড়া)'},
+      {id: 'ghunnah', labelBn: 'ওয়াজিব গুন্নাহ (১ আলিফ নাকের সুর)'},
+      {id: 'qalqalah', labelBn: 'কলকলাহ'},
+      {id: 'bila', labelBn: 'ইদগাম বিলা গুন্নাহ'},
+    ],
+    explanationBn: 'نّ ও مّ হলো ওয়াজিব গুন্নাহর স্থান—নাকের বাঁশি থেকে ১ আলিফ ধরে পড়তে হয়।',
+  },
+  {
+    id: 'tq3',
+    promptBn: 'وَانْحَرْ-এ নূন সাকিনের পর ح আসায় এখানে কোন তাজবিদ নিয়ম হয়েছে?',
+    arabicExample: 'وَانْحَرْ',
+    spokenArabic: 'وَانْحَرْ',
+    correctOptionId: 'izhar',
+    options: [
+      {id: 'ikhfa', labelBn: 'ইখফা'},
+      {id: 'iqlab', labelBn: 'ইকলাব'},
+      {id: 'izhar', labelBn: 'ইযহার (স্পষ্ট উচ্চারণ)'},
+      {id: 'qalqalah', labelBn: 'কলকলাহ'},
+    ],
+    explanationBn: 'কণ্ঠনালীর ৬টি হরফ (ء ه ع ح غ خ)-এর কোনোটি নূন সাকিনের পর আসলে গুন্নাহ ছাড়া স্পষ্ট ইযহার হয়।',
+  },
+  {
+    id: 'tq4',
+    promptBn: 'لَيُنبَذَنَّ শব্দে নূন সাকিনের পর ب থাকায় কী নিয়ম হবে?',
+    arabicExample: 'لَيُنبَذَنَّ',
+    spokenArabic: 'لَيُنبَذَنَّ',
+    correctOptionId: 'iqlab',
+    options: [
+      {id: 'iqlab', labelBn: 'ইকলাব (নূন মীম-এ বদলে গুন্নাহ)'},
+      {id: 'izhar', labelBn: 'ইযহার'},
+      {id: 'bila', labelBn: 'ইদগাম বিলা গুন্নাহ'},
+      {id: 'madd', labelBn: 'মাদ্দে আসলী'},
+    ],
+    explanationBn: 'নূন সাকিন বা তানভীনের পর ب আসলে তা ছোট মীমে পরিবর্তন হয়ে গুন্নাহসহ পড়া হয় (ইকলাব)।',
+  },
+  {
+    id: 'tq5',
+    promptBn: 'مِن شَرِّ অংশে নূন সাকিনের পর ش থাকায় কোন নিয়ম প্রযোজ্য?',
+    arabicExample: 'مِن شَرِّ',
+    spokenArabic: 'مِن شَرِّ',
+    correctOptionId: 'ikhfa',
+    options: [
+      {id: 'ikhfa', labelBn: 'ইখফা (নাকের সুরে গোপন করে)'},
+      {id: 'izhar', labelBn: 'ইযহার'},
+      {id: 'qalqalah', labelBn: 'কলকলাহ'},
+      {id: 'idgham_la', labelBn: 'ইদগাম বিলা গুন্নাহ'},
+    ],
+    explanationBn: 'ইখফার ১৫টি হরফের অন্যতম হলো ش; তাই নূনের উচ্চারণ গোপন করে গুন্নাহসহ পড়তে হয়।',
+  },
+];
+
