@@ -1090,7 +1090,7 @@ export default function App() {
   ];
 
   const appContent = (
-    <div className="min-h-screen flex flex-col bg-[#F6F7F4] dark:bg-[#0B1210] text-stone-900 dark:text-stone-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#FAF9F5] dark:bg-[#0A110F] text-stone-900 dark:text-stone-100 transition-colors">
       {/* Required Google Maps Platform Demo Quota Banner */}
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">

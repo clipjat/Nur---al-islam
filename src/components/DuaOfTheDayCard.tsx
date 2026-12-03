@@ -152,7 +152,10 @@ export const DuaOfTheDayCard: React.FC<DuaOfTheDayCardProps> = ({
   ).padStart(2, '0')}`;
 
   return (
-    <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
+    <section
+      className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6 space-y-5"
+      style={{animationDelay: '120ms'}}
+    >
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-emerald-950/60">
         <div className="space-y-0.5">
@@ -248,11 +251,11 @@ export const DuaOfTheDayCard: React.FC<DuaOfTheDayCardProps> = ({
         </div>
 
         {/* Right: Today's Surah Suggestion & Daily Phone Notification Control */}
-        <div className="lg:col-span-5 flex flex-col justify-between gap-4 rounded-2xl bg-stone-50/80 dark:bg-[#0F1815] border border-stone-200/80 dark:border-emerald-950/60 p-4 sm:p-5">
+        <div className="lg:col-span-5 flex flex-col justify-between gap-4 rounded-2xl bg-[#FBF8F1]/80 dark:bg-[#0F1815] border border-amber-200/50 dark:border-emerald-950/60 p-4 sm:p-5">
           {/* Surah of the Day */}
-          <div className="space-y-2 pb-3 border-b border-stone-200/70 dark:border-emerald-950/60">
+          <div className="space-y-2 pb-3 border-b border-stone-200/60 dark:border-emerald-950/60">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>আজকের আমলের সূরা</span>
               </span>

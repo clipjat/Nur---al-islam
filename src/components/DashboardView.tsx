@@ -112,6 +112,83 @@ const AMAL_ITEMS: {key: keyof AmalDayRecord; labelBn: string}[] = [
   {key: 'sadaqah', labelBn: 'সদকা / উত্তম আচরণ'},
 ];
 
+interface WaqtHeroTheme {
+  shellBg: string;
+  overlayGradient: string;
+  arcStroke: string;
+  orbFill: string;
+  orbHalo: string;
+  barFill: string;
+  activeSlotClass: string;
+}
+
+function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): WaqtHeroTheme {
+  switch (prayerId) {
+    case 'fajr':
+      return {
+        shellBg: 'bg-[#0C2930]',
+        overlayGradient: 'from-[#072027]/95 via-[#0F3C41]/86 to-[#293D2D]/90',
+        arcStroke: '#FCD34D',
+        orbFill: '#FDE68A',
+        orbHalo: 'rgba(253, 230, 138, 0.34)',
+        barFill: 'bg-amber-300',
+        activeSlotClass: 'bg-amber-400/20 border-amber-300/70 text-white',
+      };
+    case 'sunrise':
+      return {
+        shellBg: 'bg-[#0D332E]',
+        overlayGradient: 'from-[#082924]/95 via-[#10423B]/86 to-[#1B4230]/90',
+        arcStroke: '#34D399',
+        orbFill: '#FDE68A',
+        orbHalo: 'rgba(253, 230, 138, 0.32)',
+        barFill: 'bg-emerald-300',
+        activeSlotClass: 'bg-emerald-400/25 border-emerald-200/70 text-white',
+      };
+    case 'dhuhr':
+      return {
+        shellBg: 'bg-[#09281E]',
+        overlayGradient: 'from-[#051F17]/95 via-[#0B3929]/86 to-[#0E402E]/90',
+        arcStroke: '#34D399',
+        orbFill: '#FBBF24',
+        orbHalo: 'rgba(251, 191, 36, 0.3)',
+        barFill: 'bg-emerald-400',
+        activeSlotClass: 'bg-emerald-500/25 border-emerald-300/70 text-white',
+      };
+    case 'asr':
+      return {
+        shellBg: 'bg-[#12291F]',
+        overlayGradient: 'from-[#08221A]/95 via-[#133A2B]/86 to-[#333A1E]/90',
+        arcStroke: '#FBBF24',
+        orbFill: '#FDE047',
+        orbHalo: 'rgba(253, 224, 71, 0.32)',
+        barFill: 'bg-amber-400',
+        activeSlotClass: 'bg-amber-400/20 border-amber-300/70 text-white',
+      };
+    case 'maghrib':
+      return {
+        shellBg: 'bg-[#262127]',
+        overlayGradient: 'from-[#18212A]/95 via-[#2C2427]/88 to-[#4A2B1D]/90',
+        arcStroke: '#F59E0B',
+        orbFill: '#FDBA74',
+        orbHalo: 'rgba(253, 186, 116, 0.34)',
+        barFill: 'bg-amber-400',
+        activeSlotClass: 'bg-amber-500/25 border-amber-300/70 text-white',
+      };
+    case 'isha':
+    case 'tahajjud':
+    default:
+      return {
+        shellBg: 'bg-[#0B1726]',
+        overlayGradient: 'from-[#07111F]/95 via-[#0C212A]/88 to-[#0B2521]/90',
+        arcStroke: '#7DD3FC',
+        orbFill: '#E0F2FE',
+        orbHalo: 'rgba(186, 230, 253, 0.3)',
+        barFill: 'bg-sky-300',
+        activeSlotClass: 'bg-sky-400/20 border-sky-300/65 text-white',
+      };
+  }
+}
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   now,
   userName,
@@ -301,6 +378,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const arcAngle = Math.PI * (1 - schedule.arcProgress);
   const markerX = 160 + 120 * Math.cos(arcAngle);
   const markerY = 128 - 104 * Math.sin(arcAngle);
+  const waqtTheme = getWaqtHeroTheme(schedule.currentPrayerId);
+
+  const amalRingRadius = 20;
+  const amalRingCirc = 2 * Math.PI * amalRingRadius;
+  const amalRingOffset = amalRingCirc * (1 - amalPercent / 100);
 
   const quickFeatures: {
     id: AppTab;
@@ -313,56 +395,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       id: 'quran',
       title: 'কুরআন মাজীদ',
       subtitle: '১১৪টি সূরা · তিলাওয়াত ও অনুবাদ',
-      icon: <BookOpen className="w-5 h-5" />,
+      icon: <BookOpen className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
       accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
     },
     {
       id: 'prayers',
       title: 'নামাজের সময়',
       subtitle: 'দৈনিক ও মাসিক সূচি',
-      icon: <Clock className="w-5 h-5" />,
+      icon: <Clock className="w-5 h-5 transition-transform duration-300 group-hover:rotate-12" />,
       accentClass: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
     },
     {
       id: 'qibla',
       title: 'কিবলা নির্দেশনা',
       subtitle: `${toBengaliDigits(Math.round(schedule.qiblaBearing))}° কাবার দিক`,
-      icon: <Compass className="w-5 h-5" />,
+      icon: <Compass className="w-5 h-5 noor-icon-compass" />,
       accentClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
     },
     {
       id: 'tasbih',
       title: 'জিকির ও তাসবিহ',
       subtitle: 'ডিজিটাল কাউন্টার',
-      icon: <RotateCw className="w-5 h-5" />,
+      icon: (
+        <RotateCw className="w-5 h-5 transition-transform duration-500 group-hover:rotate-180 group-active:rotate-180" />
+      ),
       accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
     },
     {
       id: 'duas',
       title: 'প্রতিদিনের দোয়া',
       subtitle: 'মাসনূন দোয়া ও যিকর',
-      icon: <HandHeart className="w-5 h-5" />,
+      icon: <HandHeart className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
       accentClass: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
     },
     {
       id: 'ramadan',
       title: 'রমজান ক্যালেন্ডার',
       subtitle: 'সাহরী ও ইফতারের সময়',
-      icon: <CalendarDays className="w-5 h-5" />,
+      icon: <CalendarDays className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
       accentClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
     },
     {
       id: 'mosques',
       title: 'স্থানীয় মসজিদ',
       subtitle: 'মানচিত্র ও নিকটতম মসজিদ',
-      icon: <MapPin className="w-5 h-5" />,
+      icon: <MapPin className="w-5 h-5 transition-transform duration-300 group-hover:-translate-y-0.5" />,
       accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
     },
     {
       id: 'zakat',
       title: 'যাকাত ক্যালকুলেটর',
       subtitle: 'নিসাব ও ২.৫% হিসাব',
-      icon: <Coins className="w-5 h-5" />,
+      icon: <Coins className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
       accentClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
     },
   ];
@@ -370,7 +454,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Personalized Greeting & Hijri/Bangla Date Strip */}
-      <div className="relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-gradient-to-r from-white via-white to-emerald-50/40 dark:from-[#121C19] dark:via-[#121C19] dark:to-emerald-950/30 p-4 sm:p-5">
+      <div
+        className="noor-dash-card relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-gradient-to-r from-white/95 via-white/95 to-[#F8F3E8]/80 dark:from-[#111A17] dark:via-[#111A17] dark:to-emerald-950/30 shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
+        style={{animationDelay: '0ms'}}
+      >
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
             <span>আসসালামু আলাইকুম, {userName}</span>
@@ -390,7 +477,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             type="button"
             onClick={onDetectGps}
             disabled={isLocating}
-            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs sm:text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-200/70 dark:border-emerald-900/60 bg-stone-50/90 dark:bg-[#0F1815] text-xs sm:text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
           >
             <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             <span>{isLocating ? 'অবস্থান নির্ণয় হচ্ছে...' : 'জিপিএস অবস্থান'}</span>
@@ -410,9 +497,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Personal Global Search & Quran Resume Strip */}
       {(onOpenGlobalSearch || resumeState) && (
         <div
-          className={`grid grid-cols-1 ${
+          className={`noor-dash-card grid grid-cols-1 ${
             onOpenGlobalSearch && resumeState ? 'lg:grid-cols-12' : ''
           } gap-3`}
+          style={{animationDelay: '45ms'}}
         >
           {onOpenGlobalSearch && (
             <button
@@ -420,7 +508,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={onOpenGlobalSearch}
               className={`${
                 resumeState ? 'lg:col-span-7' : 'w-full'
-              } min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 text-left transition-colors shadow-xs`}
+              } min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 text-left transition-colors`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -435,7 +523,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </p>
                 </div>
               </div>
-              <kbd className="hidden sm:inline-block px-2 py-1 rounded-lg bg-stone-100 dark:bg-[#0F1815] border border-stone-200 dark:border-emerald-900/60 text-[10px] font-medium text-stone-500 dark:text-stone-400 shrink-0">
+              <kbd className="hidden sm:inline-block px-2 py-1 rounded-lg bg-stone-100 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-900/60 text-[10px] font-medium text-stone-500 dark:text-stone-400 shrink-0">
                 Ctrl+K
               </kbd>
             </button>
@@ -452,14 +540,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }
               className={`${
                 onOpenGlobalSearch ? 'lg:col-span-5' : 'w-full'
-              } min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/35 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/55 text-left transition-colors`}
+              } group min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-amber-200/70 dark:border-amber-900/45 bg-gradient-to-r from-[#FDF9EF] to-[#F4F8F4] dark:from-[#161E19] dark:to-[#111C17] hover:border-amber-400/70 text-left transition-colors shadow-[0_2px_12px_-4px_rgba(180,120,20,0.08)]`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105">
                   <History className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
                     তিলাওয়াত রিজিউম করুন
                   </p>
                   <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
@@ -470,26 +558,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
                 <span>পড়ুন</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
               </span>
             </button>
           )}
         </div>
       )}
 
-      {/* Hero Focal Anchor: Live Prayer Arc & Countdown + 5 Daily Prayer Strip */}
+      {/* Hero Focal Anchor: Waqt-Reactive Live Prayer Arc & Countdown + 5 Daily Prayer Strip */}
       {widgets.showPrayerArc && (
-        <section className="relative overflow-hidden rounded-3xl border border-emerald-900/20 dark:border-emerald-800/40 bg-[#0D2B22] text-white shadow-lg shadow-emerald-950/10">
+        <section
+          className={`noor-dash-card relative overflow-hidden rounded-3xl border border-white/15 ${waqtTheme.shellBg} text-white shadow-lg shadow-emerald-950/15 transition-colors duration-700`}
+          style={{animationDelay: '80ms'}}
+        >
           <img
             src="/src/assets/images/mosque_twilight_hero_1795730499725.jpg"
             alt="মসজিদের গোধূলি দৃশ্য"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-50"
+            className="absolute inset-0 w-full h-full object-cover opacity-45"
           />
-          <div className="absolute inset-0 bg-gradient-to-br from-[#061A14]/95 via-[#0B2D22]/85 to-[#08221A]/90" />
+          <div className={`absolute inset-0 bg-gradient-to-br ${waqtTheme.overlayGradient} transition-colors duration-700`} />
           <svg
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.05]"
+            className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.055]"
           >
             <defs>
               <pattern
@@ -514,7 +605,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {/* Left: Current & Next Prayer Info */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-emerald-200/90">
+                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-emerald-100/90">
                     <span>বর্তমান ওয়াক্ত: {schedule.currentPrayerNameBn}</span>
                     <span aria-hidden="true">·</span>
                     <span>পরবর্তী: {schedule.nextPrayerNameBn}</span>
@@ -536,7 +627,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
 
                 <div>
-                  <p className="text-xs text-emerald-200/80 mb-1">
+                  <p className="text-xs text-emerald-100/80 mb-1">
                     {schedule.nextPrayerNameBn} ওয়াক্ত শুরু হতে বাকি
                   </p>
                   <p className="text-2xl sm:text-4xl font-bold tracking-tight text-white font-mono-nums tabular-nums">
@@ -548,7 +639,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-2 max-w-xl">
                   <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                      className={`h-full rounded-full ${waqtTheme.barFill} transition-all duration-300`}
                       style={{width: `${Math.round(schedule.arcProgress * 100)}%`}}
                     />
                   </div>
@@ -580,16 +671,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <path
                       d="M 40 128 A 120 104 0 0 1 280 128"
                       fill="none"
-                      stroke="#34D399"
+                      stroke={waqtTheme.arcStroke}
                       strokeWidth="3"
                       strokeDasharray={`${Math.round(schedule.arcProgress * 353)} 400`}
                     />
-                    <circle cx={markerX} cy={markerY} r="9" fill="#FBBF24" />
-                    <circle cx={markerX} cy={markerY} r="14" fill="rgba(251, 191, 36, 0.25)" />
+                    <circle
+                      cx={markerX}
+                      cy={markerY}
+                      r="14"
+                      fill={waqtTheme.orbHalo}
+                      className="noor-orb-pulse"
+                    />
+                    <circle cx={markerX} cy={markerY} r="9" fill={waqtTheme.orbFill} />
                     <text x="160" y="76" textAnchor="middle" fill="#ECFDF5" fontSize="13" fontWeight="600">
                       {schedule.currentPrayerNameBn}
                     </text>
-                    <text x="160" y="96" textAnchor="middle" fill="#A7F3D0" fontSize="11">
+                    <text x="160" y="96" textAnchor="middle" fill="#D1FAE5" fontSize="11">
                       {toBengaliDigits(Math.round(schedule.arcProgress * 100))}% অতিবাহিত
                     </text>
                   </svg>
@@ -612,7 +709,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => onNavigate('prayers')}
                     className={`min-h-[56px] text-left rounded-xl px-3.5 py-2.5 transition-colors border ${
                       isActive
-                        ? 'bg-emerald-500/25 border-emerald-300/70 text-white'
+                        ? waqtTheme.activeSlotClass
                         : 'bg-white/10 border-white/10 text-emerald-50 hover:bg-white/15'
                     }`}
                   >
@@ -633,7 +730,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder */}
       {widgets.showSpecialAmal && (
-        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] overflow-hidden">
+        <section
+          className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] overflow-hidden"
+          style={{animationDelay: '100ms'}}
+        >
           <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
             <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
               <div className="space-y-1.5">
@@ -677,9 +777,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </p>
                         </div>
                         <span
-                          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border ${
+                          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-colors ${
                             done
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              ? 'noor-check-pop bg-emerald-600 border-emerald-600 text-white'
                               : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-transparent'
                           }`}
                         >
@@ -853,7 +953,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   key={`${feat.id}-${idx}`}
                   type="button"
                   onClick={() => onNavigate(feat.id)}
-                  className="group min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left"
+                  className="group min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 transition-all duration-200 text-left"
                 >
                   <span
                     className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${feat.accentClass}`}
@@ -875,7 +975,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
 
         {widgets.showAmalTracker && (
-          <section className={widgets.showQuickGrid ? 'lg:col-span-5' : 'lg:col-span-12'}>
+          <section
+            className={`noor-dash-card ${widgets.showQuickGrid ? 'lg:col-span-5' : 'lg:col-span-12'}`}
+            style={{animationDelay: '160ms'}}
+          >
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
                 দৈনিক আমল ট্র্যাকার
@@ -885,41 +988,70 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
 
-            <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-4">
-              {/* Amal Streak Summary Strip */}
-              <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 px-3 py-2">
-                  <p className="text-[10px] text-amber-800 dark:text-amber-300 flex items-center gap-1">
-                    <Flame className="w-3 h-3" />
-                    <span>চলমান স্ট্রিক</span>
-                  </p>
-                  <p className="text-base font-bold text-amber-900 dark:text-amber-200 tabular-nums mt-0.5">
-                    {toBengaliDigits(amalStreak.currentStreak)} দিন
-                  </p>
+            <div className="rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5 space-y-4">
+              {/* Circular Progress Ring + Amal Streak Summary Strip */}
+              <div className="flex items-center gap-3">
+                <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+                  <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r={amalRingRadius}
+                      fill="none"
+                      strokeWidth="4"
+                      className="stroke-stone-200/75 dark:stroke-emerald-950"
+                    />
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r={amalRingRadius}
+                      fill="none"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                      strokeDasharray={amalRingCirc}
+                      strokeDashoffset={amalRingOffset}
+                      className="stroke-emerald-600 dark:stroke-emerald-400 transition-[stroke-dashoffset] duration-500 ease-out"
+                    />
+                  </svg>
+                  <span className="absolute text-[10px] font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                    {toBengaliDigits(amalPercent)}%
+                  </span>
                 </div>
-                <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 px-3 py-2">
-                  <p className="text-[10px] text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
-                    <Trophy className="w-3 h-3" />
-                    <span>সর্বোচ্চ স্ট্রিক</span>
-                  </p>
-                  <p className="text-base font-bold text-emerald-900 dark:text-emerald-200 tabular-nums mt-0.5">
-                    {toBengaliDigits(amalStreak.longestStreak)} দিন
-                  </p>
-                </div>
-                <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 px-3 py-2">
-                  <p className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
-                    ৫ ওয়াক্ত পূর্ণ
-                  </p>
-                  <p className="text-base font-bold text-stone-900 dark:text-stone-100 tabular-nums mt-0.5">
-                    {toBengaliDigits(amalStreak.fullPrayerStreak)} দিন
-                  </p>
+
+                <div className="grid grid-cols-3 gap-2 flex-1">
+                  <div className="rounded-xl bg-amber-50/75 dark:bg-amber-950/30 border border-amber-200/50 dark:border-amber-900/50 px-2.5 py-2">
+                    <p className="text-[10px] text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                      <Flame className="w-3 h-3" />
+                      <span>চলমান</span>
+                    </p>
+                    <p className="text-sm font-bold text-amber-900 dark:text-amber-200 tabular-nums mt-0.5">
+                      {toBengaliDigits(amalStreak.currentStreak)} দিন
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/50 dark:border-emerald-900/50 px-2.5 py-2">
+                    <p className="text-[10px] text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                      <Trophy className="w-3 h-3" />
+                      <span>সর্বোচ্চ</span>
+                    </p>
+                    <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200 tabular-nums mt-0.5">
+                      {toBengaliDigits(amalStreak.longestStreak)} দিন
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-stone-50/90 dark:bg-[#0F1815] border border-stone-200/60 dark:border-emerald-950/60 px-2.5 py-2">
+                    <p className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                      ৫ ওয়াক্ত
+                    </p>
+                    <p className="text-sm font-bold text-stone-900 dark:text-stone-100 tabular-nums mt-0.5">
+                      {toBengaliDigits(amalStreak.fullPrayerStreak)} দিন
+                    </p>
+                  </div>
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
+                    className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-500 ease-out"
                     style={{width: `${amalPercent}%`}}
                   />
                 </div>
@@ -938,15 +1070,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() => onToggleAmal(item.key)}
                       className={`min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors ${
                         checked
-                          ? 'bg-emerald-50/80 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
-                          : 'bg-stone-50/60 dark:bg-[#0F1815] border-stone-200/80 dark:border-emerald-950/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/30'
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
+                          : 'bg-stone-50/75 dark:bg-[#0F1815] border-stone-200/60 dark:border-emerald-950/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/30'
                       }`}
                     >
                       <span className="text-xs sm:text-sm font-medium truncate">{item.labelBn}</span>
                       <span
-                        className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border ${
+                        className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border transition-colors ${
                           checked
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            ? 'noor-check-pop bg-emerald-600 border-emerald-600 text-white'
                             : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-transparent'
                         }`}
                       >
@@ -963,7 +1095,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Weekly & Monthly Amal Analytics */}
       {widgets.showAmalAnalytics !== false && (
-        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
+        <section
+          className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6 space-y-5"
+          style={{animationDelay: '180ms'}}
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
@@ -975,7 +1110,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </h2>
             </div>
 
-            <div className="inline-flex rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] p-1 self-start">
+            <div className="inline-flex rounded-xl border border-stone-200/70 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] p-1 self-start">
               <button
                 type="button"
                 onClick={() => setAnalyticsRange('7d')}
@@ -1098,7 +1233,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* New Islamic Knowledge & Practice Strip */}
       {widgets.showQuickGrid && (
-        <section>
+        <section className="noor-dash-card" style={{animationDelay: '210ms'}}>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
               দ্বীনি শিক্ষা ও আমল
@@ -1113,91 +1248,91 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 id: 'qaida' as AppTab,
                 title: 'নূরানি ক্বায়দা ও মাখরাজ',
                 subtitle: 'আরবি হরফ, হরকত ও উচ্চারণ',
-                icon: <GraduationCap className="w-5 h-5" />,
+                icon: <GraduationCap className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
               },
               {
                 id: 'asmaulhusna' as AppTab,
                 title: 'আল্লাহর ৯৯ নাম',
                 subtitle: 'অর্থ ও অডিও উচ্চারণ',
-                icon: <Sparkles className="w-5 h-5" />,
+                icon: <Sparkles className="w-5 h-5 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-12" />,
                 accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
               {
                 id: 'qaza' as AppTab,
                 title: 'কাযা হিসাব',
                 subtitle: 'নামাজ ও রোজা ট্র্যাকার',
-                icon: <ListChecks className="w-5 h-5" />,
+                icon: <ListChecks className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
               },
               {
                 id: 'salahguide' as AppTab,
                 title: 'নামাজ ও জানাযা গাইড',
                 subtitle: 'ওজু, নামাজ ও জানাযা-কাফন',
-                icon: <BookOpenCheck className="w-5 h-5" />,
+                icon: <BookOpenCheck className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
               },
               {
                 id: 'quizhadith' as AppTab,
                 title: 'কুইজ ও হাদিস',
                 subtitle: '৪২টি বিষয়ভিত্তিক সহীহ হাদিস ও কুইজ',
-                icon: <HelpCircle className="w-5 h-5" />,
+                icon: <HelpCircle className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
               },
               {
                 id: 'hajjguide' as AppTab,
                 title: 'হজ, উমরাহ ও ফিতরা',
                 subtitle: 'মানাসিক ও কুরবানি গাইড',
-                icon: <Tent className="w-5 h-5" />,
+                icon: <Tent className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
               },
               {
                 id: 'calendar' as AppTab,
                 title: 'হিজরি ক্যালেন্ডার',
                 subtitle: 'মাসিক দিনপঞ্জি ও তারিখ রূপান্তর',
-                icon: <Calendar className="w-5 h-5" />,
+                icon: <Calendar className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
               {
                 id: 'faraid' as AppTab,
                 title: 'উত্তরাধিকার (ফারায়েজ)',
                 subtitle: 'ইসলামী মীরাস বণ্টন ক্যালকুলেটর',
-                icon: <Scale className="w-5 h-5" />,
+                icon: <Scale className="w-5 h-5 transition-transform duration-300 group-hover:rotate-6" />,
                 accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
               },
               {
                 id: 'seerah' as AppTab,
                 title: 'সীরাত ও নবীগণের জীবনী',
                 subtitle: 'মাক্কী ও মাদানী যুগ এবং নবীগণ',
-                icon: <Milestone className="w-5 h-5" />,
+                icon: <Milestone className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
               {
                 id: 'masail' as AppTab,
                 title: 'দৈনন্দিন মাসআলা ও ফতোয়া',
                 subtitle: 'প্রশ্নোত্তর ও প্রামাণিক সমাধান',
-                icon: <BookMarked className="w-5 h-5" />,
+                icon: <BookMarked className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
               },
               {
                 id: 'cardmaker' as AppTab,
                 title: 'ইসলামিক কার্ড মেকার',
                 subtitle: 'আয়াত ও হাদিস কার্ড তৈরি ও ডাউনলোড',
-                icon: <ImageIcon className="w-5 h-5" />,
+                icon: <ImageIcon className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
               },
               {
                 id: 'adhkar' as AppTab,
                 title: 'সকাল-সন্ধ্যার আযকার',
                 subtitle: 'অডিও প্লেব্যাক ও দৈনিক অগ্রগতি',
-                icon: <Sunrise className="w-5 h-5" />,
+                icon: <Sunrise className="w-5 h-5 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:scale-110" />,
                 accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
               {
                 id: 'sunnah' as AppTab,
                 title: 'সুন্নাহ ও নফল ওয়াক্ত',
                 subtitle: 'ইশরাক, তাহাজ্জুদ ও দৈনিক সুন্নাহ',
-                icon: <SunMedium className="w-5 h-5" />,
+                icon: <SunMedium className="w-5 h-5 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:rotate-12" />,
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
               },
             ].map((item) => (
@@ -1205,7 +1340,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className="group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 text-left"
+                className="group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 transition-all duration-200 text-left"
               >
                 <span
                   className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${item.accent}`}
@@ -1228,7 +1363,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Daily Tasbih & Zikr Summary Section */}
       {widgets.showTasbihSummary !== false && (
-        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6">
+        <section
+          className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6"
+          style={{animationDelay: '240ms'}}
+        >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
             <div className="lg:col-span-6 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 tabular-nums">
@@ -1258,9 +1396,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('tasbih')}
-                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+                  className="group min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
                 >
-                  <RotateCw className="w-3.5 h-3.5" />
+                  <RotateCw className="w-3.5 h-3.5 transition-transform duration-500 group-hover:rotate-180" />
                   <span>তাসবিহ গণনা করুন</span>
                 </button>
               </div>
@@ -1308,10 +1446,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       )}
 
-      {/* Daily Hadith Inspiration */}
+      {/* Daily Hadith Inspiration with Warm Gold Heritage Accent */}
       {widgets.showDailyHadith && (
-        <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 mb-3">
+        <section
+          className="noor-dash-card rounded-2xl border border-amber-200/60 dark:border-amber-900/40 bg-gradient-to-br from-[#FFFDF7] to-white dark:from-[#151D19] dark:to-[#111A17] shadow-[0_2px_14px_-4px_rgba(180,120,20,0.08)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6"
+          style={{animationDelay: '260ms'}}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300 font-medium mb-3">
             <span>আজকের হাদীস · {dailyHadith.source}</span>
             {onShareCard && (
               <button
@@ -1324,14 +1465,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     reference: dailyHadith.source,
                   })
                 }
-                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 text-xs font-medium transition-colors"
+                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-amber-200/70 dark:border-amber-800/60 bg-white/80 dark:bg-[#121C19] text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-emerald-950/50 text-xs font-medium transition-colors"
               >
-                <Share2 className="w-3.5 h-3.5" />
+                <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
                 <span>ছবি শেয়ার</span>
               </button>
             )}
           </div>
-          <p className="font-arabic text-xl sm:text-2xl text-emerald-900 dark:text-emerald-200 text-right mb-3">
+          <p className="font-arabic text-xl sm:text-2xl text-emerald-900 dark:text-amber-200 text-right mb-3">
             {dailyHadith.arabic}
           </p>
           <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed font-medium">

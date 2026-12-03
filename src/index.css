@@ -135,6 +135,63 @@
   animation: qaidaMakhrajPulse 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+@keyframes noorOrbGlow {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.14;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes noorCheckPop {
+  0% {
+    transform: scale(0.72);
+  }
+  55% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes noorCompassSway {
+  0% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-16deg) scale(1.06);
+  }
+  70% {
+    transform: rotate(12deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.noor-orb-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: noorOrbGlow 3.2s ease-in-out infinite;
+}
+
+.noor-check-pop {
+  animation: noorCheckPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.group:hover .noor-icon-compass,
+.group:active .noor-icon-compass {
+  animation: noorCompassSway 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.noor-dash-card {
+  animation: noorFadeInUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
