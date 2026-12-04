@@ -415,12 +415,95 @@ export function stopNativeTts(): void {
   }
 }
 
+export function cleanArabicTextForTts(text: string): string {
+  return text
+    .replace(/[\u200B-\u200D\uFEFF\u0640]/g, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[۝۞۩·•]+/g, '، ')
+    .replace(/[ۚۖۗۘۙۛۜ]/g, '، ')
+    .replace(/\s+([،؛.؟!])/g, '$1')
+    .replace(/([،؛.؟!])\s*([،؛.؟!])+/g, '$1')
+    .replace(/([،؛.؟!])/g, '$1 ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[،؛.\s]+/, '')
+    .trim();
+}
+
+export function splitArabicTtsChunks(text: string, maxLen = 155): string[] {
+  const clean = cleanArabicTextForTts(text);
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  const chunks: string[] = [];
+  const clauses = clean.split(/(?<=[،؛.؟!])\s+/);
+  let current = '';
+
+  const pushLongClause = (seg: string) => {
+    const words = seg.split(' ');
+    let buf = '';
+    for (const w of words) {
+      if (!w) continue;
+      if (buf && buf.length + 1 + w.length > maxLen) {
+        chunks.push(buf);
+        buf = w;
+      } else {
+        buf = buf ? `${buf} ${w}` : w;
+      }
+    }
+    if (buf) chunks.push(buf);
+  };
+
+  for (const c of clauses) {
+    if (!c) continue;
+    if (c.length > maxLen) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      pushLongClause(c);
+      continue;
+    }
+    if (current && current.length + 1 + c.length > maxLen) {
+      chunks.push(current);
+      current = c;
+    } else {
+      current = current ? `${current} ${c}` : c;
+    }
+  }
+  if (current) chunks.push(current);
+
+  if (chunks.length >= 2) {
+    const last = chunks[chunks.length - 1];
+    const prev = chunks[chunks.length - 2];
+    if (last.length < 24 && prev.length + 1 + last.length <= maxLen + 15) {
+      chunks[chunks.length - 2] = `${prev} ${last}`;
+      chunks.pop();
+    }
+  }
+
+  return chunks;
+}
+
 export function speakWebArabicText(text: string, rate = 0.88): Promise<boolean> {
   if (!isWebSpeechSynthesisSupported()) return Promise.resolve(false);
-  const clean = text.trim();
+  const clean = cleanArabicTextForTts(text);
   if (!clean) return Promise.resolve(false);
   stopWebBengaliSpeech();
+
   return new Promise((resolve) => {
+    let settled = false;
+    let started = false;
+    let startWatchdog: number | null = null;
+    let fallbackTimer: number | null = null;
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (startWatchdog !== null) window.clearTimeout(startWatchdog);
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+      resolve(ok);
+    };
+
     try {
       const utterance = new SpeechSynthesisUtterance(clean);
       const voices = window.speechSynthesis.getVoices() || [];
@@ -434,11 +517,35 @@ export function speakWebArabicText(text: string, rate = 0.88): Promise<boolean> 
         utterance.lang = 'ar-SA';
       }
       utterance.rate = Math.max(0.65, Math.min(1.25, rate));
-      utterance.onend = () => resolve(true);
-      utterance.onerror = () => resolve(false);
+      utterance.onstart = () => {
+        started = true;
+        if (startWatchdog !== null) {
+          window.clearTimeout(startWatchdog);
+          startWatchdog = null;
+        }
+      };
+      utterance.onend = () => finish(true);
+      utterance.onerror = () => finish(false);
+
+      startWatchdog = window.setTimeout(() => {
+        if (!started) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            // ignore
+          }
+          finish(false);
+        }
+      }, 1800);
+
+      const estimatedMs = Math.max(10000, Math.min(40000, clean.length * 160));
+      fallbackTimer = window.setTimeout(() => {
+        finish(started);
+      }, estimatedMs);
+
       window.speechSynthesis.speak(utterance);
     } catch {
-      resolve(false);
+      finish(false);
     }
   });
 }

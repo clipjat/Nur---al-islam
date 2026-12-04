@@ -22,10 +22,14 @@ import {
   SalahDuaPhase,
 } from '../data/salahDuasData';
 import {
-  getArabicQaidaAudioSrc,
+  buildArabicTtsUrl,
   hasNativeTtsSupport,
+  peekArabicQaidaAudioSync,
+  prefetchArabicQaidaAudio,
+  prefetchNativeTts,
   speakNativeTts,
   speakWebArabicText,
+  splitArabicTtsChunks,
   stopNativeTts,
   stopWebBengaliSpeech,
 } from '../utils/quranAudioBridge';
@@ -151,15 +155,32 @@ export const SalahGuideView: React.FC = () => {
   const [memorizedIds, setMemorizedIds] = useState<string[]>(() => loadMemorizedIds());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<{id: string; message: string} | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const chunksRef = useRef<string[]>([]);
+  const activeItemIdRef = useRef<string | null>(null);
   const playSeqRef = useRef(0);
+
+  const getOrCreateAudio = (): HTMLAudioElement => {
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+    }
+    return audioRef.current;
+  };
 
   const stopAudioPlayback = () => {
     playSeqRef.current += 1;
+    chunksRef.current = [];
+    activeItemIdRef.current = null;
     if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = '';
-      audioRef.current = null;
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      try {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute('src');
+      } catch {
+        // ignore audio reset error
+      }
     }
     stopNativeTts();
     stopWebBengaliSpeech();
@@ -168,9 +189,16 @@ export const SalahGuideView: React.FC = () => {
 
   useEffect(() => {
     return () => {
+      playSeqRef.current += 1;
       if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.src = '';
+        audioRef.current.onended = null;
+        audioRef.current.onerror = null;
+        try {
+          audioRef.current.pause();
+          audioRef.current.removeAttribute('src');
+        } catch {
+          // ignore
+        }
         audioRef.current = null;
       }
       stopNativeTts();
@@ -199,51 +227,111 @@ export const SalahGuideView: React.FC = () => {
     }
   };
 
-  const handlePlayArabic = async (item: SalahDuaItem) => {
+  const fallbackSpeakChunks = async (startIdx: number, seq: number, itemId: string) => {
+    const chunks = chunksRef.current;
+    for (let i = startIdx; i < chunks.length; i++) {
+      if (playSeqRef.current !== seq) return;
+      const ok = await speakWebArabicText(chunks[i], 0.85);
+      if (playSeqRef.current !== seq) return;
+      if (!ok) {
+        setAudioError({
+          id: itemId,
+          message:
+            'আরবি অডিও চালু করা যায়নি; অনুগ্রহ করে ইন্টারনেট সংযোগ বা ডিভাইসের ভয়েস পরীক্ষা করুন।',
+        });
+        setPlayingId(null);
+        return;
+      }
+    }
+    if (playSeqRef.current === seq) {
+      setPlayingId(null);
+    }
+  };
+
+  const playArabicChunkAt = (idx: number, seq: number, itemId: string) => {
+    if (playSeqRef.current !== seq) return;
+    const chunks = chunksRef.current;
+    if (idx >= chunks.length) {
+      setPlayingId(null);
+      return;
+    }
+
+    const chunk = chunks[idx];
+    const cachedSrc = peekArabicQaidaAudioSync(chunk);
+    const src = cachedSrc || buildArabicTtsUrl(chunk);
+
+    for (let k = idx + 1; k < Math.min(chunks.length, idx + 4); k++) {
+      void prefetchArabicQaidaAudio(chunks[k]);
+    }
+
+    const audio = getOrCreateAudio();
+    audio.onended = () => {
+      if (playSeqRef.current === seq) {
+        playArabicChunkAt(idx + 1, seq, itemId);
+      }
+    };
+    audio.onerror = () => {
+      if (playSeqRef.current === seq) {
+        void fallbackSpeakChunks(idx, seq, itemId);
+      }
+    };
+
+    try {
+      audio.pause();
+    } catch {
+      // ignore
+    }
+    audio.src = src;
+    audio.playbackRate = 0.92;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err) => {
+        if ((err as DOMException)?.name === 'AbortError') return;
+        if (playSeqRef.current === seq) {
+          void fallbackSpeakChunks(idx, seq, itemId);
+        }
+      });
+    }
+  };
+
+  const handlePlayArabic = (item: SalahDuaItem) => {
     if (playingId === item.id) {
       stopAudioPlayback();
       return;
     }
     stopAudioPlayback();
+    setAudioError(null);
+
+    const chunks = splitArabicTtsChunks(item.arabic, 155);
+    if (chunks.length === 0) return;
+
     const seq = ++playSeqRef.current;
+    chunksRef.current = chunks;
+    activeItemIdRef.current = item.id;
     setPlayingId(item.id);
-    const cleanArabic = item.arabic
-      .replace(/۝/g, '، ')
-      .replace(/\([^)]*\)/g, '')
-      .replace(/·/g, '، ')
-      .trim();
 
     if (hasNativeTtsSupport()) {
-      const ok = await speakNativeTts(cleanArabic, 'ar-SA', 0.85);
-      if (playSeqRef.current === seq) {
-        setPlayingId(null);
-      }
-      if (ok) return;
-    }
-
-    try {
-      const src = await getArabicQaidaAudioSrc(cleanArabic);
-      if (playSeqRef.current !== seq) return;
-      const audio = new Audio(src);
-      audioRef.current = audio;
-      audio.onended = () => {
+      void (async () => {
+        for (let i = 0; i < chunks.length; i++) {
+          if (playSeqRef.current !== seq) return;
+          if (i + 1 < chunks.length) {
+            prefetchNativeTts(chunks[i + 1], 'ar-SA');
+          }
+          const ok = await speakNativeTts(chunks[i], 'ar-SA', 0.85);
+          if (playSeqRef.current !== seq) return;
+          if (!ok) {
+            playArabicChunkAt(i, seq, item.id);
+            return;
+          }
+        }
         if (playSeqRef.current === seq) {
-          audioRef.current = null;
           setPlayingId(null);
         }
-      };
-      audio.onerror = async () => {
-        if (playSeqRef.current !== seq) return;
-        audioRef.current = null;
-        await speakWebArabicText(cleanArabic, 0.85);
-        if (playSeqRef.current === seq) setPlayingId(null);
-      };
-      await audio.play();
-    } catch {
-      if (playSeqRef.current !== seq) return;
-      await speakWebArabicText(cleanArabic, 0.85);
-      if (playSeqRef.current === seq) setPlayingId(null);
+      })();
+      return;
     }
+
+    playArabicChunkAt(0, seq, item.id);
   };
 
   const phaseCounts = useMemo(() => {
@@ -468,7 +556,10 @@ export const SalahGuideView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setSalahSubTab('rules')}
+              onClick={() => {
+                stopAudioPlayback();
+                setSalahSubTab('rules');
+              }}
               className={`min-h-[44px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
                 salahSubTab === 'rules'
                   ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -626,7 +717,7 @@ export const SalahGuideView: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <button
                               type="button"
-                              onClick={() => void handlePlayArabic(item)}
+                              onClick={() => handlePlayArabic(item)}
                               aria-label={`${item.titleBn} আরবি উচ্চারণ শুনুন`}
                               className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
                                 isPlaying
@@ -674,6 +765,12 @@ export const SalahGuideView: React.FC = () => {
                             </button>
                           </div>
                         </div>
+
+                        {audioError?.id === item.id && (
+                          <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-900/60 rounded-xl px-3.5 py-2">
+                            {audioError.message}
+                          </p>
+                        )}
 
                         {/* Arabic Text */}
                         <div className="rounded-xl bg-stone-50/90 dark:bg-[#0F1815] border border-stone-200/60 dark:border-emerald-950/60 p-4">
