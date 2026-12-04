@@ -26,7 +26,6 @@ import {
   RotateCw,
   Scale,
   Search,
-  Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -35,7 +34,6 @@ import {
   Tent,
   Trophy,
 } from 'lucide-react';
-import {DAILY_HADITHS} from '../data/duasAndZikr';
 import {
   AmalDayRecord,
   AppTab,
@@ -77,6 +75,7 @@ import {
 } from '../utils/bengali';
 import {AdBanner} from './AdBanner';
 import {AdFreeSupportCard} from './AdFreeSupportCard';
+import {DailyHadithCard} from './DailyHadithCard';
 import {DuaOfTheDayCard} from './DuaOfTheDayCard';
 
 interface DashboardViewProps {
@@ -336,11 +335,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const amalPercent = Math.round((completedAmals / totalAmals) * 100);
 
   const cityParts = getDatePartsInTimeZone(now, city.timeZone);
-  const dayOfYear = Math.round(
-    (Date.UTC(cityParts.year, cityParts.month - 1, cityParts.day) - Date.UTC(cityParts.year, 0, 0)) /
-      (1000 * 60 * 60 * 24)
-  );
-  const dailyHadith = DAILY_HADITHS[dayOfYear % DAILY_HADITHS.length];
   const isFriday = cityParts.weekday === 5;
   const jumuahCountdownBn = getNextJumuahCountdownBn(now, city.timeZone);
 
@@ -1446,39 +1440,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       )}
 
-      {/* Daily Hadith Inspiration with Warm Gold Heritage Accent */}
+      {/* Daily Sahih Hadith Inspiration with Refresh & Share */}
       {widgets.showDailyHadith && (
-        <section
-          className="noor-dash-card rounded-2xl border border-amber-200/60 dark:border-amber-900/40 bg-gradient-to-br from-[#FFFDF7] to-white dark:from-[#151D19] dark:to-[#111A17] shadow-[0_2px_14px_-4px_rgba(180,120,20,0.08)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6"
-          style={{animationDelay: '260ms'}}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300 font-medium mb-3">
-            <span>আজকের হাদীস · {dailyHadith.source}</span>
-            {onShareCard && (
-              <button
-                type="button"
-                onClick={() =>
-                  onShareCard({
-                    badge: 'আজকের হাদীস',
-                    arabic: dailyHadith.arabic,
-                    bangla: dailyHadith.textBn,
-                    reference: dailyHadith.source,
-                  })
-                }
-                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-amber-200/70 dark:border-amber-800/60 bg-white/80 dark:bg-[#121C19] text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-emerald-950/50 text-xs font-medium transition-colors"
-              >
-                <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
-                <span>ছবি শেয়ার</span>
-              </button>
-            )}
-          </div>
-          <p className="font-arabic text-xl sm:text-2xl text-emerald-900 dark:text-amber-200 text-right mb-3">
-            {dailyHadith.arabic}
-          </p>
-          <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed font-medium">
-            “{dailyHadith.textBn}”
-          </p>
-        </section>
+        <DailyHadithCard onNavigate={onNavigate} onShareCard={onShareCard} />
       )}
 
       {/* Enhanced Bottom Ad-Free Reading & App Support Section */}

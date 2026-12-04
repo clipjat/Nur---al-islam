@@ -9,6 +9,7 @@ const CATEGORIES: ('সকল বিষয়' | MasailCategory)[] = [
   'রোজা ও তারাবীহ',
   'যাকাত ও লেনদেন',
   'দৈনন্দিন জীবন',
+  'পরিবার, বিবাহ ও হজ-কুরবানি',
 ];
 
 export const MasailView: React.FC<{initialSearchQuery?: string}> = ({
@@ -25,6 +26,14 @@ export const MasailView: React.FC<{initialSearchQuery?: string}> = ({
     }
   }, [initialSearchQuery]);
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {'সকল বিষয়': MASAIL_COLLECTION.length};
+    for (const item of MASAIL_COLLECTION) {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    }
+    return counts;
+  }, []);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return MASAIL_COLLECTION.filter((m) => {
@@ -33,7 +42,8 @@ export const MasailView: React.FC<{initialSearchQuery?: string}> = ({
       return (
         m.questionBn.toLowerCase().includes(q) ||
         m.answerBn.toLowerCase().includes(q) ||
-        m.evidenceBn.toLowerCase().includes(q)
+        m.evidenceBn.toLowerCase().includes(q) ||
+        m.category.toLowerCase().includes(q)
       );
     });
   }, [category, query]);
@@ -67,7 +77,7 @@ export const MasailView: React.FC<{initialSearchQuery?: string}> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="মাসআলা খুঁজুন (যেমন: মোবাইল, ইনহেলার, যাকাত, ওজু)..."
+            placeholder="মাসআলা খুঁজুন (যেমন: কসর, তারাবীহ, কুরবানি, যাকাত, ওজু)..."
             className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
           />
         </div>
@@ -78,13 +88,13 @@ export const MasailView: React.FC<{initialSearchQuery?: string}> = ({
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
                 category === cat
                   ? 'bg-emerald-700 border-emerald-700 text-white'
-                  : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
+                  : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:border-emerald-500/50'
               }`}
             >
-              {cat}
+              {cat} ({toBengaliDigits(categoryCounts[cat] || 0)})
             </button>
           ))}
         </div>

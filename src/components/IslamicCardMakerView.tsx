@@ -41,6 +41,27 @@ const CARD_PRESETS: CardPreset[] = [
     bangla: 'নিশ্চয়ই কষ্টের সাথেই রয়েছে স্বস্তি ও প্রশান্তি।',
     reference: 'সূরা আল-ইনশিরাহ: ৫',
   },
+  {
+    id: 'tawakkul',
+    badge: 'তাওয়াক্কুল ও ভরসা',
+    arabic: 'وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ',
+    bangla: 'যে ব্যক্তি আল্লাহর ওপর ভরসা করে, তার জন্য আল্লাহই যথেষ্ট।',
+    reference: 'সূরা আত-তালাক: ৩',
+  },
+  {
+    id: 'rabbana-hasanah',
+    badge: 'মাসনূন দোয়া',
+    arabic: 'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ',
+    bangla: 'হে আমাদের রব! আমাদের দুনিয়া ও আখিরাতে কল্যাণ দান করুন এবং জাহান্নামের শাস্তি থেকে রক্ষা করুন।',
+    reference: 'সূরা আল-বাকারা: ২০১',
+  },
+  {
+    id: 'zikr-subhanallah',
+    badge: 'দৈনিক জিকির',
+    arabic: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ',
+    bangla: 'আল্লাহ পবিত্র ও তাঁর প্রশংসা সহকারে, মহান আল্লাহ পবিত্রতম।',
+    reference: 'সহীহ বুখারী: ৬৪০৬',
+  },
   ...HADITH_COLLECTION.slice(0, 6).map((h) => ({
     id: h.id,
     badge: h.category,
@@ -49,6 +70,52 @@ const CARD_PRESETS: CardPreset[] = [
     reference: h.reference,
   })),
 ];
+
+function renderThemeSvgMotif(theme: CardTheme) {
+  const pat = theme.pattern || 'geometric';
+  if (pat === 'minimal') return null;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 400 400"
+      className="pointer-events-none absolute inset-0 w-full h-full opacity-20"
+    >
+      {pat === 'geometric' && (
+        <g fill="none" stroke={theme.accent} strokeWidth="1.2">
+          <rect x="120" y="120" width="160" height="160" />
+          <rect x="120" y="120" width="160" height="160" transform="rotate(45 200 200)" />
+        </g>
+      )}
+      {pat === 'arch' && (
+        <path
+          d="M 55 360 L 55 140 Q 55 58 200 42 Q 345 58 345 140 L 345 360"
+          fill="none"
+          stroke={theme.accent}
+          strokeWidth="1.4"
+        />
+      )}
+      {pat === 'starlight' && (
+        <g fill={theme.accent} stroke={theme.accent}>
+          <circle cx="75" cy="78" r="2" stroke="none" />
+          <circle cx="115" cy="52" r="1.5" stroke="none" />
+          <circle cx="295" cy="58" r="1.8" stroke="none" />
+          <circle cx="330" cy="88" r="2.2" stroke="none" />
+          <circle cx="82" cy="318" r="1.5" stroke="none" />
+          <circle cx="318" cy="310" r="1.8" stroke="none" />
+          <path d="M 145 86 A 70 70 0 0 1 255 86" fill="none" strokeWidth="1.2" />
+        </g>
+      )}
+      {pat === 'flora' && (
+        <g fill="none" stroke={theme.accent} strokeWidth="1.2">
+          <path d="M 24 72 A 48 48 0 0 0 72 24" />
+          <path d="M 24 94 A 70 70 0 0 0 94 24" />
+          <path d="M 376 328 A 48 48 0 0 0 328 376" />
+          <path d="M 376 306 A 70 70 0 0 0 306 376" />
+        </g>
+      )}
+    </svg>
+  );
+}
 
 export const IslamicCardMakerView: React.FC<{
   initialPayload?: ShareCardPayload | null;
@@ -165,20 +232,22 @@ export const IslamicCardMakerView: React.FC<{
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-              <span>রঙ ও থিম</span>
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                <span>রঙ ও থিম ({CARD_THEMES.length}টি)</span>
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {CARD_THEMES.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setSelectedTheme(t)}
-                  className={`min-h-[40px] flex items-center gap-2 px-2.5 rounded-xl border text-xs font-medium transition-all ${
+                  className={`min-h-[42px] flex items-center gap-2 px-2.5 rounded-xl border text-xs font-medium transition-all text-left ${
                     selectedTheme.id === t.id
-                      ? 'border-emerald-600 ring-2 ring-emerald-500/30'
-                      : 'border-stone-200 dark:border-emerald-900/70'
+                      ? 'border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/30'
+                      : 'border-stone-200 dark:border-emerald-900/70 hover:border-emerald-500/50'
                   }`}
                 >
                   <span
@@ -245,10 +314,16 @@ export const IslamicCardMakerView: React.FC<{
               color: selectedTheme.textColor,
             }}
           >
+            {renderThemeSvgMotif(selectedTheme)}
             <div
               aria-hidden="true"
               className="absolute inset-4 rounded-2xl border pointer-events-none"
               style={{borderColor: `${selectedTheme.accent}55`}}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-6 rounded-xl border pointer-events-none"
+              style={{borderColor: `${selectedTheme.accent}28`}}
             />
 
             <span

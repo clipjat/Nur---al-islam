@@ -1,5 +1,7 @@
 import {ShareCardPayload} from '../types/islamic';
 
+export type CardPatternType = 'geometric' | 'arch' | 'starlight' | 'flora' | 'minimal';
+
 export interface CardTheme {
   id: string;
   label: string;
@@ -8,6 +10,7 @@ export interface CardTheme {
   accent: string;
   textColor: string;
   subColor: string;
+  pattern?: CardPatternType;
 }
 
 export const CARD_THEMES: CardTheme[] = [
@@ -19,6 +22,7 @@ export const CARD_THEMES: CardTheme[] = [
     accent: '#FBBF24',
     textColor: '#FFFFFF',
     subColor: '#A7F3D0',
+    pattern: 'geometric',
   },
   {
     id: 'royal-teal',
@@ -28,6 +32,7 @@ export const CARD_THEMES: CardTheme[] = [
     accent: '#FCD34D',
     textColor: '#FFFFFF',
     subColor: '#BAE6FD',
+    pattern: 'arch',
   },
   {
     id: 'warm-parchment',
@@ -37,6 +42,7 @@ export const CARD_THEMES: CardTheme[] = [
     accent: '#065F46',
     textColor: '#1C1917',
     subColor: '#047857',
+    pattern: 'geometric',
   },
   {
     id: 'midnight-gold',
@@ -46,6 +52,87 @@ export const CARD_THEMES: CardTheme[] = [
     accent: '#F59E0B',
     textColor: '#FAF8F5',
     subColor: '#FDE68A',
+    pattern: 'starlight',
+  },
+  {
+    id: 'madinah-ivory',
+    label: 'মদিনা আইভরি',
+    bgStart: '#FCFBF7',
+    bgEnd: '#EDE6D6',
+    accent: '#B45309',
+    textColor: '#112A20',
+    subColor: '#065F46',
+    pattern: 'arch',
+  },
+  {
+    id: 'kaaba-kiswah',
+    label: 'কিসওয়াহ কালো',
+    bgStart: '#0A0B0D',
+    bgEnd: '#1C1912',
+    accent: '#F59E0B',
+    textColor: '#FAF7F0',
+    subColor: '#FDE68A',
+    pattern: 'geometric',
+  },
+  {
+    id: 'fajr-horizon',
+    label: 'ফজর আভা',
+    bgStart: '#0C1A2E',
+    bgEnd: '#1D3E5E',
+    accent: '#FCD34D',
+    textColor: '#F8FAFC',
+    subColor: '#BAE6FD',
+    pattern: 'starlight',
+  },
+  {
+    id: 'maghrib-amber',
+    label: 'গোধূলি অ্যাম্বার',
+    bgStart: '#1F1624',
+    bgEnd: '#4B241D',
+    accent: '#FDBA74',
+    textColor: '#FFF7ED',
+    subColor: '#FED7AA',
+    pattern: 'arch',
+  },
+  {
+    id: 'andalus-sapphire',
+    label: 'আন্দালুস নীল',
+    bgStart: '#0B1938',
+    bgEnd: '#16356B',
+    accent: '#FBBF24',
+    textColor: '#F8FAFC',
+    subColor: '#BFDBFE',
+    pattern: 'geometric',
+  },
+  {
+    id: 'damascus-rose',
+    label: 'দামেশক গোলাপি',
+    bgStart: '#2A141E',
+    bgEnd: '#4C2031',
+    accent: '#FDE68A',
+    textColor: '#FFF1F2',
+    subColor: '#FBCFE8',
+    pattern: 'flora',
+  },
+  {
+    id: 'olive-sand',
+    label: 'যয়তুন ও বালুকা',
+    bgStart: '#F5F0E5',
+    bgEnd: '#E3DAC5',
+    accent: '#92400E',
+    textColor: '#1E2E20',
+    subColor: '#2F5233',
+    pattern: 'flora',
+  },
+  {
+    id: 'pearl-silver',
+    label: 'মুক্তা রুপালি',
+    bgStart: '#F6F8FB',
+    bgEnd: '#E2E8F0',
+    accent: '#0F766E',
+    textColor: '#0F172A',
+    subColor: '#1E3A5F',
+    pattern: 'minimal',
   },
 ];
 
@@ -69,6 +156,74 @@ function wrapCanvasText(
   }
   if (current) lines.push(current);
   return lines;
+}
+
+function drawThemePatternOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  theme: CardTheme
+): void {
+  const pattern = theme.pattern || 'geometric';
+  ctx.save();
+  ctx.strokeStyle = `${theme.accent}24`;
+  ctx.fillStyle = `${theme.accent}22`;
+
+  if (pattern === 'geometric') {
+    // 8-pointed Rub el Hizb inspired center watermark
+    const cx = size / 2;
+    const cy = size / 2;
+    const r = 210;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeRect(-r, -r, r * 2, r * 2);
+    ctx.restore();
+  } else if (pattern === 'arch') {
+    // Subtle Mihrab arch framing inside canvas
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(140, size - 110);
+    ctx.lineTo(140, 360);
+    ctx.quadraticCurveTo(140, 150, size / 2, 110);
+    ctx.quadraticCurveTo(size - 140, 150, size - 140, 360);
+    ctx.lineTo(size - 140, size - 110);
+    ctx.stroke();
+  } else if (pattern === 'starlight') {
+    // Subtle crescent & celestial stars in upper sky area
+    const stars = [
+      [190, 195, 4],
+      [285, 130, 3],
+      [810, 145, 3.5],
+      [895, 220, 4.5],
+      [215, 860, 3],
+      [865, 840, 3.5],
+    ];
+    for (const [sx, sy, sr] of stars) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(size / 2, 220, 145, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
+  } else if (pattern === 'flora') {
+    // Delicate symmetrical corner arcs
+    ctx.lineWidth = 2;
+    const radii = [120, 165];
+    for (const r of radii) {
+      ctx.beginPath();
+      ctx.arc(66, 66, r, 0, Math.PI / 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(size - 66, size - 66, r, Math.PI, Math.PI * 1.5);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
 }
 
 export async function renderIslamicCardToPngDataUrl(
@@ -103,6 +258,9 @@ export async function renderIslamicCardToPngDataUrl(
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, size, size);
+
+  // Theme ornamental motif
+  drawThemePatternOnCanvas(ctx, size, theme);
 
   // Ornamental double border
   ctx.strokeStyle = `${theme.accent}66`;

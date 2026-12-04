@@ -192,7 +192,7 @@ export const QuickShareCardModal: React.FC<QuickShareCardModalProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {CARD_THEMES.map((t) => (
                 <button
                   key={t.id}
