@@ -1431,7 +1431,11 @@ export default function App() {
 
           {activeTab === 'qaza' && <QazaTrackerView />}
 
-          {activeTab === 'salahguide' && <SalahGuideView />}
+          {activeTab === 'salahguide' && (
+            <SalahGuideView
+              onOpenSurah={(surahId) => handleNavigate('quran', {surahId})}
+            />
+          )}
 
           {activeTab === 'quizhadith' && (
             <QuizAndHadithView

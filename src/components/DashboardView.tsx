@@ -77,6 +77,10 @@ import {AdBanner} from './AdBanner';
 import {AdFreeSupportCard} from './AdFreeSupportCard';
 import {DailyHadithCard} from './DailyHadithCard';
 import {DuaOfTheDayCard} from './DuaOfTheDayCard';
+import {ALL_SURAHS_META} from '../data/allSurahsMeta';
+import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
+import {DAILY_DUAS} from '../data/duasAndZikr';
+import {MASAIL_COLLECTION} from '../data/seerahAndMasailData';
 
 interface DashboardViewProps {
   now: Date;
@@ -509,11 +513,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <Search className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs sm:text-sm font-semibold text-stone-800 dark:text-stone-100 truncate">
+                  <p className="text-xs sm:text-sm font-semibold text-stone-800 dark:text-stone-100">
                     পার্সোনাল গ্লোবাল সার্চ
                   </p>
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                    ১১৪ সূরা, ৯০ দোয়া, আযকার, মাসআলা, আল্লাহর নাম ও আপনার বুকমার্ক খুঁজুন...
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
+                    {toBengaliDigits(ALL_SURAHS_META.length)} সূরা,{' '}
+                    {toBengaliDigits(DAILY_DUAS.length)} দোয়া,{' '}
+                    {toBengaliDigits(MASAIL_COLLECTION.length)} মাসআলা,{' '}
+                    {toBengaliDigits(ASMA_UL_HUSNA.length)} আল্লাহর নাম, আযকার ও বুকমার্ক খুঁজুন
                   </p>
                 </div>
               </div>

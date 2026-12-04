@@ -1,17 +1,29 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ArrowRight,
+  Award,
+  BookOpen,
   BookOpenCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Copy,
   Droplets,
   HeartHandshake,
+  HelpCircle,
   ListChecks,
+  Minus,
+  Plus,
+  RotateCcw,
   Search,
+  ShieldAlert,
   Sparkles,
-  Volume2,
   Square,
+  Type,
+  Users,
+  Volume2,
   X,
 } from 'lucide-react';
 import {toBengaliDigits} from '../utils/bengali';
@@ -21,6 +33,16 @@ import {
   SalahDuaItem,
   SalahDuaPhase,
 } from '../data/salahDuasData';
+import {
+  MEN_VS_WOMEN_SALAH,
+  SALAH_BREAKERS,
+  SALAH_FARZ_INSIDE,
+  SALAH_FARZ_OUTSIDE,
+  SALAH_PRACTICE_QUIZ,
+  SALAH_WAJIB_LIST,
+  SPECIAL_SALAH_GUIDES,
+} from '../data/salahExtendedData';
+import {QURAN_SURAHS} from '../data/quranData';
 import {
   buildArabicTtsUrl,
   hasNativeTtsSupport,
@@ -33,9 +55,48 @@ import {
   stopNativeTts,
   stopWebBengaliSpeech,
 } from '../utils/quranAudioBridge';
+import {
+  ARABIC_FONT_CLASSES,
+  BANGLA_FONT_CLASSES,
+  DUA_FONT_PREFS_EVENT,
+  FONT_LEVEL_LABELS_BN,
+  loadDuaFontPrefs,
+  saveDuaFontPrefs,
+} from '../utils/duaFontPrefs';
 
 type GuideSection = 'wudu' | 'ghusl' | 'salah' | 'janazah';
-type SalahSubTab = 'duas' | 'rules';
+type SalahSubTab = 'duas' | 'rules' | 'special' | 'quiz';
+
+const SHORT_SALAH_SURAHS = QURAN_SURAHS.filter((s) => s.id >= 105 && s.id <= 114);
+
+const PCT_WIDTH_CLASSES: Record<number, string> = {
+  0: 'w-0',
+  5: 'w-[5%]',
+  10: 'w-[10%]',
+  15: 'w-[15%]',
+  20: 'w-[20%]',
+  25: 'w-1/4',
+  30: 'w-[30%]',
+  35: 'w-[35%]',
+  40: 'w-[40%]',
+  45: 'w-[45%]',
+  50: 'w-1/2',
+  55: 'w-[55%]',
+  60: 'w-[60%]',
+  65: 'w-[65%]',
+  70: 'w-[70%]',
+  75: 'w-3/4',
+  80: 'w-[80%]',
+  85: 'w-[85%]',
+  90: 'w-[90%]',
+  95: 'w-[95%]',
+  100: 'w-full',
+};
+
+function getProgressWidthClass(pct: number): string {
+  const snapped = Math.max(0, Math.min(100, Math.round(pct / 5) * 5));
+  return PCT_WIDTH_CLASSES[snapped] || 'w-0';
+}
 
 const SALAH_MEMORIZED_KEY = 'noor_salah_duas_memorized_v1';
 
@@ -146,16 +207,29 @@ const SALAH_STEPS: {
   },
 ];
 
-export const SalahGuideView: React.FC = () => {
+interface SalahGuideViewProps {
+  onOpenSurah?: (surahId: number) => void;
+}
+
+export const SalahGuideView: React.FC<SalahGuideViewProps> = ({onOpenSurah}) => {
   const [section, setSection] = useState<GuideSection>('wudu');
   const [salahSubTab, setSalahSubTab] = useState<SalahSubTab>('duas');
   const [duaPhase, setDuaPhase] = useState<'সবগুলো' | SalahDuaPhase>('সবগুলো');
   const [duaSearch, setDuaSearch] = useState('');
   const [onlyUnmemorized, setOnlyUnmemorized] = useState(false);
   const [memorizedIds, setMemorizedIds] = useState<string[]>(() => loadMemorizedIds());
+  const [fontPrefs, setFontPrefs] = useState(() => loadDuaFontPrefs());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<{id: string; message: string} | null>(null);
+  const [expandedSurahId, setExpandedSurahId] = useState<number | null>(112);
+
+  // Practice Quiz State
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [quizFinished, setQuizFinished] = useState(false);
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const chunksRef = useRef<string[]>([]);
   const activeItemIdRef = useRef<string | null>(null);
@@ -188,7 +262,12 @@ export const SalahGuideView: React.FC = () => {
   };
 
   useEffect(() => {
+    const syncFont = () => setFontPrefs(loadDuaFontPrefs());
+    window.addEventListener(DUA_FONT_PREFS_EVENT, syncFont);
+    window.addEventListener('storage', syncFont);
     return () => {
+      window.removeEventListener(DUA_FONT_PREFS_EVENT, syncFont);
+      window.removeEventListener('storage', syncFont);
       playSeqRef.current += 1;
       if (audioRef.current) {
         audioRef.current.onended = null;
@@ -206,6 +285,15 @@ export const SalahGuideView: React.FC = () => {
     };
   }, []);
 
+  const updateFontLevel = (key: 'arabicLevel' | 'banglaLevel', delta: number) => {
+    setFontPrefs((prev) =>
+      saveDuaFontPrefs({
+        ...prev,
+        [key]: prev[key] + delta,
+      })
+    );
+  };
+
   const toggleMemorized = (id: string) => {
     setMemorizedIds((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
@@ -214,17 +302,21 @@ export const SalahGuideView: React.FC = () => {
     });
   };
 
-  const handleCopyDua = async (item: SalahDuaItem) => {
-    const text = `${toBengaliDigits(item.order)}. ${item.titleBn}\nকখন পড়বেন: ${item.timingBn}\n${item.arabic}\nউচ্চারণ: ${item.pronunciationBn}\nঅর্থ: ${item.meaningBn}\nসূত্র: ${item.reference}`;
+  const handleCopyText = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedId(item.id);
+      setCopiedId(id);
       window.setTimeout(() => {
-        setCopiedId((cur) => (cur === item.id ? null : cur));
+        setCopiedId((cur) => (cur === id ? null : cur));
       }, 1800);
     } catch {
       // Clipboard permission unavailable
     }
+  };
+
+  const handleCopyDua = (item: SalahDuaItem) => {
+    const text = `${toBengaliDigits(item.order)}. ${item.titleBn}\nকখন পড়বেন: ${item.timingBn}\n${item.arabic}\nউচ্চারণ: ${item.pronunciationBn}\nঅর্থ: ${item.meaningBn}\nসূত্র: ${item.reference}`;
+    void handleCopyText(item.id, text);
   };
 
   const fallbackSpeakChunks = async (startIdx: number, seq: number, itemId: string) => {
@@ -294,21 +386,21 @@ export const SalahGuideView: React.FC = () => {
     }
   };
 
-  const handlePlayArabic = (item: SalahDuaItem) => {
-    if (playingId === item.id) {
+  const playRawArabicText = (playKey: string, arabicText: string) => {
+    if (playingId === playKey) {
       stopAudioPlayback();
       return;
     }
     stopAudioPlayback();
     setAudioError(null);
 
-    const chunks = splitArabicTtsChunks(item.arabic, 155);
+    const chunks = splitArabicTtsChunks(arabicText, 155);
     if (chunks.length === 0) return;
 
     const seq = ++playSeqRef.current;
     chunksRef.current = chunks;
-    activeItemIdRef.current = item.id;
-    setPlayingId(item.id);
+    activeItemIdRef.current = playKey;
+    setPlayingId(playKey);
 
     if (hasNativeTtsSupport()) {
       void (async () => {
@@ -320,7 +412,7 @@ export const SalahGuideView: React.FC = () => {
           const ok = await speakNativeTts(chunks[i], 'ar-SA', 0.85);
           if (playSeqRef.current !== seq) return;
           if (!ok) {
-            playArabicChunkAt(i, seq, item.id);
+            playArabicChunkAt(i, seq, playKey);
             return;
           }
         }
@@ -331,7 +423,59 @@ export const SalahGuideView: React.FC = () => {
       return;
     }
 
-    playArabicChunkAt(0, seq, item.id);
+    playArabicChunkAt(0, seq, playKey);
+  };
+
+  const handlePlayArabic = (item: SalahDuaItem) => {
+    playRawArabicText(item.id, item.arabic);
+  };
+
+  const handlePlayShortSurah = (surah: (typeof SHORT_SALAH_SURAHS)[number]) => {
+    const playKey = `surah-${surah.id}`;
+    if (playingId === playKey) {
+      stopAudioPlayback();
+      return;
+    }
+    stopAudioPlayback();
+    setAudioError(null);
+
+    const seq = ++playSeqRef.current;
+    activeItemIdRef.current = playKey;
+    setPlayingId(playKey);
+
+    const fallbackToArabicTts = () => {
+      if (playSeqRef.current !== seq) return;
+      const joinedArabic = (surah.verses || []).map((v) => v.arabic).join(' ۝ ');
+      const chunks = splitArabicTtsChunks(joinedArabic, 155);
+      if (chunks.length === 0) {
+        setPlayingId(null);
+        return;
+      }
+      chunksRef.current = chunks;
+      playArabicChunkAt(0, seq, playKey);
+    };
+
+    const audio = getOrCreateAudio();
+    audio.onended = () => {
+      if (playSeqRef.current === seq) {
+        setPlayingId(null);
+      }
+    };
+    audio.onerror = fallbackToArabicTts;
+    try {
+      audio.pause();
+    } catch {
+      // ignore
+    }
+    audio.src = surah.audioUrl;
+    audio.playbackRate = 1;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch((err) => {
+        if ((err as DOMException)?.name === 'AbortError') return;
+        fallbackToArabicTts();
+      });
+    }
   };
 
   const phaseCounts = useMemo(() => {
@@ -538,11 +682,14 @@ export const SalahGuideView: React.FC = () => {
 
       {section === 'salah' && (
         <div className="space-y-5">
-          {/* Salah Sub-Navigation */}
-          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-3 grid grid-cols-2 gap-2">
+          {/* Salah Sub-Navigation (4 organized tabs) */}
+          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
             <button
               type="button"
-              onClick={() => setSalahSubTab('duas')}
+              onClick={() => {
+                stopAudioPlayback();
+                setSalahSubTab('duas');
+              }}
               className={`min-h-[44px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
                 salahSubTab === 'duas'
                   ? 'bg-emerald-700 border-emerald-700 text-white'
@@ -551,7 +698,7 @@ export const SalahGuideView: React.FC = () => {
             >
               <ListChecks className="w-4 h-4 shrink-0" />
               <span className="truncate">
-                নামাজে ব্যবহৃত দোয়া ({toBengaliDigits(SALAH_DUAS.length)})
+                নামাজের দোয়া ({toBengaliDigits(SALAH_DUAS.length)})
               </span>
             </button>
             <button
@@ -567,13 +714,43 @@ export const SalahGuideView: React.FC = () => {
               }`}
             >
               <BookOpenCheck className="w-4 h-4 shrink-0" />
-              <span className="truncate">নামাজের নিয়ম ও রাকাত</span>
+              <span className="truncate">নিয়ম, ফরজ ও পার্থক্য</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopAudioPlayback();
+                setSalahSubTab('special');
+              }}
+              className={`min-h-[44px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
+                salahSubTab === 'special'
+                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                  : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+              }`}
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span className="truncate">বিশেষ নামাজ ও সূরা</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopAudioPlayback();
+                setSalahSubTab('quiz');
+              }}
+              className={`min-h-[44px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
+                salahSubTab === 'quiz'
+                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                  : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+              }`}
+            >
+              <HelpCircle className="w-4 h-4 shrink-0" />
+              <span className="truncate">দোয়া প্র্যাকটিস কুইজ</span>
             </button>
           </div>
 
           {salahSubTab === 'duas' && (
             <div className="space-y-5">
-              {/* Organized Duas Header, Progress, Search & Phase Filter */}
+              {/* Organized Duas Header, Progress, Search, Font Controls & Phase Filter */}
               <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
@@ -612,9 +789,67 @@ export const SalahGuideView: React.FC = () => {
                   </div>
                   <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-[#0F1815] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300"
-                      style={{width: `${memorizedPct}%`}}
+                      className={`h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300 ${getProgressWidthClass(memorizedPct)}`}
                     />
+                  </div>
+                </div>
+
+                {/* Font Size Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                    <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                    <span>আরবি ও বাংলা লেখার আকার</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-2 py-1">
+                      <span className="text-xs text-stone-600 dark:text-stone-300 pl-1">আরবি:</span>
+                      <button
+                        type="button"
+                        onClick={() => updateFontLevel('arabicLevel', -1)}
+                        disabled={fontPrefs.arabicLevel <= 0}
+                        aria-label="আরবি লেখা ছোট করুন"
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 min-w-[48px] text-center">
+                        {FONT_LEVEL_LABELS_BN[fontPrefs.arabicLevel]}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateFontLevel('arabicLevel', 1)}
+                        disabled={fontPrefs.arabicLevel >= 4}
+                        aria-label="আরবি লেখা বড় করুন"
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-2 py-1">
+                      <span className="text-xs text-stone-600 dark:text-stone-300 pl-1">বাংলা:</span>
+                      <button
+                        type="button"
+                        onClick={() => updateFontLevel('banglaLevel', -1)}
+                        disabled={fontPrefs.banglaLevel <= 0}
+                        aria-label="বাংলা লেখা ছোট করুন"
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 min-w-[48px] text-center">
+                        {FONT_LEVEL_LABELS_BN[fontPrefs.banglaLevel]}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateFontLevel('banglaLevel', 1)}
+                        disabled={fontPrefs.banglaLevel >= 4}
+                        aria-label="বাংলা লেখা বড় করুন"
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -776,14 +1011,14 @@ export const SalahGuideView: React.FC = () => {
                         <div className="rounded-xl bg-stone-50/90 dark:bg-[#0F1815] border border-stone-200/60 dark:border-emerald-950/60 p-4">
                           <p
                             dir="rtl"
-                            className="font-arabic text-xl sm:text-2xl text-right text-emerald-950 dark:text-emerald-100 leading-[2.2]"
+                            className={`font-arabic text-right text-emerald-950 dark:text-emerald-100 ${ARABIC_FONT_CLASSES[fontPrefs.arabicLevel]}`}
                           >
                             {item.arabic}
                           </p>
                         </div>
 
                         {/* Bangla Pronunciation & Meaning */}
-                        <div className="space-y-2 text-xs sm:text-sm leading-relaxed">
+                        <div className={`space-y-2 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}>
                           <p className="text-stone-800 dark:text-stone-200">
                             <strong className="text-emerald-800 dark:text-emerald-300">উচ্চারণ:</strong>{' '}
                             {item.pronunciationBn}
@@ -882,6 +1117,598 @@ export const SalahGuideView: React.FC = () => {
                   </p>
                 </section>
               </div>
+
+              {/* ১৪ ফরজ (বাইরে ৭ + ভেতরে ৭) */}
+              <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                    নামাজের ১৪ ফরজ (আহকাম ও আরকান)
+                  </h2>
+                  <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+                    একটি ফরজও ছুটে গেলে নামাজ শুদ্ধ হয় না (সাহু সিজদায়ও আদায় হয় না); পুনরায় নামাজ পড়তে হয়।
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="rounded-xl bg-emerald-50/60 dark:bg-[#0E1A16] border border-emerald-200/70 dark:border-emerald-900/60 p-4 space-y-2.5">
+                    <h3 className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                      নামাজের বাইরের ৭ ফরজ (আহকাম)
+                    </h3>
+                    <ol className="space-y-2 text-xs sm:text-sm text-stone-700 dark:text-stone-200 list-decimal pl-4 leading-relaxed">
+                      {SALAH_FARZ_OUTSIDE.map((item) => (
+                        <li key={item.title}>
+                          <strong className="text-stone-900 dark:text-stone-100">{item.title}:</strong>{' '}
+                          {item.detail}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+
+                  <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-4 space-y-2.5">
+                    <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                      নামাজের ভেতরের ৭ ফরজ (আরকান)
+                    </h3>
+                    <ol className="space-y-2 text-xs sm:text-sm text-stone-700 dark:text-stone-300 list-decimal pl-4 leading-relaxed">
+                      {SALAH_FARZ_INSIDE.map((item) => (
+                        <li key={item.title}>
+                          <strong className="text-stone-900 dark:text-stone-100">{item.title}:</strong>{' '}
+                          {item.detail}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              </section>
+
+              {/* নামাজের ওয়াজিবসমূহ ও নামাজ ভঙ্গের কারণ */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3">
+                  <div>
+                    <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                      নামাজের {toBengaliDigits(SALAH_WAJIB_LIST.length)}টি ওয়াজিব
+                    </h2>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                      ভুলবশত কোনো ওয়াজিব বাদ পড়লে সাহু সিজদা দিতে হয়; ইচ্ছাকৃত বাদ দিলে নামাজ দোহরাতে হয়।
+                    </p>
+                  </div>
+                  <ol className="space-y-1.5 text-xs sm:text-sm text-stone-700 dark:text-stone-300 list-decimal pl-4 leading-relaxed">
+                    {SALAH_WAJIB_LIST.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ol>
+                </section>
+
+                <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3">
+                  <div className="flex items-start gap-2">
+                    <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                        নামাজ ভঙ্গের {toBengaliDigits(SALAH_BREAKERS.length)}টি কারণ
+                      </h2>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                        নিচের কোনোটি ঘটলে নামাজ ভেঙে যায় এবং নতুন করে পড়তে হয়।
+                      </p>
+                    </div>
+                  </div>
+                  <ol className="space-y-1.5 text-xs sm:text-sm text-stone-700 dark:text-stone-300 list-decimal pl-4 leading-relaxed">
+                    {SALAH_BREAKERS.map((b) => (
+                      <li key={b}>{b}</li>
+                    ))}
+                  </ol>
+                </section>
+              </div>
+
+              {/* পুরুষ ও নারীর নামাজের পার্থক্য */}
+              <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+                <div className="flex items-start gap-2.5">
+                  <Users className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                      পুরুষ ও নারীর নামাজের পদ্ধতিগত পার্থক্য
+                    </h2>
+                    <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+                      মূল ফরজ ও ওয়াজিবে পুরুষ ও নারী উভয়ই সমান; কেবল পর্দা ও শালীনতার কারণে নিচের অবস্থানগুলোতে পার্থক্য রয়েছে।
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {MEN_VS_WOMEN_SALAH.map((row) => (
+                    <div
+                      key={row.topic}
+                      className="rounded-xl border border-stone-200/70 dark:border-emerald-950/60 bg-stone-50/70 dark:bg-[#0F1815] p-4 space-y-2.5"
+                    >
+                      <h3 className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                        {row.topic}
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm leading-relaxed">
+                        <div className="rounded-lg bg-white dark:bg-[#121C19] border border-stone-200/60 dark:border-emerald-950/60 p-3">
+                          <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 mb-1">
+                            পুরুষের নিয়ম
+                          </p>
+                          <p className="text-stone-700 dark:text-stone-200">{row.menBn}</p>
+                        </div>
+                        <div className="rounded-lg bg-white dark:bg-[#121C19] border border-stone-200/60 dark:border-emerald-950/60 p-3">
+                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">
+                            নারীর নিয়ম
+                          </p>
+                          <p className="text-stone-700 dark:text-stone-200">{row.womenBn}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {salahSubTab === 'special' && (
+            <div className="space-y-6">
+              {/* Special Salah Guides */}
+              <section className="space-y-4">
+                <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5">
+                  <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                    বিশেষ নামাজ আদায়ের পূর্ণাঙ্গ গাইড
+                  </h2>
+                  <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+                    দুই ঈদের নামাজ (অতিরিক্ত ৬ তাকবীরসহ), তারাবিহ, তাহাজ্জুদ ও ইসতিখারা নামাজের ধারাবাহিক নিয়ম।
+                  </p>
+                </div>
+
+                {SPECIAL_SALAH_GUIDES.map((guide) => {
+                  const duaPlayKey = `special-${guide.id}`;
+                  const isPlayingDua = playingId === duaPlayKey;
+                  const isCopiedDua = copiedId === duaPlayKey;
+                  return (
+                    <article
+                      key={guide.id}
+                      className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3.5"
+                    >
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          {guide.rulingBn}
+                        </p>
+                        <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-50">
+                          {guide.titleBn}
+                        </h3>
+                        <p className="text-xs sm:text-sm font-medium text-stone-700 dark:text-stone-300">
+                          রাকাত ও কাঠামো: {guide.rakatSummaryBn}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2 text-xs sm:text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                        {guide.steps.map((st) => (
+                          <p
+                            key={st}
+                            className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/60 dark:border-emerald-950/60 p-3"
+                          >
+                            {st}
+                          </p>
+                        ))}
+                      </div>
+
+                      {guide.duaArabic && (
+                        <div className="rounded-xl bg-emerald-50/60 dark:bg-[#0E1A16] border border-emerald-200/70 dark:border-emerald-900/60 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                              ইসতিখারার পূর্ণাঙ্গ দোয়া (সালাম ফেরানোর পর)
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => playRawArabicText(duaPlayKey, guide.duaArabic!)}
+                                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                                  isPlayingDua
+                                    ? 'bg-emerald-700 border-emerald-700 text-white'
+                                    : 'bg-white dark:bg-[#121C19] border-emerald-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100'
+                                }`}
+                              >
+                                {isPlayingDua ? (
+                                  <Square className="w-3.5 h-3.5 fill-current" />
+                                ) : (
+                                  <Volume2 className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isPlayingDua ? 'থামুন' : 'শুনুন'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyText(
+                                    duaPlayKey,
+                                    `${guide.titleBn}\n${guide.duaArabic}\nউচ্চারণ: ${guide.duaPronunciationBn}\nঅর্থ: ${guide.duaMeaningBn}\nসূত্র: ${guide.reference}`
+                                  )
+                                }
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 transition-colors"
+                              >
+                                {isCopiedDua ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isCopiedDua ? 'কপি হয়েছে' : 'কপি'}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {audioError?.id === duaPlayKey && (
+                            <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-900/60 rounded-xl px-3.5 py-2">
+                              {audioError.message}
+                            </p>
+                          )}
+
+                          <p
+                            dir="rtl"
+                            className={`font-arabic text-right text-emerald-950 dark:text-emerald-100 ${ARABIC_FONT_CLASSES[fontPrefs.arabicLevel]}`}
+                          >
+                            {guide.duaArabic}
+                          </p>
+                          <p
+                            className={`text-stone-800 dark:text-stone-200 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}
+                          >
+                            <strong>উচ্চারণ:</strong> {guide.duaPronunciationBn}
+                          </p>
+                          <p
+                            className={`text-stone-700 dark:text-stone-300 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}
+                          >
+                            <strong>অর্থ:</strong> {guide.duaMeaningBn}
+                          </p>
+                        </div>
+                      )}
+
+                      <p className="text-xs text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-100 dark:border-emerald-950/60">
+                        সূত্র: {guide.reference}
+                      </p>
+                    </article>
+                  );
+                })}
+              </section>
+
+              {/* Last 10 Short Surahs Shortcut */}
+              <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                      নামাজে বেশি পঠিত শেষ ১০টি ছোট সূরা
+                    </h2>
+                    <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+                      সূরা আল-ফীল (১০৫) থেকে সূরা আন-নাস (১১৪) — এখানেই আরবি-উচ্চারণসহ পড়ুন, তিলাওয়াত শুনুন বা কুরআন মাজীদ থেকে খুলুন।
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {SHORT_SALAH_SURAHS.map((surah) => {
+                    const isExpanded = expandedSurahId === surah.id;
+                    const playKey = `surah-${surah.id}`;
+                    const isPlayingSurah = playingId === playKey;
+
+                    return (
+                      <article
+                        key={surah.id}
+                        className="rounded-xl border border-stone-200/80 dark:border-emerald-950/70 bg-stone-50/70 dark:bg-[#0F1815] p-4 space-y-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                              সূরা {toBengaliDigits(surah.id)} · {surah.revelationType} ·{' '}
+                              {toBengaliDigits(surah.totalAyahs)} আয়াত
+                            </p>
+                            <div className="flex items-baseline gap-2.5 mt-0.5">
+                              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                                {surah.nameBn}
+                              </h3>
+                              <span className="font-arabic text-lg text-emerald-800 dark:text-emerald-300">
+                                {surah.nameAr}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stone-500 dark:text-stone-400">
+                              অর্থ: {surah.meaningBn}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handlePlayShortSurah(surah)}
+                              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                                isPlayingSurah
+                                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                                  : 'bg-white dark:bg-[#121C19] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+                              }`}
+                            >
+                              {isPlayingSurah ? (
+                                <Square className="w-3.5 h-3.5 fill-current" />
+                              ) : (
+                                <Volume2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isPlayingSurah ? 'থামুন' : 'তিলাওয়াত শুনুন'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedSurahId(isExpanded ? null : surah.id)
+                              }
+                              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isExpanded ? 'বন্ধ করুন' : 'আয়াত পড়ুন'}</span>
+                            </button>
+
+                            {onOpenSurah && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  stopAudioPlayback();
+                                  onOpenSurah(surah.id);
+                                }}
+                                className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors"
+                              >
+                                <span>কুরআনে খুলুন</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="pt-3 border-t border-stone-200/80 dark:border-emerald-950/60 space-y-3">
+                            {(surah.verses || []).map((v) => (
+                              <div
+                                key={v.numberInSurah}
+                                className="rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/60 dark:border-emerald-950/60 p-3.5 space-y-2"
+                              >
+                                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                  আয়াত {toBengaliDigits(v.numberInSurah)}
+                                </p>
+                                <p
+                                  dir="rtl"
+                                  className={`font-arabic text-right text-emerald-950 dark:text-emerald-100 ${ARABIC_FONT_CLASSES[fontPrefs.arabicLevel]}`}
+                                >
+                                  {v.arabic}
+                                </p>
+                                <p
+                                  className={`text-stone-800 dark:text-stone-200 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}
+                                >
+                                  <strong>উচ্চারণ:</strong> {v.transliteration}
+                                </p>
+                                <p
+                                  className={`text-stone-600 dark:text-stone-300 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}
+                                >
+                                  <strong>অর্থ:</strong> {v.bengali}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {salahSubTab === 'quiz' && (
+            <div className="space-y-5">
+              {!quizFinished ? (
+                (() => {
+                  const q = SALAH_PRACTICE_QUIZ[quizIndex];
+                  const hasAnswered = selectedOption !== null;
+                  const isCorrect = hasAnswered && selectedOption === q.correctIndex;
+                  const answeredCount = Object.keys(quizAnswers).length;
+                  const correctSoFar = SALAH_PRACTICE_QUIZ.filter(
+                    (item) => quizAnswers[item.id] === item.correctIndex
+                  ).length;
+                  const quizPct = Math.round(
+                    ((quizIndex + (hasAnswered ? 1 : 0)) / SALAH_PRACTICE_QUIZ.length) * 100
+                  );
+
+                  return (
+                    <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            স্ব-মূল্যায়ন · কোন ধাপে কোন দোয়া
+                          </p>
+                          <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 mt-0.5 tabular-nums">
+                            প্রশ্ন {toBengaliDigits(quizIndex + 1)} /{' '}
+                            {toBengaliDigits(SALAH_PRACTICE_QUIZ.length)}
+                          </h2>
+                        </div>
+                        <div className="text-right text-xs font-semibold text-stone-600 dark:text-stone-300 tabular-nums">
+                          সঠিক উত্তর: {toBengaliDigits(correctSoFar)} /{' '}
+                          {toBengaliDigits(answeredCount || 0)}
+                        </div>
+                      </div>
+
+                      <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-[#0F1815] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300 ${getProgressWidthClass(quizPct)}`}
+                        />
+                      </div>
+
+                      <div className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-4 space-y-2">
+                        <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-50 leading-relaxed">
+                          {q.questionBn}
+                        </h3>
+                        <p className="text-xs text-stone-500 dark:text-stone-400">
+                          ইঙ্গিত: {q.hintBn}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {q.options.map((opt, idx) => {
+                          let optionStyle =
+                            'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50';
+                          if (hasAnswered) {
+                            if (idx === q.correctIndex) {
+                              optionStyle =
+                                'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200 font-semibold';
+                            } else if (idx === selectedOption) {
+                              optionStyle =
+                                'bg-rose-50 dark:bg-rose-950/40 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200';
+                            } else {
+                              optionStyle =
+                                'bg-stone-50/50 dark:bg-[#0F1815]/50 border-stone-200/60 dark:border-emerald-950/50 text-stone-500 dark:text-stone-400';
+                            }
+                          }
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              disabled={hasAnswered}
+                              onClick={() => {
+                                setSelectedOption(idx);
+                                setQuizAnswers((prev) => ({...prev, [q.id]: idx}));
+                              }}
+                              className={`w-full min-h-[46px] text-left px-4 py-3 rounded-xl border text-xs sm:text-sm transition-colors flex items-center justify-between gap-3 ${optionStyle}`}
+                            >
+                              <span>
+                                {toBengaliDigits(idx + 1)}. {opt}
+                              </span>
+                              {hasAnswered && idx === q.correctIndex && (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {hasAnswered && (
+                        <div
+                          className={`rounded-xl border p-4 space-y-3 ${
+                            isCorrect
+                              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/70'
+                              : 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/70'
+                          }`}
+                        >
+                          <p
+                            className={`text-xs font-bold ${
+                              isCorrect
+                                ? 'text-emerald-800 dark:text-emerald-300'
+                                : 'text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {isCorrect ? 'সঠিক উত্তর! মাশাআল্লাহ।' : 'ভুল উত্তর — সঠিক ব্যাখ্যা দেখে নিন:'}
+                          </p>
+                          <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
+                            {q.explanationBn}
+                          </p>
+                          <div className="pt-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (quizIndex + 1 < SALAH_PRACTICE_QUIZ.length) {
+                                  setQuizIndex((i) => i + 1);
+                                  setSelectedOption(null);
+                                } else {
+                                  setQuizFinished(true);
+                                }
+                              }}
+                              className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 transition-colors"
+                            >
+                              <span>
+                                {quizIndex + 1 < SALAH_PRACTICE_QUIZ.length
+                                  ? 'পরবর্তী প্রশ্ন'
+                                  : 'ফলাফল দেখুন'}
+                              </span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  );
+                })()
+              ) : (
+                (() => {
+                  const total = SALAH_PRACTICE_QUIZ.length;
+                  const score = SALAH_PRACTICE_QUIZ.filter(
+                    (q) => quizAnswers[q.id] === q.correctIndex
+                  ).length;
+                  const pct = Math.round((score / total) * 100);
+                  const wrongQuestions = SALAH_PRACTICE_QUIZ.filter(
+                    (q) => quizAnswers[q.id] !== q.correctIndex
+                  );
+
+                  return (
+                    <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-6 space-y-5">
+                      <div className="text-center space-y-2">
+                        <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
+                          <Award className="w-6 h-6" />
+                        </div>
+                        <h2 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100">
+                          প্র্যাকটিস কুইজ সম্পন্ন হয়েছে!
+                        </h2>
+                        <p className="text-sm text-stone-600 dark:text-stone-300 tabular-nums">
+                          আপনার স্কোর:{' '}
+                          <strong className="text-emerald-700 dark:text-emerald-400">
+                            {toBengaliDigits(score)} / {toBengaliDigits(total)} ({toBengaliDigits(pct)}%)
+                          </strong>
+                        </p>
+                        <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+                          {pct >= 80
+                            ? 'মাশাআল্লাহ! নামাজের ধাপ ও দোয়া সম্পর্কে আপনার ধারণা অত্যন্ত চমৎকার।'
+                            : 'আলহামদুলিল্লাহ, ভালো চেষ্টা! যেগুলো ভুল হয়েছে তা নিচে দেখে আবার অনুশীলন করুন।'}
+                        </p>
+                      </div>
+
+                      {wrongQuestions.length > 0 && (
+                        <div className="space-y-3 pt-2 border-t border-stone-100 dark:border-emerald-950/60">
+                          <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                            পুনরায় দেখার জন্য ({toBengaliDigits(wrongQuestions.length)}টি প্রশ্ন)
+                          </h3>
+                          {wrongQuestions.map((wq) => (
+                            <div
+                              key={wq.id}
+                              className="rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 p-4 space-y-1.5"
+                            >
+                              <p className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100">
+                                {wq.questionBn}
+                              </p>
+                              <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                                সঠিক উত্তর: {wq.options[wq.correctIndex]}
+                              </p>
+                              <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                                {wq.explanationBn}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap justify-center gap-3 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuizIndex(0);
+                            setSelectedOption(null);
+                            setQuizAnswers({});
+                            setQuizFinished(false);
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-800 transition-colors"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          <span>আবার প্র্যাকটিস করুন</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSalahSubTab('duas')}
+                          className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200 text-xs sm:text-sm font-semibold hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+                        >
+                          <ListChecks className="w-4 h-4" />
+                          <span>নামাজের দোয়াগুলো দেখুন</span>
+                        </button>
+                      </div>
+                    </section>
+                  );
+                })()
+              )}
             </div>
           )}
         </div>

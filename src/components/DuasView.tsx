@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Check, Copy, Heart, Search, Share2, X} from 'lucide-react';
+import {Check, Copy, Heart, Minus, Plus, Search, Share2, Type, X} from 'lucide-react';
 import {DAILY_DUAS} from '../data/duasAndZikr';
 import {DuaItem, ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
@@ -8,6 +8,14 @@ import {
   loadDuaFavorites,
   toggleDuaFavoriteById,
 } from '../utils/dailyAmalReminder';
+import {
+  ARABIC_FONT_CLASSES,
+  BANGLA_FONT_CLASSES,
+  DUA_FONT_PREFS_EVENT,
+  FONT_LEVEL_LABELS_BN,
+  loadDuaFontPrefs,
+  saveDuaFontPrefs,
+} from '../utils/duaFontPrefs';
 
 const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'সবগুলো',
@@ -34,6 +42,7 @@ export const DuasView: React.FC<{
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<string[]>(() => loadDuaFavorites());
+  const [fontPrefs, setFontPrefs] = useState(() => loadDuaFontPrefs());
 
   useEffect(() => {
     if (initialSearchQuery !== undefined) {
@@ -45,13 +54,27 @@ export const DuasView: React.FC<{
 
   useEffect(() => {
     const sync = () => setFavorites(loadDuaFavorites());
+    const syncFont = () => setFontPrefs(loadDuaFontPrefs());
     window.addEventListener(DUA_FAVORITES_EVENT, sync);
+    window.addEventListener(DUA_FONT_PREFS_EVENT, syncFont);
     window.addEventListener('storage', sync);
+    window.addEventListener('storage', syncFont);
     return () => {
       window.removeEventListener(DUA_FAVORITES_EVENT, sync);
+      window.removeEventListener(DUA_FONT_PREFS_EVENT, syncFont);
       window.removeEventListener('storage', sync);
+      window.removeEventListener('storage', syncFont);
     };
   }, []);
+
+  const updateFontLevel = (key: 'arabicLevel' | 'banglaLevel', delta: number) => {
+    setFontPrefs((prev) =>
+      saveDuaFontPrefs({
+        ...prev,
+        [key]: prev[key] + delta,
+      })
+    );
+  };
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {'সবগুলো': DAILY_DUAS.length};
@@ -174,6 +197,65 @@ export const DuasView: React.FC<{
             );
           })}
         </div>
+
+        {/* Font Size Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100 dark:border-emerald-950/60">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+            <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+            <span>লেখার আকার পরিবর্তন করুন</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-2 py-1">
+              <span className="text-xs text-stone-600 dark:text-stone-300 pl-1">আরবি:</span>
+              <button
+                type="button"
+                onClick={() => updateFontLevel('arabicLevel', -1)}
+                disabled={fontPrefs.arabicLevel <= 0}
+                aria-label="আরবি লেখা ছোট করুন"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 min-w-[52px] text-center">
+                {FONT_LEVEL_LABELS_BN[fontPrefs.arabicLevel]}
+              </span>
+              <button
+                type="button"
+                onClick={() => updateFontLevel('arabicLevel', 1)}
+                disabled={fontPrefs.arabicLevel >= 4}
+                aria-label="আরবি লেখা বড় করুন"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] px-2 py-1">
+              <span className="text-xs text-stone-600 dark:text-stone-300 pl-1">বাংলা:</span>
+              <button
+                type="button"
+                onClick={() => updateFontLevel('banglaLevel', -1)}
+                disabled={fontPrefs.banglaLevel <= 0}
+                aria-label="বাংলা লেখা ছোট করুন"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 min-w-[52px] text-center">
+                {FONT_LEVEL_LABELS_BN[fontPrefs.banglaLevel]}
+              </span>
+              <button
+                type="button"
+                onClick={() => updateFontLevel('banglaLevel', 1)}
+                disabled={fontPrefs.banglaLevel >= 4}
+                aria-label="বাংলা লেখা বড় করুন"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-emerald-950/60 disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {filteredDuas.length === 0 ? (
@@ -256,14 +338,21 @@ export const DuasView: React.FC<{
                     </div>
                   </div>
 
-                  <p className="font-arabic text-2xl text-right text-stone-900 dark:text-stone-50 bg-stone-50/80 dark:bg-[#0F1815] rounded-xl p-4">
+                  <p
+                    dir="rtl"
+                    className={`font-arabic text-right text-stone-900 dark:text-stone-50 bg-stone-50/80 dark:bg-[#0F1815] rounded-xl p-4 ${ARABIC_FONT_CLASSES[fontPrefs.arabicLevel]}`}
+                  >
                     {dua.arabic}
                   </p>
 
-                  <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                  <p
+                    className={`text-emerald-800 dark:text-emerald-300 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}
+                  >
                     <strong>উচ্চারণ:</strong> {dua.pronunciationBn}
                   </p>
-                  <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  <p
+                    className={`text-stone-700 dark:text-stone-300 ${BANGLA_FONT_CLASSES[fontPrefs.banglaLevel]}`}
+                  >
                     <strong>অর্থ:</strong> {dua.meaningBn}
                   </p>
                 </div>
