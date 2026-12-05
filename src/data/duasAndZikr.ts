@@ -1,4 +1,5 @@
 import {DuaItem, ZikrPreset} from '../types/islamic';
+import additionalDailyDuasRaw from './additionalDailyDuas.json';
 
 export const ZIKR_PRESETS: ZikrPreset[] = [
   {
@@ -1223,6 +1224,7 @@ export const DAILY_DUAS: DuaItem[] = [
     meaningBn: 'হে আল্লাহ! আমার শ্রবণশক্তি ও দৃষ্টিশক্তি দ্বারা আমাকে উপকৃত রাখুন, এ দুটিকে আমার মৃত্যু পর্যন্ত অটুট রাখুন এবং যে আমার প্রতি জুলুম করে তার বিরুদ্ধে আমাকে সাহায্য করুন।',
     reference: 'সুনানে তিরমিযী: ৩৬০৪',
   },
+  ...(additionalDailyDuasRaw as DuaItem[]),
 ];
 
 export const DAILY_HADITHS = [

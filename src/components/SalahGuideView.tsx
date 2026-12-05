@@ -208,15 +208,42 @@ const SALAH_STEPS: {
 ];
 
 interface SalahGuideViewProps {
+  initialSection?: GuideSection;
+  initialSalahSubTab?: SalahSubTab;
+  initialDuaSearch?: string;
   onOpenSurah?: (surahId: number) => void;
 }
 
-export const SalahGuideView: React.FC<SalahGuideViewProps> = ({onOpenSurah}) => {
-  const [section, setSection] = useState<GuideSection>('wudu');
-  const [salahSubTab, setSalahSubTab] = useState<SalahSubTab>('duas');
+export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
+  initialSection,
+  initialSalahSubTab,
+  initialDuaSearch,
+  onOpenSurah,
+}) => {
+  const [section, setSection] = useState<GuideSection>(() => initialSection || 'wudu');
+  const [salahSubTab, setSalahSubTab] = useState<SalahSubTab>(
+    () => initialSalahSubTab || 'duas'
+  );
   const [duaPhase, setDuaPhase] = useState<'সবগুলো' | SalahDuaPhase>('সবগুলো');
-  const [duaSearch, setDuaSearch] = useState('');
+  const [duaSearch, setDuaSearch] = useState(() => initialDuaSearch || '');
   const [onlyUnmemorized, setOnlyUnmemorized] = useState(false);
+
+  useEffect(() => {
+    if (initialSection) {
+      setSection(initialSection);
+    }
+    if (initialSalahSubTab) {
+      setSection('salah');
+      setSalahSubTab(initialSalahSubTab);
+    }
+    if (initialDuaSearch !== undefined) {
+      setSection('salah');
+      setSalahSubTab('duas');
+      setDuaPhase('সবগুলো');
+      setOnlyUnmemorized(false);
+      setDuaSearch(initialDuaSearch);
+    }
+  }, [initialSection, initialSalahSubTab, initialDuaSearch]);
   const [memorizedIds, setMemorizedIds] = useState<string[]>(() => loadMemorizedIds());
   const [fontPrefs, setFontPrefs] = useState(() => loadDuaFontPrefs());
   const [copiedId, setCopiedId] = useState<string | null>(null);

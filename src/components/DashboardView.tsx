@@ -520,7 +520,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {toBengaliDigits(ALL_SURAHS_META.length)} সূরা,{' '}
                     {toBengaliDigits(DAILY_DUAS.length)} দোয়া,{' '}
                     {toBengaliDigits(MASAIL_COLLECTION.length)} মাসআলা,{' '}
-                    {toBengaliDigits(ASMA_UL_HUSNA.length)} আল্লাহর নাম, আযকার ও বুকমার্ক খুঁজুন
+                    {toBengaliDigits(ASMA_UL_HUSNA.length)} আল্লাহর নাম, নামাজ শিক্ষা, হাদিস ও বুকমার্ক খুঁজুন
                   </p>
                 </div>
               </div>

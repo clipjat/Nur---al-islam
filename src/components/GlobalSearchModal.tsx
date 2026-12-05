@@ -25,9 +25,19 @@ import {
 } from 'lucide-react';
 import {EVENING_ADHKAR, MORNING_ADHKAR} from '../data/adhkarData';
 import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
-import {DAILY_DUAS, ZIKR_PRESETS} from '../data/duasAndZikr';
+import {DAILY_DUAS, DAILY_HADITHS, ZIKR_PRESETS} from '../data/duasAndZikr';
 import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
 import {QURAN_SURAHS} from '../data/quranData';
+import sahihHadithsRaw from '../data/sahihHadiths.json';
+import {SALAH_DUAS} from '../data/salahDuasData';
+import {
+  MEN_VS_WOMEN_SALAH,
+  SALAH_BREAKERS,
+  SALAH_FARZ_INSIDE,
+  SALAH_FARZ_OUTSIDE,
+  SALAH_WAJIB_LIST,
+  SPECIAL_SALAH_GUIDES,
+} from '../data/salahExtendedData';
 import {
   MASAIL_COLLECTION,
   PROPHETS_BIO,
@@ -40,6 +50,20 @@ import {loadDuaFavorites} from '../utils/dailyAmalReminder';
 import {loadQuranResumeState} from '../utils/quranResume';
 import {getTasbihSummaryStats, loadTasbihHistory} from '../utils/tasbihHistory';
 
+interface DailySahihHadithRecord {
+  id: string;
+  category: string;
+  collection: string;
+  grade: string;
+  narrator: string;
+  arabic: string;
+  bangla: string;
+  reference: string;
+  lessonBn: string;
+}
+
+const DAILY_SAHIH_HADITHS = sahihHadithsRaw as DailySahihHadithRecord[];
+
 const SEARCH_HISTORY_KEY = 'noor_global_search_history_v1';
 const ASMA_FAVORITES_KEY = 'noor_asma_favorites_v1';
 const QURAN_BOOKMARKS_KEY = 'noor_quran_bookmarks';
@@ -50,7 +74,13 @@ export interface GlobalSearchNavigateOptions {
   surahId?: number;
   ayah?: number;
   searchQuery?: string;
-  subTab?: 'quiz' | 'hadith';
+  subTab?:
+    | 'quiz'
+    | 'hadith'
+    | 'salah-duas'
+    | 'salah-rules'
+    | 'salah-special'
+    | 'salah-quiz';
 }
 
 interface GlobalSearchModalProps {
@@ -202,13 +232,13 @@ const APP_TOOLS_INDEX: {
 
 const POPULAR_CHIPS = [
   'আয়াতুল কুরসী',
-  'সায়্যিদুল ইস্তিগফার',
-  'ইস্তিখারা',
-  'সূরা কাহফ',
-  'যাকাত',
-  'জানাযা',
+  'তাশাহহুদ',
+  'দোয়ায়ে কুনূত',
+  'ঈদের নামাজ',
   'তাহাজ্জুদ',
-  'রোজার নিয়ত',
+  'ইসতিখারা',
+  'সায়্যিদুল ইস্তিগফার',
+  'নিয়ত',
 ];
 
 function loadRecentQueries(): string[] {
@@ -449,13 +479,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       }
     }
 
-    // 3. Daily Duas (90)
+    // 3. Daily Duas
     for (const d of DAILY_DUAS) {
       if (
         d.titleBn.toLowerCase().includes(q) ||
         d.meaningBn.toLowerCase().includes(q) ||
         d.pronunciationBn.toLowerCase().includes(q) ||
-        d.category.toLowerCase().includes(q)
+        d.category.toLowerCase().includes(q) ||
+        d.reference.toLowerCase().includes(q) ||
+        d.arabic.includes(q)
       ) {
         const isFav = duaFavSet.has(d.id);
         items.push({
@@ -468,6 +500,34 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           tab: 'duas',
           navOptions: {searchQuery: d.titleBn},
           icon: <HandHeart className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 3b. 18 Chronological Salah Duas (নামাজ শিক্ষা)
+    for (const sd of SALAH_DUAS) {
+      if (
+        sd.titleBn.toLowerCase().includes(q) ||
+        sd.timingBn.toLowerCase().includes(q) ||
+        sd.pronunciationBn.toLowerCase().includes(q) ||
+        sd.meaningBn.toLowerCase().includes(q) ||
+        sd.phase.toLowerCase().includes(q) ||
+        sd.reference.toLowerCase().includes(q) ||
+        (sd.noteBn?.toLowerCase().includes(q) ?? false) ||
+        sd.arabic.includes(q)
+      ) {
+        items.push({
+          id: `salah-dua-${sd.id}`,
+          group: 'duas',
+          badge: `নামাজের দোয়া · ${sd.phase}`,
+          title: `${toBengaliDigits(sd.order)}. ${sd.titleBn}`,
+          subtitle: `${sd.timingBn} · ${sd.reference}`,
+          tab: 'salahguide',
+          navOptions: {
+            subTab: 'salah-duas',
+            searchQuery: sd.titleBn,
+          },
+          icon: <BookOpen className="w-4 h-4" />,
         });
       }
     }
@@ -586,7 +646,114 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       }
     }
 
+    // 7b. Special Salah Guides & Salah Rules (বিশেষ নামাজের নিয়ম ও ফরজ-ওয়াজিব)
+    for (const guide of SPECIAL_SALAH_GUIDES) {
+      const stepsText = guide.steps.join(' ').toLowerCase();
+      if (
+        guide.titleBn.toLowerCase().includes(q) ||
+        guide.rulingBn.toLowerCase().includes(q) ||
+        guide.rakatSummaryBn.toLowerCase().includes(q) ||
+        guide.reference.toLowerCase().includes(q) ||
+        stepsText.includes(q) ||
+        (guide.duaMeaningBn?.toLowerCase().includes(q) ?? false) ||
+        (guide.duaPronunciationBn?.toLowerCase().includes(q) ?? false)
+      ) {
+        items.push({
+          id: `special-salah-${guide.id}`,
+          group: 'knowledge',
+          badge: 'বিশেষ নামাজের নিয়ম',
+          title: guide.titleBn,
+          subtitle: `${guide.rulingBn} · ${guide.rakatSummaryBn}`,
+          tab: 'salahguide',
+          navOptions: {subTab: 'salah-special'},
+          icon: <BookOpen className="w-4 h-4" />,
+        });
+      }
+    }
+
+    const salahRulesIndex = [
+      {
+        id: 'salah-rules-farz',
+        title: 'নামাজের ১৪ ফরজ (বাইরে ৭টি ও ভেতরে ৭টি)',
+        subtitle: SALAH_FARZ_OUTSIDE.concat(SALAH_FARZ_INSIDE)
+          .map((item) => item.title)
+          .join(', '),
+        keywords: `${SALAH_FARZ_OUTSIDE.map((i) => `${i.title} ${i.detail}`).join(' ')} ${SALAH_FARZ_INSIDE.map((i) => `${i.title} ${i.detail}`).join(' ')} নামাজের ফরজ সতর কিবলা তাকবীর কিয়াম কিরাত রুকু সিজদা আখেরি বৈঠক`,
+      },
+      {
+        id: 'salah-rules-wajib',
+        title: 'নামাজের ওয়াজিবসমূহ (১৪টি)',
+        subtitle: 'সূরা ফাতিহা, সূরা মেলানো, তাদিলে আরকান, সাহু সিজদা ও সালাম',
+        keywords: `${SALAH_WAJIB_LIST.join(' ')} নামাজের ওয়াজিব সাহু সিজদা কওমা জালসা বিতর কুনূত`,
+      },
+      {
+        id: 'salah-rules-breakers',
+        title: 'নামাজ ভঙ্গের কারণসমূহ (১৯টি)',
+        subtitle: 'কথা বলা, আমলে কাসীর, খাওয়া-পান, অট্টহাসি ও ওজু ভঙ্গের বিধান',
+        keywords: `${SALAH_BREAKERS.join(' ')} নামাজ ভঙ্গের কারণ নষ্ট হওয়া`,
+      },
+      {
+        id: 'salah-rules-gender',
+        title: 'পুরুষ ও নারীর নামাজের প্রামাণিক পার্থক্য',
+        subtitle: 'তাকবীর, হাত বাঁধা, রুকু, সিজদা, বৈঠক ও আজান-ইকামতের নিয়ম',
+        keywords: `${MEN_VS_WOMEN_SALAH.map((r) => `${r.topic} ${r.menBn} ${r.womenBn}`).join(' ')} পুরুষ নারী মহিলার নামাজ পার্থক্য`,
+      },
+    ];
+
+    for (const rule of salahRulesIndex) {
+      if (
+        rule.title.toLowerCase().includes(q) ||
+        rule.subtitle.toLowerCase().includes(q) ||
+        rule.keywords.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: rule.id,
+          group: 'knowledge',
+          badge: 'নামাজের নিয়মকানুন',
+          title: rule.title,
+          subtitle: rule.subtitle.slice(0, 95) + (rule.subtitle.length > 95 ? '...' : ''),
+          tab: 'salahguide',
+          navOptions: {subTab: 'salah-rules'},
+          icon: <BookOpen className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 7c. Daily Sahih Hadiths (sahihHadiths.json + HADITH_COLLECTION + DAILY_HADITHS, deduplicated)
+    const seenHadithArabicKeys = new Set<string>();
+
+    for (const sh of DAILY_SAHIH_HADITHS) {
+      if (
+        sh.bangla.toLowerCase().includes(q) ||
+        sh.arabic.includes(q) ||
+        sh.category.toLowerCase().includes(q) ||
+        sh.narrator.toLowerCase().includes(q) ||
+        sh.collection.toLowerCase().includes(q) ||
+        sh.grade.toLowerCase().includes(q) ||
+        sh.reference.toLowerCase().includes(q) ||
+        sh.lessonBn.toLowerCase().includes(q)
+      ) {
+        const arabicKey = sh.arabic.trim().slice(0, 28);
+        seenHadithArabicKeys.add(arabicKey);
+        items.push({
+          id: `daily-hadith-${sh.id}`,
+          group: 'knowledge',
+          badge: `ডেইলি হাদিস · ${sh.category}`,
+          title: sh.bangla.slice(0, 95) + (sh.bangla.length > 95 ? '...' : ''),
+          subtitle: `${sh.collection} · ${sh.grade} · ${sh.reference}`,
+          tab: 'quizhadith',
+          navOptions: {
+            subTab: 'hadith',
+            searchQuery: sh.bangla.slice(0, 42),
+          },
+          icon: <HelpCircle className="w-4 h-4" />,
+        });
+      }
+    }
+
     for (const h of HADITH_COLLECTION) {
+      const arabicKey = h.arabic.trim().slice(0, 28);
+      if (seenHadithArabicKeys.has(arabicKey)) continue;
       if (
         h.bangla.toLowerCase().includes(q) ||
         h.arabic.includes(q) ||
@@ -597,6 +764,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         h.reference.toLowerCase().includes(q) ||
         h.lessonBn.toLowerCase().includes(q)
       ) {
+        seenHadithArabicKeys.add(arabicKey);
         items.push({
           id: `hadith-${h.id}`,
           group: 'knowledge',
@@ -607,6 +775,31 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           navOptions: {
             subTab: 'hadith',
             searchQuery: h.bangla.slice(0, 45),
+          },
+          icon: <HelpCircle className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const dh of DAILY_HADITHS) {
+      const arabicKey = dh.arabic.trim().slice(0, 28);
+      if (seenHadithArabicKeys.has(arabicKey)) continue;
+      if (
+        dh.textBn.toLowerCase().includes(q) ||
+        dh.arabic.includes(q) ||
+        dh.source.toLowerCase().includes(q)
+      ) {
+        seenHadithArabicKeys.add(arabicKey);
+        items.push({
+          id: `short-daily-hadith-${dh.source}`,
+          group: 'knowledge',
+          badge: 'ডেইলি হাদিস',
+          title: dh.textBn.slice(0, 95) + (dh.textBn.length > 95 ? '...' : ''),
+          subtitle: dh.source,
+          tab: 'quizhadith',
+          navOptions: {
+            subTab: 'hadith',
+            searchQuery: dh.textBn.slice(0, 32),
           },
           icon: <HelpCircle className="w-4 h-4" />,
         });
@@ -699,7 +892,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="সূরা, দোয়া, আযকার, মাসআলা, আল্লাহর নাম বা আপনার বুকমার্ক খুঁজুন..."
+                placeholder="সূরা, দোয়া, নামাজের নিয়ম, হাদিস, মাসআলা বা বুকমার্ক খুঁজুন..."
                 className="w-full min-h-[46px] pl-10 pr-9 rounded-2xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
               {query && (

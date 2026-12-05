@@ -202,9 +202,15 @@ export default function App() {
   const [tabInitialSearchQuery, setTabInitialSearchQuery] = useState<string | undefined>(
     undefined
   );
-  const [tabInitialSubTab, setTabInitialSubTab] = useState<'quiz' | 'hadith' | undefined>(
-    undefined
-  );
+  const [tabInitialSubTab, setTabInitialSubTab] = useState<
+    | 'quiz'
+    | 'hadith'
+    | 'salah-duas'
+    | 'salah-rules'
+    | 'salah-special'
+    | 'salah-quiz'
+    | undefined
+  >(undefined);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [isLocating, setIsLocating] = useState(false);
@@ -940,7 +946,18 @@ export default function App() {
 
   const handleNavigate = (
     tab: AppTab,
-    options?: {surahId?: number; ayah?: number; searchQuery?: string; subTab?: 'quiz' | 'hadith'}
+    options?: {
+      surahId?: number;
+      ayah?: number;
+      searchQuery?: string;
+      subTab?:
+        | 'quiz'
+        | 'hadith'
+        | 'salah-duas'
+        | 'salah-rules'
+        | 'salah-special'
+        | 'salah-quiz';
+    }
   ) => {
     if (options?.surahId !== undefined) {
       setQuranInitialSurah(options.surahId);
@@ -1433,6 +1450,21 @@ export default function App() {
 
           {activeTab === 'salahguide' && (
             <SalahGuideView
+              initialSection={
+                tabInitialSubTab?.startsWith('salah-') ? 'salah' : undefined
+              }
+              initialSalahSubTab={
+                tabInitialSubTab === 'salah-duas'
+                  ? 'duas'
+                  : tabInitialSubTab === 'salah-rules'
+                    ? 'rules'
+                    : tabInitialSubTab === 'salah-special'
+                      ? 'special'
+                      : tabInitialSubTab === 'salah-quiz'
+                        ? 'quiz'
+                        : undefined
+              }
+              initialDuaSearch={tabInitialSearchQuery}
               onOpenSurah={(surahId) => handleNavigate('quran', {surahId})}
             />
           )}

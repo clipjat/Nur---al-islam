@@ -17,6 +17,42 @@ import {
   saveDuaFontPrefs,
 } from '../utils/duaFontPrefs';
 
+type DuaGroupId = 'all' | 'daily' | 'prayer' | 'health' | 'hajj';
+
+interface DuaCategoryGroup {
+  id: DuaGroupId;
+  label: string;
+  categories: DuaItem['category'][];
+}
+
+const DUA_CATEGORY_GROUPS: DuaCategoryGroup[] = [
+  {
+    id: 'all',
+    label: 'সবগুলো',
+    categories: [],
+  },
+  {
+    id: 'daily',
+    label: 'দৈনন্দিন আমল',
+    categories: ['সকাল ও সন্ধ্যা', 'ঘুম ও জাগ্রত', 'খাবার ও সফর', 'ঘর ও পরিবার'],
+  },
+  {
+    id: 'prayer',
+    label: 'নামাজ ও ইবাদত',
+    categories: ['নামাজের দোয়া', 'সালাতের পরের দোয়া', 'নামাজ ও মসজিদ', 'রোজা ও ইফতার'],
+  },
+  {
+    id: 'health',
+    label: 'সুস্থতা ও সুরক্ষা',
+    categories: ['সুস্থতা ও ইলম', 'ক্ষমা ও সুরক্ষা'],
+  },
+  {
+    id: 'hajj',
+    label: 'হজ ও কুরআন',
+    categories: ['হজ, ওমরাহ ও জানাজা', 'কুরআনের রাব্বানা দোয়া'],
+  },
+];
+
 const CATEGORIES: ('সবগুলো' | DuaItem['category'])[] = [
   'সবগুলো',
   'নামাজের দোয়া',
@@ -37,6 +73,7 @@ export const DuasView: React.FC<{
   initialSearchQuery?: string;
   onShareCard?: (payload: ShareCardPayload) => void;
 }> = ({initialSearchQuery, onShareCard}) => {
+  const [activeGroup, setActiveGroup] = useState<DuaGroupId>('all');
   const [activeCategory, setActiveCategory] = useState<'সবগুলো' | DuaItem['category']>('সবগুলো');
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -46,6 +83,7 @@ export const DuasView: React.FC<{
 
   useEffect(() => {
     if (initialSearchQuery !== undefined) {
+      setActiveGroup('all');
       setActiveCategory('সবগুলো');
       setOnlyFavorites(false);
       setSearchQuery(initialSearchQuery);
@@ -84,6 +122,33 @@ export const DuasView: React.FC<{
     return map;
   }, []);
 
+  const groupCounts = useMemo(() => {
+    const map: Record<DuaGroupId, number> = {
+      all: DAILY_DUAS.length,
+      daily: 0,
+      prayer: 0,
+      health: 0,
+      hajj: 0,
+    };
+    for (const g of DUA_CATEGORY_GROUPS) {
+      if (g.id === 'all') continue;
+      map[g.id] = g.categories.reduce((sum, cat) => sum + (categoryCounts[cat] || 0), 0);
+    }
+    return map;
+  }, [categoryCounts]);
+
+  const visibleSubCategories = useMemo<('সবগুলো' | DuaItem['category'])[]>(() => {
+    if (activeGroup === 'all') return CATEGORIES;
+    const grp = DUA_CATEGORY_GROUPS.find((g) => g.id === activeGroup);
+    if (!grp) return CATEGORIES;
+    return ['সবগুলো', ...grp.categories];
+  }, [activeGroup]);
+
+  const handleSelectGroup = (groupId: DuaGroupId) => {
+    setActiveGroup(groupId);
+    setActiveCategory('সবগুলো');
+  };
+
   const toggleFavorite = (id: string) => {
     setFavorites(toggleDuaFavoriteById(id));
   };
@@ -101,7 +166,10 @@ export const DuasView: React.FC<{
 
   const filteredDuas = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const activeGrp = DUA_CATEGORY_GROUPS.find((g) => g.id === activeGroup);
     return DAILY_DUAS.filter((d) => {
+      const matchesGroup =
+        activeGroup === 'all' || !activeGrp || activeGrp.categories.includes(d.category);
       const matchesCat = activeCategory === 'সবগুলো' || d.category === activeCategory;
       const matchesFav = !onlyFavorites || favorites.includes(d.id);
       const matchesSearch =
@@ -112,11 +180,12 @@ export const DuasView: React.FC<{
         d.category.toLowerCase().includes(q) ||
         d.reference.toLowerCase().includes(q) ||
         d.arabic.includes(q);
-      return matchesCat && matchesFav && matchesSearch;
+      return matchesGroup && matchesCat && matchesFav && matchesSearch;
     });
-  }, [activeCategory, onlyFavorites, favorites, searchQuery]);
+  }, [activeGroup, activeCategory, onlyFavorites, favorites, searchQuery]);
 
   const handleResetFilters = () => {
+    setActiveGroup('all');
     setActiveCategory('সবগুলো');
     setSearchQuery('');
     setOnlyFavorites(false);
@@ -176,26 +245,58 @@ export const DuasView: React.FC<{
           </span>
         </div>
 
-        {/* Category Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          {CATEGORIES.map((cat) => {
-            const count = categoryCounts[cat] || 0;
-            const active = activeCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCategory(cat)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                  active
-                    ? 'bg-emerald-700 dark:bg-emerald-600 text-white shadow-sm'
-                    : 'bg-stone-100 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-emerald-950/60'
-                }`}
-              >
-                {cat} ({toBengaliDigits(count)})
-              </button>
-            );
-          })}
+        {/* Primary Domain Group Filter Bar */}
+        <div className="space-y-2.5 pt-1">
+          <div
+            role="tablist"
+            aria-label="প্রধান দোয়া বিভাগ"
+            className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-[#0D1613] border border-stone-200/70 dark:border-emerald-950/70"
+          >
+            {DUA_CATEGORY_GROUPS.map((grp) => {
+              const active = activeGroup === grp.id;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSelectGroup(grp.id)}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                    active
+                      ? 'bg-emerald-700 dark:bg-emerald-600 text-white shadow-sm'
+                      : 'text-stone-700 dark:text-stone-300 hover:bg-white/70 dark:hover:bg-emerald-950/50'
+                  }`}
+                >
+                  {grp.label} ({toBengaliDigits(groupCounts[grp.id])})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Sub-category Filter Bar */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {visibleSubCategories.map((cat) => {
+              const count =
+                cat === 'সবগুলো' ? groupCounts[activeGroup] : categoryCounts[cat] || 0;
+              const active = activeCategory === cat;
+              const label =
+                cat === 'সবগুলো' && activeGroup !== 'all' ? 'এই বিভাগের সব' : cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setActiveCategory(cat)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                    active
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-600 dark:border-emerald-500 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200/80 dark:border-emerald-950/60 text-stone-700 dark:text-stone-300 hover:border-emerald-500/50'
+                  }`}
+                >
+                  {label} ({toBengaliDigits(count)})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Font Size Controls */}
