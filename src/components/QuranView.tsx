@@ -579,7 +579,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     });
   }, [surahFilter, bookmarks, searchQuery]);
 
-  const stopAyahAudio = useCallback(() => {
+  const resetAyahPlaybackState = useCallback(() => {
     clearBanglaPauseTimer();
     setPendingAutoPlayTarget(null);
     ayahSessionTokenRef.current += 1;
@@ -599,10 +599,6 @@ export const QuranView: React.FC<QuranViewProps> = ({
       aAudio.pause();
       aAudio.currentTime = 0;
     }
-    const nativePlugin = getNativeQuranPlayerPlugin();
-    if (nativePlugin?.stop) {
-      void nativePlugin.stop().catch(() => {});
-    }
     playingAyahNumRef.current = null;
     ayahAudioPhaseRef.current = 'idle';
     setPlayingAyahNum(null);
@@ -610,6 +606,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
     setAyahAudioPhase('idle');
     setNativeStreamActive(false);
   }, [clearBanglaPauseTimer]);
+
+  const stopAyahAudio = useCallback(() => {
+    resetAyahPlaybackState();
+    const nativePlugin = getNativeQuranPlayerPlugin();
+    if (nativePlugin?.stop) {
+      void nativePlugin.stop().catch(() => {});
+    }
+  }, [resetAyahPlaybackState]);
 
   const stopAllAudio = useCallback(() => {
     stopAyahAudio();
@@ -741,7 +745,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
   }, [isNativePlayer, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs, scrollToAyahCard]);
 
   const startPlayback = useCallback(async () => {
-    stopAyahAudio();
+    resetAyahPlaybackState();
     setAudioError(null);
     setAyahAudioError(null);
     setTtsNotice(null);
@@ -770,6 +774,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         setIsPlaying(true);
         setAyahAudioPhase('stream');
       } catch {
+        setNativeStreamActive(false);
         setAudioError('অ্যান্ড্রয়েড ব্যাকগ্রাউন্ড প্লেয়ার চালু করতে সমস্যা হয়েছে।');
         setIsPlaying(false);
       } finally {
@@ -798,7 +803,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setIsBuffering(false);
     }
   }, [
-    stopAyahAudio,
+    resetAyahPlaybackState,
     currentSurah.id,
     currentSurah.nameBn,
     activeReciter,
@@ -2648,6 +2653,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
                 onPause={() => setIsPlaying(false)}
                 onEnded={handleAudioEnded}
                 onError={() => {
+                  if (isNativePlayer) return;
                   setIsPlaying(false);
                   setIsBuffering(false);
                   setAudioError(
