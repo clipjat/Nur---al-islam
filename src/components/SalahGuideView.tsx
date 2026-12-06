@@ -63,6 +63,7 @@ import {
   loadDuaFontPrefs,
   saveDuaFontPrefs,
 } from '../utils/duaFontPrefs';
+import {FloatingScrollAudioControls} from './FloatingScrollAudioControls';
 
 type GuideSection = 'wudu' | 'ghusl' | 'salah' | 'janazah';
 type SalahSubTab = 'duas' | 'rules' | 'special' | 'quiz';
@@ -261,6 +262,10 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
   const chunksRef = useRef<string[]>([]);
   const activeItemIdRef = useRef<string | null>(null);
   const playSeqRef = useRef(0);
+  const salahTopRef = useRef<HTMLDivElement | null>(null);
+  const salahBottomRef = useRef<HTMLDivElement | null>(null);
+  const [highlightedAudioCardId, setHighlightedAudioCardId] = useState<string | null>(null);
+  const highlightCardTimerRef = useRef<number | null>(null);
 
   const getOrCreateAudio = (): HTMLAudioElement => {
     if (!audioRef.current) {
@@ -306,6 +311,9 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
           // ignore
         }
         audioRef.current = null;
+      }
+      if (highlightCardTimerRef.current !== null) {
+        window.clearTimeout(highlightCardTimerRef.current);
       }
       stopNativeTts();
       stopWebBengaliSpeech();
@@ -708,7 +716,7 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
       )}
 
       {section === 'salah' && (
-        <div className="space-y-5">
+        <div ref={salahTopRef} className="space-y-5 scroll-mt-16 lg:scroll-mt-20">
           {/* Salah Sub-Navigation (4 organized tabs) */}
           <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
             <button
@@ -952,13 +960,18 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
                     const isCopied = copiedId === item.id;
                     const isPlaying = playingId === item.id;
 
+                    const isHighlightedCard = highlightedAudioCardId === item.id;
+
                     return (
                       <article
                         key={item.id}
-                        className={`rounded-2xl border p-5 space-y-3.5 transition-colors ${
-                          isMemorized
-                            ? 'border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/30 dark:bg-[#101E19]'
-                            : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+                        id={`salah-audio-target-${item.id}`}
+                        className={`rounded-2xl border p-5 space-y-3.5 transition-all ${
+                          isPlaying || isHighlightedCard
+                            ? 'border-emerald-600 ring-2 ring-emerald-500/35 bg-emerald-50/60 dark:bg-emerald-950/45'
+                            : isMemorized
+                              ? 'border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/30 dark:bg-[#101E19]'
+                              : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
                         }`}
                       >
                         {/* Card Header & Interactive Actions */}
@@ -1286,10 +1299,16 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
                   const duaPlayKey = `special-${guide.id}`;
                   const isPlayingDua = playingId === duaPlayKey;
                   const isCopiedDua = copiedId === duaPlayKey;
+                  const isHighlightedGuide = highlightedAudioCardId === duaPlayKey;
                   return (
                     <article
                       key={guide.id}
-                      className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3.5"
+                      id={`salah-audio-target-${duaPlayKey}`}
+                      className={`rounded-2xl border p-5 space-y-3.5 transition-all ${
+                        isPlayingDua || isHighlightedGuide
+                          ? 'border-emerald-600 ring-2 ring-emerald-500/35 bg-emerald-50/60 dark:bg-emerald-950/45'
+                          : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+                      }`}
                     >
                       <div className="space-y-1">
                         <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -1408,11 +1427,17 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
                     const isExpanded = expandedSurahId === surah.id;
                     const playKey = `surah-${surah.id}`;
                     const isPlayingSurah = playingId === playKey;
+                    const isHighlightedSurah = highlightedAudioCardId === playKey;
 
                     return (
                       <article
                         key={surah.id}
-                        className="rounded-xl border border-stone-200/80 dark:border-emerald-950/70 bg-stone-50/70 dark:bg-[#0F1815] p-4 space-y-3"
+                        id={`salah-audio-target-${playKey}`}
+                        className={`rounded-xl border p-4 space-y-3 transition-all ${
+                          isPlayingSurah || isHighlightedSurah
+                            ? 'border-emerald-600 ring-2 ring-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/45'
+                            : 'border-stone-200/80 dark:border-emerald-950/70 bg-stone-50/70 dark:bg-[#0F1815]'
+                        }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div>
@@ -1737,6 +1762,47 @@ export const SalahGuideView: React.FC<SalahGuideViewProps> = ({
                 })()
               )}
             </div>
+          )}
+          <div ref={salahBottomRef} className="h-1 scroll-mb-28" aria-hidden="true" />
+          {(salahSubTab === 'duas' || salahSubTab === 'special') && (
+            <FloatingScrollAudioControls
+              onScrollTop={() =>
+                salahTopRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'})
+              }
+              onJumpToActive={() => {
+                if (playingId) {
+                  const targetEl = document.getElementById(`salah-audio-target-${playingId}`);
+                  if (targetEl) {
+                    targetEl.scrollIntoView({behavior: 'smooth', block: 'center'});
+                    if (highlightCardTimerRef.current !== null) {
+                      window.clearTimeout(highlightCardTimerRef.current);
+                    }
+                    setHighlightedAudioCardId(playingId);
+                    highlightCardTimerRef.current = window.setTimeout(() => {
+                      highlightCardTimerRef.current = null;
+                      setHighlightedAudioCardId(null);
+                    }, 2200);
+                    return;
+                  }
+                }
+                if (salahSubTab === 'duas' && filteredSalahDuas[0]) {
+                  document
+                    .getElementById(`salah-audio-target-${filteredSalahDuas[0].id}`)
+                    ?.scrollIntoView({behavior: 'smooth', block: 'center'});
+                  return;
+                }
+                salahTopRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+              }}
+              onScrollBottom={() =>
+                salahBottomRef.current?.scrollIntoView({behavior: 'smooth', block: 'end'})
+              }
+              topLabel="তালিকার শুরুতে যান"
+              activeLabel={
+                playingId ? 'যে দোয়া/সূরার অডিও চলছে সেখানে ফিরুন' : 'প্রথম দোয়ায় যান'
+              }
+              bottomLabel="তালিকার শেষে যান"
+              isAudioActive={playingId !== null}
+            />
           )}
         </div>
       )}

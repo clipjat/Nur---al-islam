@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {APIProvider} from '@vis.gl/react-google-maps';
 import {
   Bell,
@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   ListChecks,
+  Loader2,
   LogOut,
   MapPin,
   Menu,
@@ -34,35 +35,80 @@ import {
   X,
 } from 'lucide-react';
 import {AdBanner, AppOpenAdModal, InterstitialAdModal} from './components/AdBanner';
-import {AdhkarView} from './components/AdhkarView';
 import {AppLaunchSplash} from './components/AppLaunchSplash';
-import {AsmaUlHusnaView} from './components/AsmaUlHusnaView';
 import {DashboardView} from './components/DashboardView';
-import {DuasView} from './components/DuasView';
-import {FaraidCalculatorView} from './components/FaraidCalculatorView';
 import {GlobalSearchModal} from './components/GlobalSearchModal';
-import {HajjFitraGuideView} from './components/HajjFitraGuideView';
-import {IslamicCalendarView} from './components/IslamicCalendarView';
-import {IslamicCardMakerView} from './components/IslamicCardMakerView';
-import {MasailView} from './components/MasailView';
-import {MosqueFinderView} from './components/MosqueFinderView';
 import {MobileAllFeaturesSheet} from './components/MobileAllFeaturesSheet';
-import {NooraniQaidaView} from './components/NooraniQaidaView';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PersonalizationModal} from './components/PersonalizationModal';
-import {PrayerTimesView} from './components/PrayerTimesView';
-import {PrivacyAndTermsView} from './components/PrivacyAndTermsView';
-import {QazaTrackerView} from './components/QazaTrackerView';
-import {QiblaView} from './components/QiblaView';
 import {QuickShareCardModal} from './components/QuickShareCardModal';
-import {QuizAndHadithView} from './components/QuizAndHadithView';
-import {QuranView} from './components/QuranView';
-import {RamadanView} from './components/RamadanView';
-import {SalahGuideView} from './components/SalahGuideView';
-import {SeerahAndProphetsView} from './components/SeerahAndProphetsView';
-import {SunnahRoutineView} from './components/SunnahRoutineView';
-import {TasbihView} from './components/TasbihView';
-import {ZakatView} from './components/ZakatView';
+
+const AdhkarView = lazy(() =>
+  import('./components/AdhkarView').then((m) => ({default: m.AdhkarView}))
+);
+const AsmaUlHusnaView = lazy(() =>
+  import('./components/AsmaUlHusnaView').then((m) => ({default: m.AsmaUlHusnaView}))
+);
+const DuasView = lazy(() =>
+  import('./components/DuasView').then((m) => ({default: m.DuasView}))
+);
+const FaraidCalculatorView = lazy(() =>
+  import('./components/FaraidCalculatorView').then((m) => ({default: m.FaraidCalculatorView}))
+);
+const HajjFitraGuideView = lazy(() =>
+  import('./components/HajjFitraGuideView').then((m) => ({default: m.HajjFitraGuideView}))
+);
+const IslamicCalendarView = lazy(() =>
+  import('./components/IslamicCalendarView').then((m) => ({default: m.IslamicCalendarView}))
+);
+const IslamicCardMakerView = lazy(() =>
+  import('./components/IslamicCardMakerView').then((m) => ({default: m.IslamicCardMakerView}))
+);
+const MasailView = lazy(() =>
+  import('./components/MasailView').then((m) => ({default: m.MasailView}))
+);
+const MosqueFinderView = lazy(() =>
+  import('./components/MosqueFinderView').then((m) => ({default: m.MosqueFinderView}))
+);
+const NooraniQaidaView = lazy(() =>
+  import('./components/NooraniQaidaView').then((m) => ({default: m.NooraniQaidaView}))
+);
+const PrayerTimesView = lazy(() =>
+  import('./components/PrayerTimesView').then((m) => ({default: m.PrayerTimesView}))
+);
+const PrivacyAndTermsView = lazy(() =>
+  import('./components/PrivacyAndTermsView').then((m) => ({default: m.PrivacyAndTermsView}))
+);
+const QazaTrackerView = lazy(() =>
+  import('./components/QazaTrackerView').then((m) => ({default: m.QazaTrackerView}))
+);
+const QiblaView = lazy(() =>
+  import('./components/QiblaView').then((m) => ({default: m.QiblaView}))
+);
+const QuizAndHadithView = lazy(() =>
+  import('./components/QuizAndHadithView').then((m) => ({default: m.QuizAndHadithView}))
+);
+const QuranView = lazy(() =>
+  import('./components/QuranView').then((m) => ({default: m.QuranView}))
+);
+const RamadanView = lazy(() =>
+  import('./components/RamadanView').then((m) => ({default: m.RamadanView}))
+);
+const SalahGuideView = lazy(() =>
+  import('./components/SalahGuideView').then((m) => ({default: m.SalahGuideView}))
+);
+const SeerahAndProphetsView = lazy(() =>
+  import('./components/SeerahAndProphetsView').then((m) => ({default: m.SeerahAndProphetsView}))
+);
+const SunnahRoutineView = lazy(() =>
+  import('./components/SunnahRoutineView').then((m) => ({default: m.SunnahRoutineView}))
+);
+const TasbihView = lazy(() =>
+  import('./components/TasbihView').then((m) => ({default: m.TasbihView}))
+);
+const ZakatView = lazy(() =>
+  import('./components/ZakatView').then((m) => ({default: m.ZakatView}))
+);
 import {
   AlarmSoundType,
   AmalDayRecord,
@@ -195,6 +241,24 @@ function getTodayKey(d: Date, timeZone?: string): string {
   return `${year}-${month}-${day}`;
 }
 
+type NavSubTab =
+  | 'quiz'
+  | 'hadith'
+  | 'salah-duas'
+  | 'salah-rules'
+  | 'salah-special'
+  | 'salah-quiz';
+
+interface TabHistoryEntry {
+  tab: AppTab;
+  surahId?: number;
+  ayah?: number;
+  searchQuery?: string;
+  subTab?: NavSubTab;
+}
+
+const MAX_BACK_HISTORY_PAGES = 2;
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [quranInitialSurah, setQuranInitialSurah] = useState<number | undefined>(undefined);
@@ -202,15 +266,7 @@ export default function App() {
   const [tabInitialSearchQuery, setTabInitialSearchQuery] = useState<string | undefined>(
     undefined
   );
-  const [tabInitialSubTab, setTabInitialSubTab] = useState<
-    | 'quiz'
-    | 'hadith'
-    | 'salah-duas'
-    | 'salah-rules'
-    | 'salah-special'
-    | 'salah-quiz'
-    | undefined
-  >(undefined);
+  const [tabInitialSubTab, setTabInitialSubTab] = useState<NavSubTab | undefined>(undefined);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [isLocating, setIsLocating] = useState(false);
@@ -240,6 +296,17 @@ export default function App() {
   hasEnteredAppRef.current = hasEnteredApp;
   const bypassExitPromptRef = useRef(false);
   const backActionRef = useRef<() => void>(() => {});
+  const tabHistoryRef = useRef<TabHistoryEntry[]>([]);
+  const activeTabRef = useRef<AppTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const quranInitialSurahRef = useRef<number | undefined>(quranInitialSurah);
+  quranInitialSurahRef.current = quranInitialSurah;
+  const quranInitialAyahRef = useRef<number | undefined>(quranInitialAyah);
+  quranInitialAyahRef.current = quranInitialAyah;
+  const tabInitialSearchQueryRef = useRef<string | undefined>(tabInitialSearchQuery);
+  tabInitialSearchQueryRef.current = tabInitialSearchQuery;
+  const tabInitialSubTabRef = useRef<NavSubTab | undefined>(tabInitialSubTab);
+  tabInitialSubTabRef.current = tabInitialSubTab;
   const [activeAlarmBanner, setActiveAlarmBanner] = useState<{
     title: string;
     message: string;
@@ -308,10 +375,18 @@ export default function App() {
     }
   });
 
-  // Live 1-second clock tick for prayer countdowns
+  // Periodic 30-second clock sync (1-second countdowns run locally in isolated components)
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
+    const syncClock = () => setNow(new Date());
+    const timer = window.setInterval(syncClock, 30000);
+    const onVisibility = () => {
+      if (!document.hidden) syncClock();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   // Sync dark mode class on <html>
@@ -478,10 +553,19 @@ export default function App() {
       return;
     }
     if (activeTab !== 'dashboard') {
-      setActiveTab('dashboard');
-      setQuranInitialAyah(undefined);
-      setTabInitialSearchQuery(undefined);
-      setTabInitialSubTab(undefined);
+      const previousPage = tabHistoryRef.current.pop();
+      if (previousPage && previousPage.tab !== 'dashboard') {
+        setQuranInitialSurah(previousPage.surahId);
+        setQuranInitialAyah(previousPage.ayah);
+        setTabInitialSearchQuery(previousPage.searchQuery);
+        setTabInitialSubTab(previousPage.subTab);
+        setActiveTab(previousPage.tab);
+      } else {
+        setActiveTab('dashboard');
+        setQuranInitialAyah(undefined);
+        setTabInitialSearchQuery(undefined);
+        setTabInitialSubTab(undefined);
+      }
       setMobileMenuOpen(false);
       window.scrollTo({top: 0, behavior: 'smooth'});
       return;
@@ -537,91 +621,118 @@ export default function App() {
   );
 
   const todayKey = getTodayKey(now, currentCity.timeZone);
+  const todayKeyRef = useRef(todayKey);
+  todayKeyRef.current = todayKey;
   const todayAmal = amalByDate[todayKey] || EMPTY_AMAL;
 
-  // Live per-prayer alarm scheduler (3-minute catch-up window for throttled background tabs)
+  const alarmRuntimeRef = useRef({
+    schedule,
+    todayKey,
+    cityNameBn: currentCity.nameBn,
+    alarmConfig: prefs.alarmConfig,
+    ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+  });
+  alarmRuntimeRef.current = {
+    schedule,
+    todayKey,
+    cityNameBn: currentCity.nameBn,
+    alarmConfig: prefs.alarmConfig,
+    ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+  };
+
+  // Ref-backed 2-second foreground alarm & waqt-transition watcher (avoids 1s root re-renders)
   useEffect(() => {
-    if (!prefs.alarmConfig.enabled) return;
-    const nowMs = now.getTime();
-    const fardKeys: FardPrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+    const evaluateAlarmsAndWaqt = () => {
+      const state = alarmRuntimeRef.current;
+      const nowDate = new Date();
+      const nowMs = nowDate.getTime();
 
-    for (const key of fardKeys) {
-      if (!prefs.alarmConfig.prayers[key]) continue;
-      const minutesBefore =
-        prefs.alarmConfig.prayerMinutesBefore?.[key] ?? prefs.alarmConfig.minutesBefore;
-      const soundType =
-        prefs.alarmConfig.prayerSounds?.[key] || prefs.alarmConfig.soundType;
+      if (nowMs >= state.schedule.nextPrayerTime.getTime()) {
+        setNow(nowDate);
+      }
 
-      const targetMs = schedule[key].getTime() - minutesBefore * 60000;
-      const alarmId = `${todayKey}-${key}-${minutesBefore}`;
+      if (state.alarmConfig.enabled) {
+        const fardKeys: FardPrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+        for (const key of fardKeys) {
+          if (!state.alarmConfig.prayers[key]) continue;
+          const minutesBefore =
+            state.alarmConfig.prayerMinutesBefore?.[key] ?? state.alarmConfig.minutesBefore;
+          const soundType =
+            state.alarmConfig.prayerSounds?.[key] || state.alarmConfig.soundType;
 
-      if (
-        nowMs >= targetMs &&
-        nowMs < targetMs + 180000 &&
-        !triggeredAlarmsRef.current.has(alarmId)
-      ) {
-        triggeredAlarmsRef.current.add(alarmId);
-        const prayerName = FARD_PRAYER_NAMES_BN[key];
-        const title =
-          minutesBefore === 0
-            ? `${prayerName}ের ওয়াক্ত হয়েছে`
-            : `${prayerName}ের ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
-        const message = `${currentCity.nameBn} — নামাজের জন্য প্রস্তুত হোন।`;
+          const targetMs = state.schedule[key].getTime() - minutesBefore * 60000;
+          const alarmId = `${state.todayKey}-${key}-${minutesBefore}`;
 
-        void playPrayerAlarmSound(soundType);
-        setActiveAlarmBanner({title, message});
+          if (
+            nowMs >= targetMs &&
+            nowMs < targetMs + 180000 &&
+            !triggeredAlarmsRef.current.has(alarmId)
+          ) {
+            triggeredAlarmsRef.current.add(alarmId);
+            const prayerName = FARD_PRAYER_NAMES_BN[key];
+            const title =
+              minutesBefore === 0
+                ? `${prayerName}ের ওয়াক্ত হয়েছে`
+                : `${prayerName}ের ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
+            const message = `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন।`;
 
-        if (prefs.alarmConfig.browserNotifications) {
-          showBrowserPrayerNotification(title, message);
+            void playPrayerAlarmSound(soundType);
+            setActiveAlarmBanner({title, message});
+
+            if (state.alarmConfig.browserNotifications) {
+              showBrowserPrayerNotification(title, message);
+            }
+          }
         }
       }
-    }
-  }, [now, schedule, todayKey, currentCity.nameBn, prefs.alarmConfig]);
 
-  // Independent Sehri & Iftar alarm scheduler (works even when regular prayer alarms are disabled)
-  useEffect(() => {
-    if (!prefs.ramadanAlarmConfig.enabled) return;
-    const nowMs = now.getTime();
-    const events: {key: RamadanEventKey; targetDate: Date}[] = [
-      {key: 'sehri', targetDate: schedule.sehriEnd},
-      {key: 'iftar', targetDate: schedule.iftar},
-    ];
+      if (state.ramadanAlarmConfig.enabled) {
+        const events: {key: RamadanEventKey; targetDate: Date}[] = [
+          {key: 'sehri', targetDate: state.schedule.sehriEnd},
+          {key: 'iftar', targetDate: state.schedule.iftar},
+        ];
 
-    for (const evt of events) {
-      const cfg = prefs.ramadanAlarmConfig[evt.key];
-      if (!cfg.enabled) continue;
+        for (const evt of events) {
+          const cfg = state.ramadanAlarmConfig[evt.key];
+          if (!cfg.enabled) continue;
 
-      const targetMs = evt.targetDate.getTime() - cfg.minutesBefore * 60000;
-      const alarmId = `ramadan-${todayKey}-${evt.key}-${cfg.minutesBefore}`;
+          const targetMs = evt.targetDate.getTime() - cfg.minutesBefore * 60000;
+          const alarmId = `ramadan-${state.todayKey}-${evt.key}-${cfg.minutesBefore}`;
 
-      if (
-        nowMs >= targetMs &&
-        nowMs < targetMs + 180000 &&
-        !triggeredAlarmsRef.current.has(alarmId)
-      ) {
-        triggeredAlarmsRef.current.add(alarmId);
-        const title =
-          evt.key === 'sehri'
-            ? cfg.minutesBefore === 0
-              ? 'সাহরীর শেষ সময় হয়েছে'
-              : `সাহরী শেষ হতে ${toBengaliDigits(cfg.minutesBefore)} মিনিট বাকি`
-            : cfg.minutesBefore === 0
-              ? 'ইফতারের সময় হয়েছে'
-              : `ইফতার হতে ${toBengaliDigits(cfg.minutesBefore)} মিনিট বাকি`;
-        const message =
-          evt.key === 'sehri'
-            ? `${currentCity.nameBn} — সাহরী সম্পন্ন করে রোজার নিয়ত করুন।`
-            : `${currentCity.nameBn} — ইফতারের জন্য প্রস্তুত হোন ও দোয়া পড়ুন।`;
+          if (
+            nowMs >= targetMs &&
+            nowMs < targetMs + 180000 &&
+            !triggeredAlarmsRef.current.has(alarmId)
+          ) {
+            triggeredAlarmsRef.current.add(alarmId);
+            const title =
+              evt.key === 'sehri'
+                ? cfg.minutesBefore === 0
+                  ? 'সাহরীর শেষ সময় হয়েছে'
+                  : `সাহরী শেষ হতে ${toBengaliDigits(cfg.minutesBefore)} মিনিট বাকি`
+                : cfg.minutesBefore === 0
+                  ? 'ইফতারের সময় হয়েছে'
+                  : `ইফতার হতে ${toBengaliDigits(cfg.minutesBefore)} মিনিট বাকি`;
+            const message =
+              evt.key === 'sehri'
+                ? `${state.cityNameBn} — সাহরী সম্পন্ন করে রোজার নিয়ত করুন।`
+                : `${state.cityNameBn} — ইফতারের জন্য প্রস্তুত হোন ও দোয়া পড়ুন।`;
 
-        void playPrayerAlarmSound(cfg.soundType);
-        setActiveAlarmBanner({title, message});
+            void playPrayerAlarmSound(cfg.soundType);
+            setActiveAlarmBanner({title, message});
 
-        if (prefs.ramadanAlarmConfig.browserNotifications) {
-          showBrowserPrayerNotification(title, message);
+            if (state.ramadanAlarmConfig.browserNotifications) {
+              showBrowserPrayerNotification(title, message);
+            }
+          }
         }
       }
-    }
-  }, [now, schedule.sehriEnd, schedule.iftar, todayKey, currentCity.nameBn, prefs.ramadanAlarmConfig]);
+    };
+
+    evaluateAlarmsAndWaqt();
+    const timer = window.setInterval(evaluateAlarmsAndWaqt, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Keep native 7-day daily Dua/Surah + Jumu'ah notification schedule refreshed & handle tap routing
   useEffect(() => {
@@ -635,6 +746,7 @@ export default function App() {
     }
     let cleanupTap: (() => void) | undefined;
     void registerNativeNotificationTapListener((tab, surahId) => {
+      tabHistoryRef.current = [];
       if (surahId) setQuranInitialSurah(surahId);
       setActiveTab(tab);
       setHasEnteredApp(true);
@@ -831,12 +943,13 @@ export default function App() {
     window.dispatchEvent(new Event('storage'));
   }, []);
 
-  const handleToggleAmal = (key: keyof AmalDayRecord) => {
+  const handleToggleAmal = useCallback((key: keyof AmalDayRecord) => {
+    const activeDayKey = todayKeyRef.current;
     setAmalByDate((prev) => {
-      const current = prev[todayKey] || EMPTY_AMAL;
+      const current = prev[activeDayKey] || EMPTY_AMAL;
       const next = {
         ...prev,
-        [todayKey]: {...current, [key]: !current[key]},
+        [activeDayKey]: {...current, [key]: !current[key]},
       };
       try {
         localStorage.setItem('noor_amal_tracker', JSON.stringify(next));
@@ -845,9 +958,15 @@ export default function App() {
       }
       return next;
     });
-  };
+  }, []);
 
-  const handleDetectGps = () => {
+  const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const handleOpenGlobalSearch = useCallback(() => setGlobalSearchOpen(true), []);
+  const handleShareCard = useCallback((payload: ShareCardPayload) => {
+    setShareCardPayload(payload);
+  }, []);
+
+  const handleDetectGps = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationNotice('আপনার ব্রাউজারে জিপিএস সুবিধা পাওয়া যায়নি।');
       return;
@@ -942,49 +1061,67 @@ export default function App() {
         setTimeout(() => setLocationNotice(null), 4500);
       }
     }, 4500);
-  };
+  }, []);
 
-  const handleNavigate = (
-    tab: AppTab,
-    options?: {
-      surahId?: number;
-      ayah?: number;
-      searchQuery?: string;
-      subTab?:
-        | 'quiz'
-        | 'hadith'
-        | 'salah-duas'
-        | 'salah-rules'
-        | 'salah-special'
-        | 'salah-quiz';
-    }
-  ) => {
-    if (options?.surahId !== undefined) {
-      setQuranInitialSurah(options.surahId);
-      setQuranInitialAyah(options.ayah);
-    } else if (tab !== 'quran') {
-      setQuranInitialAyah(undefined);
-    }
-    setTabInitialSearchQuery(options?.searchQuery);
-    setTabInitialSubTab(options?.subTab);
-    if (tab !== activeTab) {
-      tabSwitchCountRef.current += 1;
-      recordTabSwitchForAds();
-      const currentConfig = getActiveAdsConfig();
-      if (
-        currentConfig.enabled &&
-        currentConfig.placements.showInterstitial &&
-        tabSwitchCountRef.current %
-          currentConfig.placements.interstitialEveryTabSwitches ===
-          0
-      ) {
-        void triggerInterstitialAd(() => setInterstitialOpen(true));
+  const handleNavigate = useCallback(
+    (
+      tab: AppTab,
+      options?: {
+        surahId?: number;
+        ayah?: number;
+        searchQuery?: string;
+        subTab?: NavSubTab;
       }
-    }
-    setActiveTab(tab);
-    setMobileMenuOpen(false);
-    window.scrollTo({top: 0, behavior: 'smooth'});
-  };
+    ) => {
+      const currentTab = activeTabRef.current;
+      if (tab === 'dashboard') {
+        tabHistoryRef.current = [];
+      } else if (tab !== currentTab) {
+        if (currentTab !== 'dashboard') {
+          const prevEntry: TabHistoryEntry = {
+            tab: currentTab,
+            surahId: quranInitialSurahRef.current,
+            ayah: quranInitialAyahRef.current,
+            searchQuery: tabInitialSearchQueryRef.current,
+            subTab: tabInitialSubTabRef.current,
+          };
+          tabHistoryRef.current = [
+            ...tabHistoryRef.current.filter(
+              (item) => item.tab !== currentTab && item.tab !== tab
+            ),
+            prevEntry,
+          ].slice(-MAX_BACK_HISTORY_PAGES);
+        }
+      }
+
+      if (options?.surahId !== undefined) {
+        setQuranInitialSurah(options.surahId);
+        setQuranInitialAyah(options.ayah);
+      } else if (tab !== 'quran') {
+        setQuranInitialAyah(undefined);
+      }
+      setTabInitialSearchQuery(options?.searchQuery);
+      setTabInitialSubTab(options?.subTab);
+      if (tab !== currentTab) {
+        tabSwitchCountRef.current += 1;
+        recordTabSwitchForAds();
+        const currentConfig = getActiveAdsConfig();
+        if (
+          currentConfig.enabled &&
+          currentConfig.placements.showInterstitial &&
+          tabSwitchCountRef.current %
+            currentConfig.placements.interstitialEveryTabSwitches ===
+            0
+        ) {
+          void triggerInterstitialAd(() => setInterstitialOpen(true));
+        }
+      }
+      setActiveTab(tab);
+      setMobileMenuOpen(false);
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    },
+    []
+  );
 
   const handleConfirmExit = useCallback(async () => {
     setExitConfirmOpen(false);
@@ -1127,7 +1264,7 @@ export default function App() {
       )}
 
       {/* Clean 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 h-12 lg:h-16 border-b border-stone-200/90 dark:border-emerald-950/70 bg-white/90 dark:bg-[#0E1714]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 h-12 lg:h-16 border-b border-stone-200/90 dark:border-emerald-950/70 bg-white/95 dark:bg-[#0E1714]/95 lg:backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           {/* Zone 1: Brand Logo & Wordmark */}
           <button
@@ -1335,189 +1472,202 @@ export default function App() {
               widgets={prefs.widgets}
               alarmEnabled={prefs.alarmConfig.enabled}
               onNavigate={handleNavigate}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+              onOpenSettings={handleOpenSettings}
+              onOpenGlobalSearch={handleOpenGlobalSearch}
               onDetectGps={handleDetectGps}
-              onShareCard={(payload) => setShareCardPayload(payload)}
+              onShareCard={handleShareCard}
               isLocating={isLocating}
             />
           )}
 
-          {activeTab === 'prayers' && (
-            <PrayerTimesView
-              now={now}
-              city={currentCity}
-              mazhab={prefs.mazhab}
-              method={prefs.method}
-              use24Hour={prefs.use24Hour}
-              schedule={schedule}
-              alarmConfig={prefs.alarmConfig}
-              customSounds={customSounds}
-              onUpdateAlarmConfig={(updater) =>
-                setPrefs((p) => ({...p, alarmConfig: updater(p.alarmConfig)}))
+          {activeTab !== 'dashboard' && (
+            <Suspense
+              fallback={
+                <div className="min-h-[320px] rounded-2xl border border-stone-200/80 dark:border-emerald-950/60 bg-white/90 dark:bg-[#121C19] flex flex-col items-center justify-center gap-3 p-8 text-center">
+                  <Loader2 className="w-7 h-7 animate-spin text-emerald-700 dark:text-emerald-400" />
+                  <p className="text-xs sm:text-sm font-medium text-stone-600 dark:text-stone-300">
+                    পৃষ্ঠা লোড হচ্ছে...
+                  </p>
+                </div>
               }
-              onUploadCustomSound={handleUploadCustomSound}
-              onDeleteCustomSound={handleDeleteCustomSound}
-              onPreviewSound={handlePreviewSound}
-              onStopSound={stopPrayerAlarmSound}
-              onTestAlarm={handleTestAlarm}
-              onChangeCity={(cityId) => {
-                setLocationAccuracyM(null);
-                setPrefs((p) => ({...p, cityId, customGpsCity: null}));
-              }}
-              onChangeMazhab={(mazhab) => setPrefs((p) => ({...p, mazhab}))}
-              onChangeMethod={(method) => setPrefs((p) => ({...p, method}))}
-              onToggle24Hour={() =>
-                setPrefs((p) => ({...p, use24Hour: !p.use24Hour}))
-              }
-              onDetectGps={handleDetectGps}
-              isLocating={isLocating}
-              statusBarPrayerEnabled={statusBarPrayerEnabled}
-              onToggleStatusBarPrayer={(enabled) => {
-                saveStatusBarPrayerEnabled(enabled);
-                setStatusBarPrayerEnabled(enabled);
-              }}
-            />
+            >
+              {activeTab === 'prayers' && (
+                <PrayerTimesView
+                  now={now}
+                  city={currentCity}
+                  mazhab={prefs.mazhab}
+                  method={prefs.method}
+                  use24Hour={prefs.use24Hour}
+                  schedule={schedule}
+                  alarmConfig={prefs.alarmConfig}
+                  customSounds={customSounds}
+                  onUpdateAlarmConfig={(updater) =>
+                    setPrefs((p) => ({...p, alarmConfig: updater(p.alarmConfig)}))
+                  }
+                  onUploadCustomSound={handleUploadCustomSound}
+                  onDeleteCustomSound={handleDeleteCustomSound}
+                  onPreviewSound={handlePreviewSound}
+                  onStopSound={stopPrayerAlarmSound}
+                  onTestAlarm={handleTestAlarm}
+                  onChangeCity={(cityId) => {
+                    setLocationAccuracyM(null);
+                    setPrefs((p) => ({...p, cityId, customGpsCity: null}));
+                  }}
+                  onChangeMazhab={(mazhab) => setPrefs((p) => ({...p, mazhab}))}
+                  onChangeMethod={(method) => setPrefs((p) => ({...p, method}))}
+                  onToggle24Hour={() =>
+                    setPrefs((p) => ({...p, use24Hour: !p.use24Hour}))
+                  }
+                  onDetectGps={handleDetectGps}
+                  isLocating={isLocating}
+                  statusBarPrayerEnabled={statusBarPrayerEnabled}
+                  onToggleStatusBarPrayer={(enabled) => {
+                    saveStatusBarPrayerEnabled(enabled);
+                    setStatusBarPrayerEnabled(enabled);
+                  }}
+                />
+              )}
+
+              {activeTab === 'qibla' && (
+                <QiblaView
+                  city={currentCity}
+                  qiblaBearing={schedule.qiblaBearing}
+                  distanceToKaabaKm={schedule.distanceToKaabaKm}
+                  isDark={prefs.isDark}
+                  hasMapsApiKey={Boolean(mapsApiKey)}
+                  mapsQuotaExceeded={mapsQuotaExceeded}
+                  onDetectGps={handleDetectGps}
+                  onSelectCustomCity={handleSelectCustomCity}
+                  isLocating={isLocating}
+                  locationAccuracyM={locationAccuracyM}
+                />
+              )}
+
+              {activeTab === 'quran' && (
+                <QuranView
+                  initialSurahId={quranInitialSurah}
+                  initialAyah={quranInitialAyah}
+                  onShareCard={handleShareCard}
+                />
+              )}
+
+              {activeTab === 'qaida' && <NooraniQaidaView />}
+
+              {activeTab === 'tasbih' && <TasbihView timeZone={currentCity.timeZone} />}
+
+              {activeTab === 'adhkar' && (
+                <AdhkarView now={now} timeZone={currentCity.timeZone} />
+              )}
+
+              {activeTab === 'duas' && (
+                <DuasView
+                  initialSearchQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
+                />
+              )}
+
+              {activeTab === 'ramadan' && (
+                <RamadanView
+                  now={now}
+                  city={currentCity}
+                  mazhab={prefs.mazhab}
+                  method={prefs.method}
+                  use24Hour={prefs.use24Hour}
+                  todaySchedule={schedule}
+                  ramadanAlarmConfig={prefs.ramadanAlarmConfig}
+                  customSounds={customSounds}
+                  onUpdateRamadanAlarmConfig={(updater) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      ramadanAlarmConfig: updater(p.ramadanAlarmConfig),
+                    }))
+                  }
+                  onPreviewSound={handlePreviewSound}
+                  onStopSound={stopPrayerAlarmSound}
+                  onTestRamadanAlarm={handleTestRamadanAlarm}
+                />
+              )}
+
+              {activeTab === 'zakat' && <ZakatView />}
+
+              {activeTab === 'asmaulhusna' && (
+                <AsmaUlHusnaView initialSearchQuery={tabInitialSearchQuery} />
+              )}
+
+              {activeTab === 'qaza' && <QazaTrackerView />}
+
+              {activeTab === 'salahguide' && (
+                <SalahGuideView
+                  initialSection={
+                    tabInitialSubTab?.startsWith('salah-') ? 'salah' : undefined
+                  }
+                  initialSalahSubTab={
+                    tabInitialSubTab === 'salah-duas'
+                      ? 'duas'
+                      : tabInitialSubTab === 'salah-rules'
+                        ? 'rules'
+                        : tabInitialSubTab === 'salah-special'
+                          ? 'special'
+                          : tabInitialSubTab === 'salah-quiz'
+                            ? 'quiz'
+                            : undefined
+                  }
+                  initialDuaSearch={tabInitialSearchQuery}
+                  onOpenSurah={(surahId) => handleNavigate('quran', {surahId})}
+                />
+              )}
+
+              {activeTab === 'quizhadith' && (
+                <QuizAndHadithView
+                  initialSubTab={tabInitialSubTab === 'hadith' ? 'hadith' : undefined}
+                  initialHadithQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
+                />
+              )}
+
+              {activeTab === 'hajjguide' && <HajjFitraGuideView />}
+
+              {activeTab === 'calendar' && (
+                <IslamicCalendarView now={now} city={currentCity} />
+              )}
+
+              {activeTab === 'sunnah' && (
+                <SunnahRoutineView
+                  now={now}
+                  city={currentCity}
+                  schedule={schedule}
+                  use24Hour={prefs.use24Hour}
+                />
+              )}
+
+              {activeTab === 'faraid' && <FaraidCalculatorView />}
+
+              {activeTab === 'seerah' && <SeerahAndProphetsView />}
+
+              {activeTab === 'masail' && (
+                <MasailView initialSearchQuery={tabInitialSearchQuery} />
+              )}
+
+              {activeTab === 'cardmaker' && (
+                <IslamicCardMakerView initialPayload={cardMakerInitialPayload} />
+              )}
+
+              {activeTab === 'mosques' && (
+                <MosqueFinderView
+                  city={currentCity}
+                  isDark={prefs.isDark}
+                  hasMapsApiKey={Boolean(mapsApiKey)}
+                  mapsQuotaExceeded={mapsQuotaExceeded}
+                  onDetectGps={handleDetectGps}
+                  onSelectCustomCity={handleSelectCustomCity}
+                  isLocating={isLocating}
+                  locationAccuracyM={locationAccuracyM}
+                />
+              )}
+
+              {activeTab === 'privacy' && <PrivacyAndTermsView />}
+            </Suspense>
           )}
-
-          {activeTab === 'qibla' && (
-            <QiblaView
-              city={currentCity}
-              qiblaBearing={schedule.qiblaBearing}
-              distanceToKaabaKm={schedule.distanceToKaabaKm}
-              isDark={prefs.isDark}
-              hasMapsApiKey={Boolean(mapsApiKey)}
-              mapsQuotaExceeded={mapsQuotaExceeded}
-              onDetectGps={handleDetectGps}
-              onSelectCustomCity={handleSelectCustomCity}
-              isLocating={isLocating}
-              locationAccuracyM={locationAccuracyM}
-            />
-          )}
-
-          {activeTab === 'quran' && (
-            <QuranView
-              initialSurahId={quranInitialSurah}
-              initialAyah={quranInitialAyah}
-              onShareCard={(payload) => setShareCardPayload(payload)}
-            />
-          )}
-
-          {activeTab === 'qaida' && <NooraniQaidaView />}
-
-          {activeTab === 'tasbih' && <TasbihView timeZone={currentCity.timeZone} />}
-
-          {activeTab === 'adhkar' && (
-            <AdhkarView now={now} timeZone={currentCity.timeZone} />
-          )}
-
-          {activeTab === 'duas' && (
-            <DuasView
-              initialSearchQuery={tabInitialSearchQuery}
-              onShareCard={(payload) => setShareCardPayload(payload)}
-            />
-          )}
-
-          {activeTab === 'ramadan' && (
-            <RamadanView
-              now={now}
-              city={currentCity}
-              mazhab={prefs.mazhab}
-              method={prefs.method}
-              use24Hour={prefs.use24Hour}
-              todaySchedule={schedule}
-              ramadanAlarmConfig={prefs.ramadanAlarmConfig}
-              customSounds={customSounds}
-              onUpdateRamadanAlarmConfig={(updater) =>
-                setPrefs((p) => ({
-                  ...p,
-                  ramadanAlarmConfig: updater(p.ramadanAlarmConfig),
-                }))
-              }
-              onPreviewSound={handlePreviewSound}
-              onStopSound={stopPrayerAlarmSound}
-              onTestRamadanAlarm={handleTestRamadanAlarm}
-            />
-          )}
-
-          {activeTab === 'zakat' && <ZakatView />}
-
-          {activeTab === 'asmaulhusna' && (
-            <AsmaUlHusnaView initialSearchQuery={tabInitialSearchQuery} />
-          )}
-
-          {activeTab === 'qaza' && <QazaTrackerView />}
-
-          {activeTab === 'salahguide' && (
-            <SalahGuideView
-              initialSection={
-                tabInitialSubTab?.startsWith('salah-') ? 'salah' : undefined
-              }
-              initialSalahSubTab={
-                tabInitialSubTab === 'salah-duas'
-                  ? 'duas'
-                  : tabInitialSubTab === 'salah-rules'
-                    ? 'rules'
-                    : tabInitialSubTab === 'salah-special'
-                      ? 'special'
-                      : tabInitialSubTab === 'salah-quiz'
-                        ? 'quiz'
-                        : undefined
-              }
-              initialDuaSearch={tabInitialSearchQuery}
-              onOpenSurah={(surahId) => handleNavigate('quran', {surahId})}
-            />
-          )}
-
-          {activeTab === 'quizhadith' && (
-            <QuizAndHadithView
-              initialSubTab={tabInitialSubTab === 'hadith' ? 'hadith' : undefined}
-              initialHadithQuery={tabInitialSearchQuery}
-              onShareCard={(payload) => setShareCardPayload(payload)}
-            />
-          )}
-
-          {activeTab === 'hajjguide' && <HajjFitraGuideView />}
-
-          {activeTab === 'calendar' && (
-            <IslamicCalendarView now={now} city={currentCity} />
-          )}
-
-          {activeTab === 'sunnah' && (
-            <SunnahRoutineView
-              now={now}
-              city={currentCity}
-              schedule={schedule}
-              use24Hour={prefs.use24Hour}
-            />
-          )}
-
-          {activeTab === 'faraid' && <FaraidCalculatorView />}
-
-          {activeTab === 'seerah' && <SeerahAndProphetsView />}
-
-          {activeTab === 'masail' && (
-            <MasailView initialSearchQuery={tabInitialSearchQuery} />
-          )}
-
-          {activeTab === 'cardmaker' && (
-            <IslamicCardMakerView initialPayload={cardMakerInitialPayload} />
-          )}
-
-          {activeTab === 'mosques' && (
-            <MosqueFinderView
-              city={currentCity}
-              isDark={prefs.isDark}
-              hasMapsApiKey={Boolean(mapsApiKey)}
-              mapsQuotaExceeded={mapsQuotaExceeded}
-              onDetectGps={handleDetectGps}
-              onSelectCustomCity={handleSelectCustomCity}
-              isLocating={isLocating}
-              locationAccuracyM={locationAccuracyM}
-            />
-          )}
-
-          {activeTab === 'privacy' && <PrivacyAndTermsView />}
 
           {adsConfig.enabled &&
             adsConfig.placements.showBottomBanner &&
@@ -1535,7 +1685,7 @@ export default function App() {
       {/* Mobile Bottom Thumb Navigation (<= 15% combined sticky height with 48px header) */}
       <nav
         aria-label="মোবাইল নেভিগেশন"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#0E1714]/95 backdrop-blur-md border-t border-stone-200 dark:border-emerald-950/70 grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#0E1714]/95 lg:backdrop-blur-md border-t border-stone-200 dark:border-emerald-950/70 grid grid-cols-5 items-center"
       >
         {mobileTabs.map((tab) => {
           const active = activeTab === tab.id;

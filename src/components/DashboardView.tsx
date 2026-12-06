@@ -65,8 +65,8 @@ import {
   QURAN_RESUME_EVENT,
   QuranResumeState,
 } from '../utils/quranResume';
+import {LiveCountdownText} from './LiveCountdownText';
 import {
-  formatCountdownBn,
   formatShortTimeBn,
   getBengaliCalendarDate,
   getDatePartsInTimeZone,
@@ -192,7 +192,7 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
   }
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
+export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   now,
   userName,
   city,
@@ -279,7 +279,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }[] = [];
 
     for (let offset = daysCount - 1; offset >= 0; offset -= 1) {
-      const d = new Date(now.getTime() - offset * 86400000);
+      const d = new Date(Date.now() - offset * 86400000);
       const {year, month, day} = getDatePartsInTimeZone(d, city.timeZone);
       const dateKey = `${year}-${month}-${day}`;
       const rec = amalByDate[dateKey];
@@ -332,7 +332,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       activeDays,
       series,
     };
-  }, [analyticsRange, amalByDate, tasbihHistory, now, city.timeZone]);
+  }, [analyticsRange, amalByDate, tasbihHistory, todayDateKey, city.timeZone]);
 
   const completedAmals = Object.values(amalRecord).filter(Boolean).length;
   const totalAmals = AMAL_ITEMS.length;
@@ -343,8 +343,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const jumuahCountdownBn = getNextJumuahCountdownBn(now, city.timeZone);
 
   const amalStreak = React.useMemo(
-    () => computeAmalStreak(amalByDate, tasbihHistory, now, city.timeZone),
-    [amalByDate, tasbihHistory, now, city.timeZone]
+    () => computeAmalStreak(amalByDate, tasbihHistory, new Date(), city.timeZone),
+    [amalByDate, tasbihHistory, todayDateKey, city.timeZone]
   );
 
   React.useEffect(() => {
@@ -632,7 +632,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {schedule.nextPrayerNameBn} ওয়াক্ত শুরু হতে বাকি
                   </p>
                   <p className="text-2xl sm:text-4xl font-bold tracking-tight text-white font-mono-nums tabular-nums">
-                    {formatCountdownBn(schedule.remainingMs)}
+                    <LiveCountdownText targetTimeMs={schedule.nextPrayerTime.getTime()} />
                   </p>
                 </div>
 
@@ -1461,4 +1461,4 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <AdBanner variant="inline" />
     </div>
   );
-};
+});

@@ -3,9 +3,7 @@ import {
   ArrowRight,
   BookCheck,
   Bookmark,
-  BookmarkCheck,
   BookOpen,
-  BookText,
   CalendarRange,
   History,
   Loader2,
@@ -17,7 +15,6 @@ import {
   RotateCcw,
   RotateCw,
   Search,
-  Share2,
   SkipBack,
   SkipForward,
   Volume2,
@@ -39,7 +36,6 @@ import {
 import {
   fetchAyahTafsir,
   getAyahAudioUrl,
-  TAFSIR_SOURCES,
   TafsirEntry,
   TafsirSourceId,
 } from '../utils/quranTafsir';
@@ -74,6 +70,10 @@ import {
   TajweedSegment,
 } from '../utils/tajweedParser';
 import {QuranPlannerPanel} from './QuranPlannerPanel';
+import {FloatingScrollAudioControls} from './FloatingScrollAudioControls';
+import {QuranAyahCard} from './QuranAyahCard';
+
+const AYAH_BATCH_SIZE = 50;
 
 interface QuranViewProps {
   initialSurahId?: number;
@@ -133,7 +133,7 @@ function formatAudioTimeBn(seconds: number): string {
   return toBengaliDigits(`${mm}:${ss}`);
 }
 
-export const QuranView: React.FC<QuranViewProps> = ({
+export const QuranView: React.FC<QuranViewProps> = React.memo(({
   initialSurahId,
   initialAyah,
   onShareCard,
@@ -147,6 +147,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
   );
   const [pendingScrollAyah, setPendingScrollAyah] = useState<number | null>(
     () => initialAyah || null
+  );
+  const [visibleAyahCount, setVisibleAyahCount] = useState<number>(() =>
+    initialAyah && initialAyah > AYAH_BATCH_SIZE ? initialAyah + 15 : AYAH_BATCH_SIZE
   );
   const [highlightedAyah, setHighlightedAyah] = useState<number | null>(null);
   const [surahFilter, setSurahFilter] = useState<SurahFilterMode>('all');
@@ -226,6 +229,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const banglaFallbackKeyRef = useRef<string | null>(null);
   const lastNativeScrolledAyahRef = useRef<number | null>(null);
   const lastHandledCompletionSeqRef = useRef<number>(0);
+  const surahReaderTopRef = useRef<HTMLElement | null>(null);
+  const audioPlayerContainerRef = useRef<HTMLDivElement | null>(null);
+  const surahVersesEndRef = useRef<HTMLDivElement | null>(null);
+  const autoScrollPausedRef = useRef<boolean>(false);
+  const [autoScrollPaused, setAutoScrollPaused] = useState(false);
+  const highlightTimerRef = useRef<number | null>(null);
   const [pendingAutoPlayTarget, setPendingAutoPlayTarget] = useState<{
     surahId: number;
     ayahNum: number;
@@ -252,6 +261,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const hifzAyahRepIndexRef = useRef<number>(1);
   const hifzRangeCycleIndexRef = useRef<number>(1);
 
+  const loadMoreAyahsRef = useRef<HTMLDivElement | null>(null);
+  const visibleAyahCountRef = useRef<number>(visibleAyahCount);
+  visibleAyahCountRef.current = visibleAyahCount;
+  const scrollAyahTimerRef = useRef<number | null>(null);
+
   const clearBanglaPauseTimer = useCallback(() => {
     if (banglaPauseTimerRef.current !== null) {
       window.clearTimeout(banglaPauseTimerRef.current);
@@ -261,13 +275,57 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
   const scrollToAyahCard = useCallback((ayahNum: number) => {
     if (typeof window === 'undefined') return;
-    window.requestAnimationFrame(() => {
+    const needExpand = ayahNum > visibleAyahCountRef.current;
+    if (needExpand) {
+      setVisibleAyahCount((prev) => Math.max(prev, ayahNum + 15));
+    }
+    if (scrollAyahTimerRef.current !== null) {
+      window.clearTimeout(scrollAyahTimerRef.current);
+      scrollAyahTimerRef.current = null;
+    }
+    const doScroll = () => {
       const el = document.getElementById(`quran-ayah-${ayahNum}`);
       if (el) {
         el.scrollIntoView({behavior: 'smooth', block: 'center'});
       }
-    });
+    };
+    if (needExpand) {
+      scrollAyahTimerRef.current = window.setTimeout(() => {
+        scrollAyahTimerRef.current = null;
+        window.requestAnimationFrame(doScroll);
+      }, 70);
+    } else {
+      window.requestAnimationFrame(doScroll);
+    }
   }, []);
+
+  const flashHighlightedAyah = useCallback((ayahNum: number, durationMs = 2200) => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    setHighlightedAyah(ayahNum);
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedAyah(null);
+    }, durationMs);
+  }, []);
+
+  // Pause auto-scroll gently whenever the user manually scrolls while Ayah audio is playing
+  useEffect(() => {
+    if (playingAyahNum === null || quranSubTab !== 'reader') return;
+    const markUserScrolled = () => {
+      if (!autoScrollPausedRef.current) {
+        autoScrollPausedRef.current = true;
+        setAutoScrollPaused(true);
+      }
+    };
+    window.addEventListener('wheel', markUserScrolled, {passive: true});
+    window.addEventListener('touchmove', markUserScrolled, {passive: true});
+    return () => {
+      window.removeEventListener('wheel', markUserScrolled);
+      window.removeEventListener('touchmove', markUserScrolled);
+    };
+  }, [playingAyahNum, quranSubTab]);
 
   useEffect(() => {
     audioLanguageModeRef.current = audioLanguageMode;
@@ -458,14 +516,19 @@ export const QuranView: React.FC<QuranViewProps> = ({
   const displayedVersesRef = useRef<SurahVerse[]>(displayedVerses);
   displayedVersesRef.current = displayedVerses;
 
+  const visibleVerses: SurahVerse[] = useMemo(
+    () => displayedVerses.slice(0, visibleAyahCount),
+    [displayedVerses, visibleAyahCount]
+  );
+
   const tajweedMap = useMemo(() => {
-    if (!tajweedEnabled || displayedVerses.length === 0) return null;
+    if (!tajweedEnabled || visibleVerses.length === 0) return null;
     const map = new Map<number, TajweedSegment[]>();
-    for (const v of displayedVerses) {
+    for (const v of visibleVerses) {
       map.set(v.numberInSurah, parseTajweedSegments(v.arabic));
     }
     return map;
-  }, [tajweedEnabled, displayedVerses]);
+  }, [tajweedEnabled, visibleVerses]);
 
   const bismillahTajweedSegments = useMemo(
     () => (tajweedEnabled ? parseTajweedSegments('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ') : null),
@@ -491,11 +554,34 @@ export const QuranView: React.FC<QuranViewProps> = ({
     displayedVerses.length > 0 &&
     displayedVerses.length < currentSurah.totalAyahs;
 
+  // Automatically reveal more verses as user scrolls down long Surahs
+  useEffect(() => {
+    if (quranSubTab !== 'reader' || visibleVerses.length >= displayedVerses.length) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const sentinel = loadMoreAyahsRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleAyahCount((prev) => Math.min(displayedVerses.length, prev + AYAH_BATCH_SIZE));
+        }
+      },
+      {rootMargin: '600px 0px'}
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [quranSubTab, visibleVerses.length, displayedVerses.length]);
+
   // Scroll to pending Ayah once verses are rendered
   useEffect(() => {
     if (!pendingScrollAyah || displayedVerses.length === 0) return;
     const targetExists = displayedVerses.some((v) => v.numberInSurah === pendingScrollAyah);
     if (!targetExists) return;
+
+    if (pendingScrollAyah > visibleAyahCount) {
+      setVisibleAyahCount(Math.min(displayedVerses.length, pendingScrollAyah + 15));
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       const el = document.getElementById(`quran-ayah-${pendingScrollAyah}`);
@@ -511,14 +597,21 @@ export const QuranView: React.FC<QuranViewProps> = ({
         setPendingScrollAyah(null);
         window.setTimeout(() => setHighlightedAyah(null), 3200);
       }
-    }, 120);
+    }, 100);
 
     return () => window.clearTimeout(timer);
-  }, [pendingScrollAyah, displayedVerses, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs]);
+  }, [
+    pendingScrollAyah,
+    visibleAyahCount,
+    displayedVerses,
+    currentSurah.id,
+    currentSurah.nameBn,
+    currentSurah.totalAyahs,
+  ]);
 
   // Subtle automatic reading-position tracking while reading verses
   useEffect(() => {
-    if (quranSubTab !== 'reader' || displayedVerses.length === 0) return;
+    if (quranSubTab !== 'reader' || visibleVerses.length === 0) return;
     if (typeof IntersectionObserver === 'undefined') return;
 
     let lastSavedAt = 0;
@@ -550,7 +643,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
     const nodes = document.querySelectorAll('[data-ayah-num]');
     nodes.forEach((n) => observer.observe(n));
     return () => observer.disconnect();
-  }, [quranSubTab, displayedVerses, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs]);
+  }, [quranSubTab, visibleVerses.length, currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs]);
 
   const activeReciter = useMemo(
     () => RECITERS.find((r) => r.id === reciterId) || RECITERS[0],
@@ -601,6 +694,8 @@ export const QuranView: React.FC<QuranViewProps> = ({
     }
     playingAyahNumRef.current = null;
     ayahAudioPhaseRef.current = 'idle';
+    autoScrollPausedRef.current = false;
+    setAutoScrollPaused(false);
     setPlayingAyahNum(null);
     setAyahAudioBuffering(false);
     setAyahAudioPhase('idle');
@@ -657,7 +752,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
         if (nextAyahNum && state.surahId === currentSurah.id) {
           if (state.isPlaying && lastNativeScrolledAyahRef.current !== nextAyahNum) {
             lastNativeScrolledAyahRef.current = nextAyahNum;
-            scrollToAyahCard(nextAyahNum);
+            if (!autoScrollPausedRef.current) {
+              scrollToAyahCard(nextAyahNum);
+            }
           }
           saveLastReadPosition({
             surahId: currentSurah.id,
@@ -822,6 +919,11 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setAyahAudioError(null);
       setTtsNotice(null);
       setExpandedTafsirAyahs({});
+      setVisibleAyahCount(
+        pendingScrollAyah && pendingScrollAyah > AYAH_BATCH_SIZE
+          ? pendingScrollAyah + 15
+          : AYAH_BATCH_SIZE
+      );
       setHifzLoopStart(1);
       setHifzLoopEnd(Math.min(5, currentSurah.totalAyahs));
       hifzAyahRepIndexRef.current = 1;
@@ -829,7 +931,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
       setHifzAyahRepIndex(1);
       setHifzRangeCycleIndex(1);
     }
-  }, [currentSurah.id, currentSurah.totalAyahs, isNativePlayer, stopAyahAudio]);
+  }, [currentSurah.id, currentSurah.totalAyahs, isNativePlayer, stopAyahAudio, pendingScrollAyah]);
 
   // Reload stream when surah or reciter changes
   useEffect(() => {
@@ -1110,14 +1212,14 @@ export const QuranView: React.FC<QuranViewProps> = ({
         if (ayahTarget === 0 || hifzAyahRepIndexRef.current < ayahTarget) {
           hifzAyahRepIndexRef.current += 1;
           setHifzAyahRepIndex(hifzAyahRepIndexRef.current);
-          void playSingleAyah(endedAyah, true, true, true, true);
+          void playSingleAyah(endedAyah, !autoScrollPausedRef.current, true, true, true);
           return;
         }
         hifzAyahRepIndexRef.current = 1;
         setHifzAyahRepIndex(1);
 
         if (endedAyah < rangeEnd) {
-          void playSingleAyah(endedAyah + 1, true, true, true, true);
+          void playSingleAyah(endedAyah + 1, !autoScrollPausedRef.current, true, true, true);
           return;
         }
 
@@ -1125,7 +1227,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
         if (rangeTarget === 0 || hifzRangeCycleIndexRef.current < rangeTarget) {
           hifzRangeCycleIndexRef.current += 1;
           setHifzRangeCycleIndex(hifzRangeCycleIndexRef.current);
-          void playSingleAyah(rangeStart, true, true, true, true);
+          void playSingleAyah(rangeStart, !autoScrollPausedRef.current, true, true, true);
           return;
         }
 
@@ -1142,7 +1244,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
       if (autoPlayNextAyahRef.current && endedAyah < currentSurah.totalAyahs) {
         const nextAyah = endedAyah + 1;
-        void playSingleAyah(nextAyah, true, true);
+        void playSingleAyah(nextAyah, !autoScrollPausedRef.current, true);
         return;
       }
       playingAyahNumRef.current = null;
@@ -1390,6 +1492,12 @@ export const QuranView: React.FC<QuranViewProps> = ({
     audioRef.current?.setAttribute('referrerpolicy', 'no-referrer');
     return () => {
       clearBanglaPauseTimer();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      if (scrollAyahTimerRef.current !== null) {
+        window.clearTimeout(scrollAyahTimerRef.current);
+      }
       stopWebBengaliSpeech();
       clearWebMediaSession();
     };
@@ -1478,13 +1586,33 @@ export const QuranView: React.FC<QuranViewProps> = ({
     [tafsirSource, currentSurah.id, tafsirCache]
   );
 
-  const toggleTafsirForAyah = (ayahNum: number) => {
-    const nextOpen = !expandedTafsirAyahs[ayahNum];
-    setExpandedTafsirAyahs((prev) => ({...prev, [ayahNum]: nextOpen}));
-    if (nextOpen) {
+  const toggleTafsirForAyah = useCallback(
+    (ayahNum: number) => {
+      setExpandedTafsirAyahs((prev) => {
+        const nextOpen = !prev[ayahNum];
+        if (nextOpen) {
+          void loadTafsirForAyah(ayahNum);
+        }
+        return {...prev, [ayahNum]: nextOpen};
+      });
+    },
+    [loadTafsirForAyah]
+  );
+
+  const handleChangeTafsirSource = useCallback(
+    (ayahNum: number, nextSrc: TafsirSourceId) => {
+      setTafsirSource(nextSrc);
+      void loadTafsirForAyah(ayahNum, nextSrc);
+    },
+    [loadTafsirForAyah]
+  );
+
+  const handleReloadTafsir = useCallback(
+    (ayahNum: number) => {
       void loadTafsirForAyah(ayahNum);
-    }
-  };
+    },
+    [loadTafsirForAyah]
+  );
 
   const togglePlay = async () => {
     // If Hifz Ayah Loop or Bengali translation mode is active and user clicks main Play, run ayah-by-ayah playback
@@ -1590,17 +1718,41 @@ export const QuranView: React.FC<QuranViewProps> = ({
     }
   };
 
-  const handleMarkAyahStoppingPoint = (ayahNum: number) => {
-    suppressAutoTrackUntilRef.current = Date.now() + 2500;
-    saveLastReadPosition({
-      surahId: currentSurah.id,
-      surahNameBn: currentSurah.nameBn,
-      ayah: ayahNum,
-      totalAyahs: currentSurah.totalAyahs,
-    });
-    setHighlightedAyah(ayahNum);
-    window.setTimeout(() => setHighlightedAyah(null), 1800);
-  };
+  const handleMarkAyahStoppingPoint = useCallback(
+    (ayahNum: number) => {
+      suppressAutoTrackUntilRef.current = Date.now() + 2500;
+      saveLastReadPosition({
+        surahId: currentSurah.id,
+        surahNameBn: currentSurah.nameBn,
+        ayah: ayahNum,
+        totalAyahs: currentSurah.totalAyahs,
+      });
+      flashHighlightedAyah(ayahNum, 1800);
+    },
+    [currentSurah.id, currentSurah.nameBn, currentSurah.totalAyahs, flashHighlightedAyah]
+  );
+
+  const handlePlayAyahFromCard = useCallback(
+    (ayahNum: number) => {
+      autoScrollPausedRef.current = false;
+      setAutoScrollPaused(false);
+      void playSingleAyah(ayahNum);
+    },
+    [playSingleAyah]
+  );
+
+  const handleShareAyah = useCallback(
+    (verse: SurahVerse) => {
+      if (!onShareCard) return;
+      onShareCard({
+        badge: 'কুরআনের বাণী',
+        arabic: verse.arabic,
+        bangla: verse.bengali,
+        reference: `সূরা ${currentSurah.nameBn}: ${toBengaliDigits(verse.numberInSurah)}`,
+      });
+    },
+    [onShareCard, currentSurah.nameBn]
+  );
 
   const handleJumpToAyah = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1703,6 +1855,79 @@ export const QuranView: React.FC<QuranViewProps> = ({
       return next;
     });
   };
+
+  const handleScrollToSurahTop = useCallback(() => {
+    if (playingAyahNum !== null) {
+      autoScrollPausedRef.current = true;
+      setAutoScrollPaused(true);
+    }
+    surahReaderTopRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }, [playingAyahNum]);
+
+  const handleScrollToSurahBottom = useCallback(() => {
+    if (playingAyahNum !== null) {
+      autoScrollPausedRef.current = true;
+      setAutoScrollPaused(true);
+    }
+    const lastVerse = displayedVerses[displayedVerses.length - 1];
+    const needExpand = displayedVerses.length > visibleAyahCountRef.current;
+    if (needExpand) {
+      setVisibleAyahCount(displayedVerses.length);
+    }
+    const scrollBottomNow = () => {
+      if (lastVerse) {
+        const el = document.getElementById(`quran-ayah-${lastVerse.numberInSurah}`);
+        if (el) {
+          el.scrollIntoView({behavior: 'smooth', block: 'center'});
+          return;
+        }
+      }
+      surahVersesEndRef.current?.scrollIntoView({behavior: 'smooth', block: 'end'});
+    };
+    if (needExpand) {
+      window.setTimeout(() => window.requestAnimationFrame(scrollBottomNow), 80);
+    } else {
+      scrollBottomNow();
+    }
+  }, [playingAyahNum, displayedVerses]);
+
+  const handleJumpToActiveQuranAudio = useCallback(() => {
+    if (playingAyahNum !== null) {
+      autoScrollPausedRef.current = false;
+      setAutoScrollPaused(false);
+      scrollToAyahCard(playingAyahNum);
+      flashHighlightedAyah(playingAyahNum);
+      return;
+    }
+    if (isPlaying) {
+      audioPlayerContainerRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      return;
+    }
+    if (
+      resumeState?.lastReadSurahId === currentSurah.id &&
+      resumeState.lastReadAyah > 0 &&
+      resumeState.lastReadAyah <= currentSurah.totalAyahs
+    ) {
+      scrollToAyahCard(resumeState.lastReadAyah);
+      flashHighlightedAyah(resumeState.lastReadAyah);
+      return;
+    }
+    const firstVerse = displayedVerses[0];
+    if (firstVerse) {
+      scrollToAyahCard(firstVerse.numberInSurah);
+    } else {
+      audioPlayerContainerRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+    }
+  }, [
+    playingAyahNum,
+    isPlaying,
+    resumeState,
+    currentSurah.id,
+    currentSurah.totalAyahs,
+    displayedVerses,
+    scrollToAyahCard,
+    flashHighlightedAyah,
+  ]);
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const resumePct = resumeState
@@ -1923,7 +2148,10 @@ export const QuranView: React.FC<QuranViewProps> = ({
         </aside>
 
         {/* Right: Surah Header, Streaming Audio Player & Verses */}
-        <section className="lg:col-span-8 space-y-4">
+        <section
+          ref={surahReaderTopRef}
+          className="lg:col-span-8 space-y-4 scroll-mt-16 lg:scroll-mt-20"
+        >
           <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -2043,8 +2271,9 @@ export const QuranView: React.FC<QuranViewProps> = ({
 
             {/* Built-in Streaming Audio Player */}
             <div
+              ref={audioPlayerContainerRef}
               aria-label="কুরআন তিলাওয়াত অডিও প্লেয়ার"
-              className="rounded-2xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/90 dark:border-emerald-950/80 p-4 space-y-3.5"
+              className="rounded-2xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/90 dark:border-emerald-950/80 p-4 space-y-3.5 scroll-mt-20"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -2749,7 +2978,7 @@ export const QuranView: React.FC<QuranViewProps> = ({
               </div>
             )}
 
-            {displayedVerses.map((verse) => {
+            {visibleVerses.map((verse) => {
               const isResumePoint =
                 resumeState?.lastReadSurahId === currentSurah.id &&
                 resumeState?.lastReadAyah === verse.numberInSurah;
@@ -2767,183 +2996,79 @@ export const QuranView: React.FC<QuranViewProps> = ({
               const tafsirError = tafsirErrors[tafsirKey];
 
               return (
-                <article
+                <QuranAyahCard
                   key={verse.numberInSurah}
-                  id={`quran-ayah-${verse.numberInSurah}`}
-                  data-ayah-num={verse.numberInSurah}
-                  className={`rounded-2xl border p-5 space-y-3 transition-all ${
-                    isAyahPlaying
-                      ? 'border-emerald-600 ring-2 ring-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/45'
-                      : isHighlighted
-                        ? 'border-emerald-600 ring-2 ring-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/30'
-                        : isInHifzRange
-                          ? 'border-amber-300/90 dark:border-amber-800/70 bg-amber-50/25 dark:bg-amber-950/15'
-                          : isResumePoint
-                            ? 'border-emerald-400/80 dark:border-emerald-700 bg-white dark:bg-[#121C19]'
-                            : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      <BookOpen className="w-3.5 h-3.5" />
-                      সূরা {currentSurah.nameBn} · আয়াত {toBengaliDigits(verse.numberInSurah)}
-                      {isInHifzRange ? ' · মুখস্থ অংশ' : ''}
-                    </span>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void playSingleAyah(verse.numberInSurah)}
-                        className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                          isAyahPlaying
-                            ? 'bg-emerald-700 border-emerald-700 text-white'
-                            : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-                        }`}
-                        aria-label={`আয়াত ${toBengaliDigits(verse.numberInSurah)} শুনুন`}
-                      >
-                        {isAyahPlaying && ayahAudioBuffering ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : isAyahPlaying ? (
-                          <Pause className="w-3.5 h-3.5" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isAyahPlaying ? 'থামান' : 'অডিও'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => toggleTafsirForAyah(verse.numberInSurah)}
-                        className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                          isTafsirOpen
-                            ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-                            : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/40'
-                        }`}
-                      >
-                        <BookText className="w-3.5 h-3.5" />
-                        <span>তাফসির</span>
-                      </button>
-
-                      {onShareCard && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onShareCard({
-                              badge: 'কুরআনের বাণী',
-                              arabic: verse.arabic,
-                              bangla: verse.bengali,
-                              reference: `সূরা ${currentSurah.nameBn}: ${toBengaliDigits(
-                                verse.numberInSurah
-                              )}`,
-                            })
-                          }
-                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/40 transition-colors"
-                          aria-label="আয়াত ছবি হিসেবে শেয়ার করুন"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>শেয়ার</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleMarkAyahStoppingPoint(verse.numberInSurah)}
-                        className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                          isResumePoint
-                            ? 'bg-emerald-700 border-emerald-700 text-white'
-                            : 'border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-                        }`}
-                      >
-                        <BookmarkCheck className="w-3.5 h-3.5" />
-                        <span>{isResumePoint ? 'সর্বশেষ পঠিত' : 'থামলাম'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <p
-                    dir="rtl"
-                    className="font-arabic text-right text-stone-900 dark:text-stone-100 leading-[2.2]"
-                    style={{fontSize: `${fontSize}px`}}
-                  >
-                    {tajweedSegments
-                      ? tajweedSegments.map((seg, sIdx) => {
-                          const cls = getTajweedRuleClass(seg.rule);
-                          return cls ? (
-                            <span key={sIdx} className={cls}>
-                              {seg.text}
-                            </span>
-                          ) : (
-                            <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
-                          );
-                        })
-                      : verse.arabic}
-                  </p>
-                  {showTransliteration && verse.transliteration && (
-                    <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
-                      {verse.transliteration}
-                    </p>
-                  )}
-                  <p className="text-sm sm:text-base text-stone-700 dark:text-stone-300 leading-relaxed">
-                    {verse.bengali}
-                  </p>
-
-                  {isTafsirOpen && (
-                    <div className="mt-2 rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-[#0F1815] p-4 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/60 dark:border-emerald-950/60 pb-2">
-                        <span className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
-                          <BookText className="w-3.5 h-3.5" />
-                          <span>
-                            {tafsirEntry?.sourceNameBn ||
-                              TAFSIR_SOURCES.find((s) => s.id === tafsirSource)?.labelBn}
-                          </span>
-                        </span>
-                        <select
-                          value={tafsirSource}
-                          onChange={(e) => {
-                            const nextSrc = e.target.value as TafsirSourceId;
-                            setTafsirSource(nextSrc);
-                            void loadTafsirForAyah(verse.numberInSurah, nextSrc);
-                          }}
-                          aria-label="তাফসির গ্রন্থ পরিবর্তন করুন"
-                          className="min-h-[30px] px-2 rounded-lg border border-amber-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-[11px] font-medium text-stone-700 dark:text-stone-200"
-                        >
-                          {TAFSIR_SOURCES.map((src) => (
-                            <option key={src.id} value={src.id}>
-                              {src.labelBn}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {isTafsirLoading ? (
-                        <div className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 py-1">
-                          <Loader2 className="w-4 h-4 animate-spin text-emerald-700 dark:text-emerald-400" />
-                          <span>সংক্ষিপ্ত তাফসির লোড হচ্ছে...</span>
-                        </div>
-                      ) : tafsirError ? (
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
-                          <span>{tafsirError}</span>
-                          <button
-                            type="button"
-                            onClick={() => void loadTafsirForAyah(verse.numberInSurah)}
-                            className="underline font-semibold"
-                          >
-                            পুনরায় চেষ্টা করুন
-                          </button>
-                        </div>
-                      ) : tafsirEntry ? (
-                        <p className="text-xs sm:text-sm text-stone-800 dark:text-stone-200 leading-relaxed whitespace-pre-line">
-                          {tafsirEntry.text}
-                        </p>
-                      ) : null}
-                    </div>
-                  )}
-                </article>
+                  verse={verse}
+                  surahNameBn={currentSurah.nameBn}
+                  fontSize={fontSize}
+                  showTransliteration={showTransliteration}
+                  tajweedSegments={tajweedSegments}
+                  isResumePoint={isResumePoint}
+                  isHighlighted={isHighlighted}
+                  isAyahPlaying={isAyahPlaying}
+                  ayahAudioBuffering={isAyahPlaying ? ayahAudioBuffering : false}
+                  isInHifzRange={isInHifzRange}
+                  isTafsirOpen={isTafsirOpen}
+                  tafsirSource={tafsirSource}
+                  tafsirEntry={tafsirEntry}
+                  isTafsirLoading={isTafsirLoading}
+                  tafsirError={tafsirError}
+                  canShare={Boolean(onShareCard)}
+                  onPlayAyah={handlePlayAyahFromCard}
+                  onToggleTafsir={toggleTafsirForAyah}
+                  onChangeTafsirSource={handleChangeTafsirSource}
+                  onReloadTafsir={handleReloadTafsir}
+                  onMarkStoppingPoint={handleMarkAyahStoppingPoint}
+                  onShareAyah={handleShareAyah}
+                />
               );
             })}
+
+            {visibleVerses.length < displayedVerses.length && (
+              <div
+                ref={loadMoreAyahsRef}
+                className="flex flex-col items-center justify-center gap-2 py-4"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleAyahCount((prev) =>
+                      Math.min(displayedVerses.length, prev + AYAH_BATCH_SIZE)
+                    )
+                  }
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/80 transition-colors"
+                >
+                  আরও আয়াত দেখুন ({toBengaliDigits(visibleVerses.length)} /{' '}
+                  {toBengaliDigits(displayedVerses.length)})
+                </button>
+              </div>
+            )}
+            <div ref={surahVersesEndRef} className="h-1 scroll-mb-28" aria-hidden="true" />
           </div>
         </section>
       </div>
+
+      {quranSubTab === 'reader' && displayedVerses.length > 0 && (
+        <FloatingScrollAudioControls
+          onScrollTop={handleScrollToSurahTop}
+          onJumpToActive={handleJumpToActiveQuranAudio}
+          onScrollBottom={handleScrollToSurahBottom}
+          topLabel="সূরার শুরুতে যান"
+          activeLabel={
+            playingAyahNum !== null
+              ? `চলমান আয়াত ${toBengaliDigits(playingAyahNum)}-এ ফিরুন`
+              : isPlaying
+                ? 'চলমান অডিও প্লেয়ারে ফিরুন'
+                : resumeState?.lastReadSurahId === currentSurah.id && resumeState.lastReadAyah > 0
+                  ? `সর্বশেষ পঠিত আয়াত ${toBengaliDigits(resumeState.lastReadAyah)}-এ যান`
+                  : 'প্রথম আয়াতে যান'
+          }
+          bottomLabel="সূরার শেষে যান"
+          isAudioActive={playingAyahNum !== null || isPlaying}
+          activeBadgeText={playingAyahNum !== null ? toBengaliDigits(playingAyahNum) : null}
+          highlightReturn={autoScrollPaused && playingAyahNum !== null}
+        />
+      )}
     </div>
   );
-};
+});

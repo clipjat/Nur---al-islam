@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import {
   Bell,
   BellOff,
@@ -25,7 +25,6 @@ import {
   PrayerAlarmConfig,
 } from '../types/islamic';
 import {
-  formatCountdownBn,
   formatGregorianDateBn,
   formatShortTimeBn,
   toBengaliDigits,
@@ -41,6 +40,8 @@ import {
   PRESET_CITIES,
   getNextSevenDaysSchedule,
 } from '../utils/prayerTimes';
+import {getDateKeyForTimeZone} from '../utils/dailyAmalReminder';
+import {LiveCountdownText} from './LiveCountdownText';
 
 interface PrayerTimesViewProps {
   now: Date;
@@ -67,7 +68,7 @@ interface PrayerTimesViewProps {
   onToggleStatusBarPrayer: (enabled: boolean) => void;
 }
 
-export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
+export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
   now,
   city,
   mazhab,
@@ -96,7 +97,12 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [widgetNotice, setWidgetNotice] = useState<string | null>(null);
   const [isPinningWidget, setIsPinningWidget] = useState(false);
-  const nextSevenDays = getNextSevenDaysSchedule(city, now, mazhab, method);
+  const todayDateKey = getDateKeyForTimeZone(now, city.timeZone);
+  const nextSevenDays = useMemo(
+    () => getNextSevenDaysSchedule(city, now, mazhab, method),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [city, todayDateKey, mazhab, method]
+  );
   const isNativeAndroid = isNativePrayerWidgetSupported();
 
   const handleToggleStatusBar = async () => {
@@ -676,7 +682,10 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
                 </p>
               </div>
               <p className="text-xs font-mono-nums tabular-nums text-amber-200">
-                বাকি: {formatCountdownBn(schedule.remainingMs)}
+                <LiveCountdownText
+                  targetTimeMs={schedule.nextPrayerTime.getTime()}
+                  prefix="বাকি: "
+                />
               </p>
             </div>
             <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-white/15">
@@ -798,4 +807,4 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
       </div>
     </div>
   );
-};
+});

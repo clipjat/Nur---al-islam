@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {
   Bell,
   BellOff,
@@ -21,8 +21,9 @@ import {
   RamadanEventAlarmSetting,
   RamadanEventKey,
 } from '../types/islamic';
-import {formatCountdownBn, formatShortTimeBn, toBengaliDigits} from '../utils/bengali';
+import {formatShortTimeBn, toBengaliDigits} from '../utils/bengali';
 import {generateRamadanSchedule} from '../utils/prayerTimes';
+import {LiveCountdownText} from './LiveCountdownText';
 
 interface RamadanViewProps {
   now: Date;
@@ -54,8 +55,8 @@ const LEAD_MINUTES_OPTIONS: {
   {value: 60, label: `${toBengaliDigits(60)} মিনিট আগে`},
 ];
 
-export const RamadanView: React.FC<RamadanViewProps> = ({
-  now,
+export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
+  now: _now,
   city,
   mazhab,
   method,
@@ -78,7 +79,10 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
     }
   });
 
-  const rows = generateRamadanSchedule(city, mazhab, method, use24Hour);
+  const rows = useMemo(
+    () => generateRamadanSchedule(city, mazhab, method, use24Hour),
+    [city, mazhab, method, use24Hour]
+  );
   const filteredRows =
     ashraFilter === 'সব' ? rows : rows.filter((r) => r.ashra === ashraFilter);
 
@@ -96,9 +100,6 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
   const iftarTriggerDate = new Date(
     todaySchedule.iftar.getTime() - ramadanAlarmConfig.iftar.minutesBefore * 60000
   );
-
-  const sehriAlarmRemainingMs = sehriTriggerDate.getTime() - now.getTime();
-  const iftarAlarmRemainingMs = iftarTriggerDate.getTime() - now.getTime();
 
   const updateEventSetting = (
     key: RamadanEventKey,
@@ -282,7 +283,7 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
                   city.timeZone
                 )}`,
                 triggerTimeStr: formatShortTimeBn(sehriTriggerDate, use24Hour, city.timeZone),
-                remainingMs: sehriAlarmRemainingMs,
+                triggerTimeMs: sehriTriggerDate.getTime(),
                 icon: <Sunrise className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />,
                 testLabel: 'টেস্ট সাহরী',
               },
@@ -295,7 +296,7 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
                   city.timeZone
                 )}`,
                 triggerTimeStr: formatShortTimeBn(iftarTriggerDate, use24Hour, city.timeZone),
-                remainingMs: iftarAlarmRemainingMs,
+                triggerTimeMs: iftarTriggerDate.getTime(),
                 icon: <Sunset className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
                 testLabel: 'টেস্ট ইফতার',
               },
@@ -389,11 +390,15 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
-                    {isEventActive
-                      ? item.remainingMs > 0
-                        ? `বাকি: ${formatCountdownBn(item.remainingMs)}`
-                        : 'আজকের সময় অতিক্রান্ত (আগামীকাল বাজবে)'
-                      : 'এই এলার্মটি বর্তমানে বন্ধ রয়েছে'}
+                    {isEventActive ? (
+                      <LiveCountdownText
+                        targetTimeMs={item.triggerTimeMs}
+                        prefix="বাকি: "
+                        passedText="আজকের সময় অতিক্রান্ত (আগামীকাল বাজবে)"
+                      />
+                    ) : (
+                      'এই এলার্মটি বর্তমানে বন্ধ রয়েছে'
+                    )}
                   </span>
 
                   <div className="flex items-center gap-1.5">
@@ -565,4 +570,4 @@ export const RamadanView: React.FC<RamadanViewProps> = ({
       </div>
     </div>
   );
-};
+});
