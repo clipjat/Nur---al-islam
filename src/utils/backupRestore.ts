@@ -23,6 +23,7 @@ export const BACKUP_LOCAL_STORAGE_KEYS = [
   'noor_adhkar_progress_v1',
   'noor_jumuah_checklist_v1',
   'noor_jumuah_reminder_v1',
+  'noor_smart_notif_config_v1',
   'noor_prayer_widget_prefs_v1',
 ] as const;
 

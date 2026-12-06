@@ -1,19 +1,38 @@
 import {DAILY_DUAS} from '../data/duasAndZikr';
 import {QURAN_SURAHS} from '../data/quranData';
 import {
+  AppTab,
+  CalculationMethodKey,
+  CityLocation,
+  ComputedPrayerSchedule,
   DailyAmalReminderConfig,
   DailyAmalReminderType,
   DuaItem,
+  MazhabType,
+  PrayerAlarmConfig,
+  RamadanAlarmConfig,
   SurahInfo,
 } from '../types/islamic';
 import {getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+import {PRESET_CITIES, calculatePrayerSchedule} from './prayerTimes';
+import {
+  DAILY_AMAL_WEB_FIRED_KEY,
+  SMART_NOTIF_UPDATED_EVENT,
+  getNearbyRecentPrayerAlarmMs,
+  getNearbyUpcomingPrayerAlarmMs,
+  getPaddedDateKey,
+  isWithinQuietHours,
+  loadSmartNotificationConfig,
+  resolveSmartReminderDate,
+} from './smartNotifications';
 
 const DUA_FAVORITES_KEY = 'noor_dua_favorites';
 export const DUA_FAVORITES_EVENT = 'noor-dua-favorites-updated';
 
 const DAILY_PICK_STORAGE_KEY = 'noor_dua_of_the_day_v1';
 const REMINDER_CONFIG_STORAGE_KEY = 'noor_daily_amal_reminder_v1';
-const WEB_FIRED_STORAGE_KEY = 'noor_daily_amal_web_fired_date';
+const WEB_FIRED_STORAGE_KEY = DAILY_AMAL_WEB_FIRED_KEY;
+const JUMUAH_CONFIG_STORAGE_KEY = 'noor_jumuah_reminder_v1';
 
 const DEFAULT_FAVORITES = ['morning-2', 'forgiveness-1', 'salah-4'];
 
@@ -178,8 +197,78 @@ export function loadDailyReminderConfig(): DailyAmalReminderConfig {
 export function saveDailyReminderConfig(config: DailyAmalReminderConfig): void {
   try {
     localStorage.setItem(REMINDER_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    window.dispatchEvent(new CustomEvent(SMART_NOTIF_UPDATED_EVENT));
   } catch {
     // ignore
+  }
+}
+
+export interface SmartScheduleContext {
+  city?: CityLocation;
+  mazhab?: MazhabType;
+  method?: CalculationMethodKey;
+  use24Hour?: boolean;
+  alarmConfig?: PrayerAlarmConfig;
+  ramadanAlarmConfig?: RamadanAlarmConfig;
+  todaySchedule?: ComputedPrayerSchedule;
+}
+
+function resolveFallbackContext(context?: SmartScheduleContext): {
+  city: CityLocation;
+  mazhab: MazhabType;
+  method: CalculationMethodKey;
+  use24Hour: boolean;
+  alarmConfig?: PrayerAlarmConfig;
+  ramadanAlarmConfig?: RamadanAlarmConfig;
+} {
+  let storedCityId = 'dhaka';
+  let customGpsCity: CityLocation | null = null;
+  let mazhab: MazhabType = 'hanafi';
+  let method: CalculationMethodKey = 'Karachi';
+  let use24Hour = false;
+  let alarmConfig: PrayerAlarmConfig | undefined;
+  let ramadanAlarmConfig: RamadanAlarmConfig | undefined;
+
+  try {
+    const raw = localStorage.getItem('noor_user_prefs');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.cityId) storedCityId = parsed.cityId;
+      if (parsed.customGpsCity) customGpsCity = parsed.customGpsCity;
+      if (parsed.mazhab) mazhab = parsed.mazhab;
+      if (parsed.method) method = parsed.method;
+      if (typeof parsed.use24Hour === 'boolean') use24Hour = parsed.use24Hour;
+      if (parsed.alarmConfig) alarmConfig = parsed.alarmConfig;
+      if (parsed.ramadanAlarmConfig) ramadanAlarmConfig = parsed.ramadanAlarmConfig;
+    }
+  } catch {
+    // ignore
+  }
+
+  const city =
+    context?.city ||
+    customGpsCity ||
+    PRESET_CITIES.find((c) => c.id === storedCityId) ||
+    PRESET_CITIES[0];
+
+  return {
+    city,
+    mazhab: context?.mazhab || mazhab,
+    method: context?.method || method,
+    use24Hour: context?.use24Hour ?? use24Hour,
+    alarmConfig: context?.alarmConfig || alarmConfig,
+    ramadanAlarmConfig: context?.ramadanAlarmConfig || ramadanAlarmConfig,
+  };
+}
+
+function isJumuahReminderActive(): boolean {
+  try {
+    const raw = localStorage.getItem(JUMUAH_CONFIG_STORAGE_KEY);
+    if (!raw) return true; // DEFAULT_JUMUAH_REMINDER_CONFIG.enabled is true
+    const parsed = JSON.parse(raw) as {enabled?: boolean};
+    return parsed.enabled !== false;
+  } catch {
+    return true;
   }
 }
 
@@ -234,8 +323,22 @@ function buildNotificationPayload(
   dua: DuaItem,
   surah: SurahInfo,
   type: DailyAmalReminderType,
-  dayIndex: number
+  dayIndex: number,
+  options?: {isFriday?: boolean}
 ): {title: string; body: string; targetTab: 'duas' | 'quran'; surahId: number} {
+  if (options?.isFriday) {
+    const baseText =
+      type === 'surah' || (type === 'both' && dayIndex % 2 === 1)
+        ? `আজকের সূরা: ${surah.nameBn}`
+        : `আজকের দোয়া: ${dua.titleBn}`;
+    return {
+      title: 'জুমুআ মোবারক! সূরা আল-কাহফ ও আজকের আমল',
+      body: `সূরা আল-কাহফ তিলাওয়াত, জুমুআর প্রস্তুতি ও দরূদ পড়ুন। (${baseText})`,
+      targetTab: 'quran',
+      surahId: 18,
+    };
+  }
+
   if (type === 'surah' || (type === 'both' && dayIndex % 2 === 1)) {
     return {
       title: `আজকের আমলের সূরা: সূরা ${surah.nameBn}`,
@@ -254,7 +357,8 @@ function buildNotificationPayload(
 
 export async function syncNativeDailyAmalSchedule(
   config: DailyAmalReminderConfig,
-  timeZone?: string
+  timeZone?: string,
+  context?: SmartScheduleContext
 ): Promise<boolean> {
   const native = getCapacitorLocalNotifications();
   if (!native?.schedule) return false;
@@ -276,31 +380,63 @@ export async function syncNativeDailyAmalSchedule(
       id: 'noor_daily_amal',
       name: 'দৈনিক দোয়া ও সূরা আমল',
       description: 'প্রতিদিন একটি দোয়া বা সূরা আমলের রিমাইন্ডার',
-      importance: 4,
+      importance: 3,
       visibility: 1,
-      vibration: true,
+      vibration: false,
     });
 
     const now = new Date();
+    const smartConfig = loadSmartNotificationConfig();
+    const resolvedCtx = resolveFallbackContext(context);
+    const jumuahActive = isJumuahReminderActive();
     const notifications: Array<Record<string, unknown>> = [];
 
     for (let i = 0; i < 7; i++) {
       const targetDate = shiftDate(now, i);
       targetDate.setHours(config.hour, config.minute, 0, 0);
-      if (targetDate.getTime() <= now.getTime() + 15000) {
+
+      const dayParts = getDatePartsInTimeZone(targetDate, timeZone);
+      const isFriday = dayParts.weekday === 5;
+
+      // On Friday, if separate Jumu'ah reminder is enabled and Smart Merge is on,
+      // Friday morning Jumu'ah notification carries both Surah Al-Kahf & Daily Amal cleanly in 1 alert.
+      if (isFriday && jumuahActive && smartConfig.smartMergeEnabled) {
         continue;
       }
-      const dateKey = getDateKeyForTimeZone(targetDate, timeZone);
+
+      const daySchedule = calculatePrayerSchedule(
+        resolvedCtx.city,
+        targetDate,
+        resolvedCtx.mazhab,
+        resolvedCtx.method,
+        resolvedCtx.use24Hour
+      );
+
+      const resolvedTime = resolveSmartReminderDate(
+        targetDate,
+        daySchedule,
+        smartConfig,
+        timeZone || resolvedCtx.city.timeZone,
+        resolvedCtx.alarmConfig,
+        resolvedCtx.ramadanAlarmConfig,
+        {fallbackAfterFajr: true}
+      );
+
+      if (!resolvedTime.date || resolvedTime.date.getTime() <= now.getTime() + 15000) {
+        continue;
+      }
+
+      const dateKey = getDateKeyForTimeZone(resolvedTime.date, timeZone);
       const {dua, surah} =
         i === 0 ? getDailyFeaturedContent(dateKey) : getScheduledItemForDate(dateKey);
-      const payload = buildNotificationPayload(dua, surah, config.type, i);
+      const payload = buildNotificationPayload(dua, surah, config.type, i, {isFriday});
 
       notifications.push({
         id: 1001 + i,
         title: payload.title,
         body: payload.body,
         channelId: 'noor_daily_amal',
-        schedule: {at: targetDate, allowWhileIdle: true},
+        schedule: {at: resolvedTime.date, allowWhileIdle: true},
         extra: {
           targetTab: payload.targetTab,
           surahId: payload.surahId,
@@ -321,7 +457,10 @@ export async function syncNativeDailyAmalSchedule(
 export async function showImmediateNotification(
   title: string,
   body: string,
-  extra?: {targetTab?: 'duas' | 'quran'; surahId?: number}
+  extra?: {
+    targetTab?: Extract<AppTab, 'duas' | 'quran' | 'adhkar' | 'dashboard' | 'prayers'>;
+    surahId?: number;
+  }
 ): Promise<boolean> {
   const native = getCapacitorLocalNotifications();
   if (native?.schedule) {
@@ -332,9 +471,9 @@ export async function showImmediateNotification(
         id: 'noor_daily_amal',
         name: 'দৈনিক দোয়া ও সূরা আমল',
         description: 'প্রতিদিন একটি দোয়া বা সূরা আমলের রিমাইন্ডার',
-        importance: 4,
+        importance: 3,
         visibility: 1,
-        vibration: true,
+        vibration: false,
       });
       await native.schedule({
         notifications: [
@@ -396,38 +535,84 @@ export async function sendTestDailyAmalNotification(
 export async function checkAndTriggerWebDailyReminder(
   config: DailyAmalReminderConfig,
   now: Date,
-  timeZone?: string
+  timeZone?: string,
+  context?: SmartScheduleContext
 ): Promise<void> {
   if (!config.enabled) return;
   if (isNativeNotificationPluginAvailable()) return;
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const todayKey = getDateKeyForTimeZone(now, timeZone);
+  const smartConfig = loadSmartNotificationConfig();
+  const todayKey = getPaddedDateKey(now, timeZone);
+
   try {
     if (localStorage.getItem(WEB_FIRED_STORAGE_KEY) === todayKey) return;
   } catch {
     return;
   }
 
-  const {hour, minute} = getDatePartsInTimeZone(now, timeZone);
-  const nowMinutes = hour * 60 + minute;
-  const targetMinutes = config.hour * 60 + config.minute;
+  const parts = getDatePartsInTimeZone(now, timeZone);
+  const isFriday = parts.weekday === 5;
+  const jumuahActive = isJumuahReminderActive();
 
-  if (nowMinutes >= targetMinutes) {
-    try {
-      localStorage.setItem(WEB_FIRED_STORAGE_KEY, todayKey);
-    } catch {
-      // ignore
-    }
-    const {dua, surah} = getDailyFeaturedContent(todayKey);
-    const dayNum = Number(todayKey.slice(-2)) || 0;
-    const payload = buildNotificationPayload(dua, surah, config.type, dayNum);
-    await showImmediateNotification(payload.title, payload.body, {
-      targetTab: payload.targetTab,
-      surahId: payload.surahId,
-    });
+  // Friday Smart Balance: let Jumu'ah notification carry both Surah Al-Kahf + Daily Amal without double popup
+  if (isFriday && jumuahActive && smartConfig.smartMergeEnabled) {
+    return;
   }
+
+  const resolvedCtx = resolveFallbackContext(context);
+  const schedule =
+    context?.todaySchedule ||
+    calculatePrayerSchedule(
+      resolvedCtx.city,
+      now,
+      resolvedCtx.mazhab,
+      resolvedCtx.method,
+      resolvedCtx.use24Hour
+    );
+
+  // Quiet Hours guard (22:30 -> Fajr)
+  if (isWithinQuietHours(now, schedule.fajr, smartConfig, timeZone)) {
+    return;
+  }
+
+  const nowMinutes = parts.hour * 60 + parts.minute;
+  const targetMinutes = config.hour * 60 + config.minute;
+  if (nowMinutes < targetMinutes) return;
+
+  // Smart Merge / Spacing guard: wait if within 30m of an upcoming prayer alarm or 25m after a recent one
+  if (smartConfig.smartMergeEnabled) {
+    const nowMs = now.getTime();
+    const upcomingAlarm = getNearbyUpcomingPrayerAlarmMs(
+      nowMs,
+      schedule,
+      resolvedCtx.alarmConfig,
+      resolvedCtx.ramadanAlarmConfig
+    );
+    const recentAlarm = getNearbyRecentPrayerAlarmMs(
+      nowMs,
+      schedule,
+      resolvedCtx.alarmConfig,
+      resolvedCtx.ramadanAlarmConfig
+    );
+    if (upcomingAlarm !== null || recentAlarm !== null) {
+      return;
+    }
+  }
+
+  try {
+    localStorage.setItem(WEB_FIRED_STORAGE_KEY, todayKey);
+  } catch {
+    // ignore
+  }
+  const {dua, surah} = getDailyFeaturedContent(todayKey);
+  const dayNum = Number(todayKey.slice(-2)) || 0;
+  const payload = buildNotificationPayload(dua, surah, config.type, dayNum, {isFriday});
+  await showImmediateNotification(payload.title, payload.body, {
+    targetTab: payload.targetTab,
+    surahId: payload.surahId,
+  });
 }
 
 export function formatReminderTimeBn(hour: number, minute: number): string {
@@ -448,15 +633,24 @@ export function formatReminderTimeBn(hour: number, minute: number): string {
   return `${period} ${toBengaliDigits(String(h12).padStart(2, '0'))}:${toBengaliDigits(mm)}`;
 }
 
+const ALLOWED_TAP_TABS = new Set<AppTab>([
+  'duas',
+  'quran',
+  'adhkar',
+  'dashboard',
+  'prayers',
+]);
+
 export async function registerNativeNotificationTapListener(
-  onNavigate: (tab: 'duas' | 'quran', surahId?: number) => void
+  onNavigate: (tab: AppTab, surahId?: number) => void
 ): Promise<() => void> {
   const native = getCapacitorLocalNotifications();
   if (!native?.addListener) return () => {};
   try {
     const handle = await native.addListener('localNotificationActionPerformed', (event) => {
       const extra = event?.notification?.extra;
-      const targetTab = extra?.targetTab === 'quran' ? 'quran' : 'duas';
+      const rawTab = typeof extra?.targetTab === 'string' ? (extra.targetTab as AppTab) : 'duas';
+      const targetTab = ALLOWED_TAP_TABS.has(rawTab) ? rawTab : 'duas';
       const surahId = typeof extra?.surahId === 'number' ? extra.surahId : undefined;
       onNavigate(targetTab, surahId);
     });

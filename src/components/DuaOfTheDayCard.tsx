@@ -387,6 +387,11 @@ export const DuaOfTheDayCard: React.FC<DuaOfTheDayCardProps> = ({
                 {statusMessage}
               </p>
             )}
+            {reminderConfig.enabled && (
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                স্মার্ট সুরক্ষা সক্রিয়: রাতের নীরব সময়ে যাবে না, নামাজের ৩০ মি. কাছে এলে বিরতি নেবে ও শুক্রবার জুমুআর সাথে সমন্বিত হবে।
+              </p>
+            )}
             {!statusMessage && permission === 'denied' && (
               <p className="text-[11px] text-rose-700 dark:text-rose-300">
                 নোটিফিকেশন অনুমতি বন্ধ আছে। ফোনের সেটিংস থেকে এই অ্যাপের নোটিফিকেশন অনুমতি চালু করুন।

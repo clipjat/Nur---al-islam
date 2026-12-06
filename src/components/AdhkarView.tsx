@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Bell,
   Check,
   CheckCircle2,
   Copy,
@@ -15,8 +16,15 @@ import {
   Volume2,
 } from 'lucide-react';
 import {EVENING_ADHKAR, MORNING_ADHKAR} from '../data/adhkarData';
-import {AdhkarItem, AdhkarPeriod} from '../types/islamic';
+import {AdhkarItem, AdhkarPeriod, SmartNotificationConfig} from '../types/islamic';
 import {getDatePartsInTimeZone, toBengaliDigits} from '../utils/bengali';
+import {requestDailyReminderPermission} from '../utils/dailyAmalReminder';
+import {
+  SMART_NOTIF_UPDATED_EVENT,
+  cancelTodayNightCheckInIfRecorded,
+  loadSmartNotificationConfig,
+  saveSmartNotificationConfig,
+} from '../utils/smartNotifications';
 
 interface AdhkarViewProps {
   now: Date;
@@ -75,6 +83,10 @@ export const AdhkarView: React.FC<AdhkarViewProps> = ({now, timeZone}) => {
   const [arabicSize, setArabicSize] = useState<'md' | 'lg' | 'xl'>('lg');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmResetToday, setConfirmResetToday] = useState(false);
+  const [smartNotifConfig, setSmartNotifConfig] = useState<SmartNotificationConfig>(() =>
+    loadSmartNotificationConfig()
+  );
+  const [adhkarReminderNotice, setAdhkarReminderNotice] = useState<string | null>(null);
 
   // Audio playback state
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -112,21 +124,59 @@ export const AdhkarView: React.FC<AdhkarViewProps> = ({now, timeZone}) => {
   // Listen for backup restore / cross-tab updates
   useEffect(() => {
     const sync = () => setProgressByDate(loadProgress());
+    const syncSmart = () => setSmartNotifConfig(loadSmartNotificationConfig());
     window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    window.addEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
+    };
   }, []);
 
-  const persistProgress = useCallback((updater: (prev: AdhkarProgressMap) => AdhkarProgressMap) => {
-    setProgressByDate((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
+  const handleTogglePeriodReminder = async () => {
+    setAdhkarReminderNotice(null);
+    const key = period === 'morning' ? 'morningAdhkarEnabled' : 'eveningAdhkarEnabled';
+    const nextEnabled = !smartNotifConfig[key];
+    if (nextEnabled) {
+      const perm = await requestDailyReminderPermission();
+      if (perm !== 'granted') {
+        setAdhkarReminderNotice(
+          'রিমাইন্ডার পেতে ফোনের বা ব্রাউজারের নোটিফিকেশন অনুমতি দিন।'
+        );
       }
-      return next;
-    });
-  }, []);
+    }
+    const nextConfig: SmartNotificationConfig = {
+      ...smartNotifConfig,
+      [key]: nextEnabled,
+    };
+    setSmartNotifConfig(nextConfig);
+    saveSmartNotificationConfig(nextConfig);
+    setAdhkarReminderNotice(
+      nextEnabled
+        ? period === 'morning'
+          ? 'সকালের আযকারের নীরব রিমাইন্ডার চালু হয়েছে (ফজরের ২৫ মি. পর)।'
+          : 'সন্ধ্যার আযকারের নীরব রিমাইন্ডার চালু হয়েছে (আসরের ২৫ মি. পর)।'
+        : period === 'morning'
+          ? 'সকালের আযকার রিমাইন্ডার বন্ধ করা হয়েছে।'
+          : 'সন্ধ্যার আযকার রিমাইন্ডার বন্ধ করা হয়েছে।'
+    );
+  };
+
+  const persistProgress = useCallback(
+    (updater: (prev: AdhkarProgressMap) => AdhkarProgressMap) => {
+      setProgressByDate((prev) => {
+        const next = updater(prev);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          void cancelTodayNightCheckInIfRecorded(new Date(), timeZone);
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [timeZone]
+  );
 
   const stopPlayback = useCallback(() => {
     playSessionRef.current += 1;
@@ -505,6 +555,42 @@ export const AdhkarView: React.FC<AdhkarViewProps> = ({now, timeZone}) => {
               <span>সন্ধ্যা ({toBengaliDigits(stats.eveningDone)}/{toBengaliDigits(stats.eveningTotal)})</span>
             </button>
           </div>
+        </div>
+
+        {/* Optional Silent Adhkar Reminder Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-stone-200/80 dark:border-emerald-950/60 bg-stone-50/80 dark:bg-[#0F1815] px-3.5 py-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bell className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                {period === 'morning'
+                  ? 'সকালের আযকার নীরব রিমাইন্ডার (ফজরের ২৫ মি. পর)'
+                  : 'সন্ধ্যার আযকার নীরব রিমাইন্ডার (আসরের ২৫ মি. পর)'}
+              </p>
+              {adhkarReminderNotice && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                  {adhkarReminderNotice}
+                </p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleTogglePeriodReminder()}
+            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              (period === 'morning'
+                ? smartNotifConfig.morningAdhkarEnabled
+                : smartNotifConfig.eveningAdhkarEnabled)
+                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                : 'bg-white dark:bg-[#121C19] border border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50'
+            }`}
+          >
+            {(period === 'morning'
+              ? smartNotifConfig.morningAdhkarEnabled
+              : smartNotifConfig.eveningAdhkarEnabled)
+              ? 'চালু আছে'
+              : 'চালু করুন'}
+          </button>
         </div>
 
         {/* Daily Progress Summary Bar */}

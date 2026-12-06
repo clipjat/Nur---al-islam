@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   Bell,
   Download,
@@ -6,6 +6,7 @@ import {
   Moon,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Upload,
   User,
@@ -18,12 +19,19 @@ import {
   DashboardWidgetsConfig,
   MazhabType,
   PrayerAlarmConfig,
+  SmartNotificationConfig,
   UserPreferences,
 } from '../types/islamic';
 import {downloadNoorBackupFile, restoreNoorBackupJson} from '../utils/backupRestore';
 import {toBengaliDigits} from '../utils/bengali';
+import {requestDailyReminderPermission} from '../utils/dailyAmalReminder';
 import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
 import {CALCULATION_METHODS, PRESET_CITIES} from '../utils/prayerTimes';
+import {
+  SMART_NOTIF_UPDATED_EVENT,
+  loadSmartNotificationConfig,
+  saveSmartNotificationConfig,
+} from '../utils/smartNotifications';
 import {setNativeBannerSuppressedForModal} from '../services/adMobService';
 import {AdminAdSettings} from './AdminAdSettings';
 
@@ -67,9 +75,36 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [smartConfig, setSmartConfig] = useState<SmartNotificationConfig>(() =>
+    loadSmartNotificationConfig()
+  );
+  const [smartNotice, setSmartNotice] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const tapCountRef = useRef(0);
   const lastTapAtRef = useRef(0);
+
+  useEffect(() => {
+    const syncSmart = () => setSmartConfig(loadSmartNotificationConfig());
+    window.addEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
+    return () => window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
+  }, []);
+
+  const updateSmartConfig = async (
+    next: SmartNotificationConfig,
+    needsPermissionPrompt = false
+  ) => {
+    setSmartNotice(null);
+    if (needsPermissionPrompt) {
+      const perm = await requestDailyReminderPermission();
+      if (perm !== 'granted') {
+        setSmartNotice(
+          'রিমাইন্ডার চালু রাখতে ফোনের বা ব্রাউজারের নোটিফিকেশন অনুমতি দিন।'
+        );
+      }
+    }
+    setSmartConfig(next);
+    saveSmartNotificationConfig(next);
+  };
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -400,6 +435,207 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Smart & Non-Intrusive Notification Rules */}
+            <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-[#0D1613] p-4 space-y-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-0.5">
+                  <h4 className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <span>স্মার্ট ও বিরক্তিমুক্ত রিমাইন্ডার নিয়ন্ত্রণ</span>
+                  </h4>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                    অতিরিক্ত পপ-আপ এড়াতে নীরব সময়, ৩০ মিনিটের বিরতি এবং শর্তসাপেক্ষ আমল রিমাইন্ডার।
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {/* Smart Merge & 30-min spacing */}
+                <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/60 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                      কাছাকাছি নোটিফিকেশন একত্র ও বিরতি (Smart Merge)
+                    </span>
+                    <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                      নামাজের ৩০ মি. মধ্যে রিমাইন্ডার পড়লে একত্র করবে বা ২৫ মি. বিরতি দেবে এবং শুক্রবারে জুমুআ-আমল সমন্বয় করবে।
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={smartConfig.smartMergeEnabled}
+                    onChange={(e) =>
+                      void updateSmartConfig({
+                        ...smartConfig,
+                        smartMergeEnabled: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                  />
+                </label>
+
+                {/* Quiet Hours */}
+                <div className="p-3 rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/60 space-y-2">
+                  <label className="flex items-start justify-between gap-3 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                        রাতের নীরব সময় (Quiet Hours: রাত ১০:৩০ – ফজর)
+                      </span>
+                      <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                        রাতে কোনো সাধারণ রিমাইন্ডার যাবে না; শুধু নামাজ ও সাহরীর এলার্ম সচল থাকবে।
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={smartConfig.quietHoursEnabled}
+                      onChange={(e) =>
+                        void updateSmartConfig({
+                          ...smartConfig,
+                          quietHoursEnabled: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                    />
+                  </label>
+                  {smartConfig.quietHoursEnabled && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-100 dark:border-emerald-950/50">
+                      <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                        নীরব সময় শুরু (শেষ হবে ফজরে)
+                      </span>
+                      <input
+                        type="time"
+                        value={`${String(smartConfig.quietStartHour).padStart(2, '0')}:${String(
+                          smartConfig.quietStartMinute
+                        ).padStart(2, '0')}`}
+                        onChange={(e) => {
+                          const [hh, mm] = e.target.value.split(':').map(Number);
+                          if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
+                            void updateSmartConfig({
+                              ...smartConfig,
+                              quietStartHour: hh,
+                              quietStartMinute: mm,
+                            });
+                          }
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs tabular-nums"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Conditional Night Amal Check-in */}
+                <div className="p-3 rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/60 space-y-2">
+                  <label className="flex items-start justify-between gap-3 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                        শর্তসাপেক্ষ রাতের আমল চেক-ইন (রাতে ১ বার, নীরব)
+                      </span>
+                      <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                        সারাদিনে কোনো নামাজ, তাসবিহ বা আমল রেকর্ড না করলে কেবল তখনই ১টি মৃদু রিমাইন্ডার যাবে।
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={smartConfig.nightAmalCheckInEnabled}
+                      onChange={(e) =>
+                        void updateSmartConfig(
+                          {
+                            ...smartConfig,
+                            nightAmalCheckInEnabled: e.target.checked,
+                          },
+                          e.target.checked
+                        )
+                      }
+                      className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                    />
+                  </label>
+                  {smartConfig.nightAmalCheckInEnabled && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-100 dark:border-emerald-950/50">
+                      <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                        চেক-ইন সময় (নীরব সময়ের আগে)
+                      </span>
+                      <input
+                        type="time"
+                        value={`${String(smartConfig.nightAmalCheckInHour).padStart(
+                          2,
+                          '0'
+                        )}:${String(smartConfig.nightAmalCheckInMinute).padStart(2, '0')}`}
+                        onChange={(e) => {
+                          const [hh, mm] = e.target.value.split(':').map(Number);
+                          if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
+                            void updateSmartConfig({
+                              ...smartConfig,
+                              nightAmalCheckInHour: hh,
+                              nightAmalCheckInMinute: mm,
+                            });
+                          }
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs tabular-nums"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional Morning & Evening Adhkar (Default OFF) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/60 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                        সকালের আযকার (নীরব)
+                      </span>
+                      <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                        ফজরের ২৫ মি. পর
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={smartConfig.morningAdhkarEnabled}
+                      onChange={(e) =>
+                        void updateSmartConfig(
+                          {
+                            ...smartConfig,
+                            morningAdhkarEnabled: e.target.checked,
+                          },
+                          e.target.checked
+                        )
+                      }
+                      className="w-4 h-4 accent-emerald-700 shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-white dark:bg-[#121C19] border border-stone-200/80 dark:border-emerald-950/60 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                        সন্ধ্যার আযকার (নীরব)
+                      </span>
+                      <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                        আসরের ২৫ মি. পর
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={smartConfig.eveningAdhkarEnabled}
+                      onChange={(e) =>
+                        void updateSmartConfig(
+                          {
+                            ...smartConfig,
+                            eveningAdhkarEnabled: e.target.checked,
+                          },
+                          e.target.checked
+                        )
+                      }
+                      className="w-4 h-4 accent-emerald-700 shrink-0"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {smartNotice && (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  {smartNotice}
+                </p>
+              )}
+            </div>
           </section>
 
           {/* Data Backup & Restore */}

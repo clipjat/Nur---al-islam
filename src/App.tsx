@@ -146,6 +146,14 @@ import {
   syncNativeJumuahSchedule,
 } from './utils/jumuahReminder';
 import {
+  SMART_NOTIF_UPDATED_EVENT,
+  cancelTodayNightCheckInIfRecorded,
+  checkAndTriggerSmartWebReminders,
+  loadSmartNotificationConfig,
+  syncSmartSupplementalSchedules,
+  tryMergeDailyAmalIntoPrayerAlert,
+} from './utils/smartNotifications';
+import {
   buildPrayerWidgetPayload,
   loadStatusBarPrayerEnabled,
   saveStatusBarPrayerEnabled,
@@ -629,6 +637,7 @@ export default function App() {
     schedule,
     todayKey,
     cityNameBn: currentCity.nameBn,
+    timeZone: currentCity.timeZone,
     alarmConfig: prefs.alarmConfig,
     ramadanAlarmConfig: prefs.ramadanAlarmConfig,
   });
@@ -636,6 +645,7 @@ export default function App() {
     schedule,
     todayKey,
     cityNameBn: currentCity.nameBn,
+    timeZone: currentCity.timeZone,
     alarmConfig: prefs.alarmConfig,
     ramadanAlarmConfig: prefs.ramadanAlarmConfig,
   };
@@ -674,7 +684,17 @@ export default function App() {
               minutesBefore === 0
                 ? `${prayerName}ের ওয়াক্ত হয়েছে`
                 : `${prayerName}ের ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
-            const message = `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন।`;
+
+            const mergedDailyNote = tryMergeDailyAmalIntoPrayerAlert(
+              targetMs,
+              nowDate,
+              loadDailyReminderConfig(),
+              loadSmartNotificationConfig(),
+              state.timeZone
+            );
+            const message = mergedDailyNote
+              ? `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন। ${mergedDailyNote}`
+              : `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন।`;
 
             void playPrayerAlarmSound(soundType);
             setActiveAlarmBanner({title, message});
@@ -734,16 +754,40 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Keep native 7-day daily Dua/Surah + Jumu'ah notification schedule refreshed & handle tap routing
+  // Keep native 7-day Daily Amal, Jumu'ah, Night Check-in & optional Adhkar schedules synchronized
   useEffect(() => {
-    const cfg = loadDailyReminderConfig();
-    if (cfg.enabled) {
-      void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone);
-    }
-    const jumuahCfg = loadJumuahReminderConfig();
-    if (jumuahCfg.enabled) {
-      void syncNativeJumuahSchedule(jumuahCfg);
-    }
+    const syncAllNativeSchedules = () => {
+      const smartContext = {
+        city: currentCity,
+        mazhab: prefs.mazhab,
+        method: prefs.method,
+        use24Hour: prefs.use24Hour,
+        alarmConfig: prefs.alarmConfig,
+        ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+      };
+      const cfg = loadDailyReminderConfig();
+      if (cfg.enabled) {
+        void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone, smartContext);
+      }
+      const jumuahCfg = loadJumuahReminderConfig();
+      if (jumuahCfg.enabled) {
+        void syncNativeJumuahSchedule(jumuahCfg, smartContext);
+      }
+      void syncSmartSupplementalSchedules({
+        ...smartContext,
+        jumuahConfig: jumuahCfg,
+      });
+    };
+
+    syncAllNativeSchedules();
+    const onSmartConfigChanged = () => syncAllNativeSchedules();
+    const onTasbihUpdated = () => {
+      void cancelTodayNightCheckInIfRecorded(new Date(), currentCity.timeZone);
+    };
+
+    window.addEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
+    window.addEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
+
     let cleanupTap: (() => void) | undefined;
     void registerNativeNotificationTapListener((tab, surahId) => {
       tabHistoryRef.current = [];
@@ -754,21 +798,60 @@ export default function App() {
       cleanupTap = fn;
     });
     return () => {
+      window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
+      window.removeEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
       cleanupTap?.();
     };
-  }, [currentCity.timeZone]);
+  }, [
+    currentCity,
+    prefs.mazhab,
+    prefs.method,
+    prefs.use24Hour,
+    prefs.alarmConfig,
+    prefs.ramadanAlarmConfig,
+  ]);
 
-  // Web/PWA fallback daily Dua/Surah & Jumu'ah reminder check
+  // Web/PWA fallback daily Dua/Surah, Jumu'ah, Night Amal Check-in & Adhkar reminder checks
   useEffect(() => {
+    const smartContext = {
+      city: currentCity,
+      mazhab: prefs.mazhab,
+      method: prefs.method,
+      use24Hour: prefs.use24Hour,
+      alarmConfig: prefs.alarmConfig,
+      ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+      todaySchedule: schedule,
+    };
     const cfg = loadDailyReminderConfig();
     if (cfg.enabled) {
-      void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone);
+      void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone, smartContext);
     }
     const jumuahCfg = loadJumuahReminderConfig();
     if (jumuahCfg.enabled) {
-      void checkAndTriggerWebJumuahReminder(jumuahCfg, now, currentCity.timeZone);
+      void checkAndTriggerWebJumuahReminder(
+        jumuahCfg,
+        now,
+        currentCity.timeZone,
+        smartContext
+      );
     }
-  }, [now, currentCity.timeZone]);
+    void checkAndTriggerSmartWebReminders({
+      now,
+      schedule,
+      timeZone: currentCity.timeZone,
+      alarmConfig: prefs.alarmConfig,
+      ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+    });
+  }, [
+    now,
+    currentCity,
+    schedule,
+    prefs.mazhab,
+    prefs.method,
+    prefs.use24Hour,
+    prefs.alarmConfig,
+    prefs.ramadanAlarmConfig,
+  ]);
 
   // Keep Android Home-Screen Widget & Status Bar Prayer Time synchronized
   const widgetSyncMinuteKey = `${currentCity.id}-${prefs.mazhab}-${prefs.method}-${prefs.use24Hour}-${statusBarPrayerEnabled}-${schedule.currentPrayerId}-${schedule.nextPrayerTime.getTime()}`;
@@ -953,6 +1036,7 @@ export default function App() {
       };
       try {
         localStorage.setItem('noor_amal_tracker', JSON.stringify(next));
+        void cancelTodayNightCheckInIfRecorded(new Date(), alarmRuntimeRef.current.timeZone);
       } catch {
         // ignore
       }

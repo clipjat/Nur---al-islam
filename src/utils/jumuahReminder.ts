@@ -1,13 +1,33 @@
-import {JumuahReminderConfig} from '../types/islamic';
+import {
+  CalculationMethodKey,
+  CityLocation,
+  JumuahReminderConfig,
+  MazhabType,
+  PrayerAlarmConfig,
+  RamadanAlarmConfig,
+} from '../types/islamic';
 import {getDatePartsInTimeZone, toBengaliDigits} from './bengali';
 import {
+  SmartScheduleContext,
   formatReminderTimeBn,
   getDateKeyForTimeZone,
   getReminderPermissionStatus,
+  getScheduledItemForDate,
   isNativeNotificationPluginAvailable,
+  loadDailyReminderConfig,
   requestDailyReminderPermission,
   showImmediateNotification,
 } from './dailyAmalReminder';
+import {PRESET_CITIES, calculatePrayerSchedule} from './prayerTimes';
+import {
+  SMART_NOTIF_UPDATED_EVENT,
+  getNearbyRecentPrayerAlarmMs,
+  getNearbyUpcomingPrayerAlarmMs,
+  getPaddedDateKey,
+  isWithinQuietHours,
+  loadSmartNotificationConfig,
+  resolveSmartReminderDate,
+} from './smartNotifications';
 
 const JUMUAH_CHECKLIST_KEY = 'noor_jumuah_checklist_v1';
 const JUMUAH_REMINDER_KEY = 'noor_jumuah_reminder_v1';
@@ -67,9 +87,75 @@ export function loadJumuahReminderConfig(): JumuahReminderConfig {
 export function saveJumuahReminderConfig(config: JumuahReminderConfig): void {
   try {
     localStorage.setItem(JUMUAH_REMINDER_KEY, JSON.stringify(config));
+    window.dispatchEvent(new CustomEvent(SMART_NOTIF_UPDATED_EVENT));
   } catch {
     // ignore
   }
+}
+
+function getFallbackPrayerParams(context?: SmartScheduleContext): {
+  city: CityLocation;
+  mazhab: MazhabType;
+  method: CalculationMethodKey;
+  use24Hour: boolean;
+  alarmConfig?: PrayerAlarmConfig;
+  ramadanAlarmConfig?: RamadanAlarmConfig;
+} {
+  let cityId = 'dhaka';
+  let customGpsCity: CityLocation | null = null;
+  let mazhab: MazhabType = 'hanafi';
+  let method: CalculationMethodKey = 'Karachi';
+  let use24Hour = false;
+  let alarmConfig: PrayerAlarmConfig | undefined;
+  let ramadanAlarmConfig: RamadanAlarmConfig | undefined;
+
+  try {
+    const raw = localStorage.getItem('noor_user_prefs');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.cityId) cityId = parsed.cityId;
+      if (parsed.customGpsCity) customGpsCity = parsed.customGpsCity;
+      if (parsed.mazhab) mazhab = parsed.mazhab;
+      if (parsed.method) method = parsed.method;
+      if (typeof parsed.use24Hour === 'boolean') use24Hour = parsed.use24Hour;
+      if (parsed.alarmConfig) alarmConfig = parsed.alarmConfig;
+      if (parsed.ramadanAlarmConfig) ramadanAlarmConfig = parsed.ramadanAlarmConfig;
+    }
+  } catch {
+    // ignore
+  }
+
+  const city =
+    context?.city ||
+    customGpsCity ||
+    PRESET_CITIES.find((c) => c.id === cityId) ||
+    PRESET_CITIES[0];
+
+  return {
+    city,
+    mazhab: context?.mazhab || mazhab,
+    method: context?.method || method,
+    use24Hour: context?.use24Hour ?? use24Hour,
+    alarmConfig: context?.alarmConfig || alarmConfig,
+    ramadanAlarmConfig: context?.ramadanAlarmConfig || ramadanAlarmConfig,
+  };
+}
+
+function buildFridayMorningBody(dateKey: string): string {
+  const dailyCfg = loadDailyReminderConfig();
+  const smartCfg = loadSmartNotificationConfig();
+  const baseBody =
+    'সূরা আল-কাহফ তিলাওয়াত করুন, গোসল ও মিসওয়াক করে আগেভাগে মসজিদে যান ও বেশি বেশি দরূদ পড়ুন।';
+
+  if (dailyCfg.enabled && smartCfg.smartMergeEnabled) {
+    const {dua, surah} = getScheduledItemForDate(dateKey);
+    const amalHint =
+      dailyCfg.type === 'surah'
+        ? `আজকের সূরা: ${surah.nameBn}`
+        : `আজকের দোয়া: ${dua.titleBn}`;
+    return `${baseBody} (${amalHint})`;
+  }
+  return baseBody;
 }
 
 export function loadJumuahChecklistForDate(dateKey: string): Record<string, boolean> {
@@ -126,7 +212,8 @@ function getLocalNotifPlugin(): CapacitorLocalNotifLike | null {
 }
 
 export async function syncNativeJumuahSchedule(
-  config: JumuahReminderConfig
+  config: JumuahReminderConfig,
+  context?: SmartScheduleContext
 ): Promise<boolean> {
   const native = getLocalNotifPlugin();
   if (!native?.schedule) return false;
@@ -148,12 +235,14 @@ export async function syncNativeJumuahSchedule(
       id: 'noor_jumuah_amal',
       name: 'জুমুআর আমল রিমাইন্ডার',
       description: 'জুমুআর দিনে সূরা কাহফ, দরূদ ও আসরের দোয়ার রিমাইন্ডার',
-      importance: 4,
+      importance: 3,
       visibility: 1,
-      vibration: true,
+      vibration: false,
     });
 
     const now = new Date();
+    const smartConfig = loadSmartNotificationConfig();
+    const fallbackCtx = getFallbackPrayerParams(context);
     const notifications: Array<Record<string, unknown>> = [];
     let foundFridays = 0;
 
@@ -161,29 +250,57 @@ export async function syncNativeJumuahSchedule(
       const candidate = new Date(now.getTime() + dayOffset * 86400000);
       if (candidate.getDay() !== 5) continue; // 5 = Friday
 
-      const morningDate = new Date(candidate.getTime());
-      morningDate.setHours(config.hour, config.minute, 0, 0);
-      if (morningDate.getTime() > now.getTime() + 15000) {
+      const daySchedule = calculatePrayerSchedule(
+        fallbackCtx.city,
+        candidate,
+        fallbackCtx.mazhab,
+        fallbackCtx.method,
+        fallbackCtx.use24Hour
+      );
+      const dateKey = getPaddedDateKey(candidate, fallbackCtx.city.timeZone);
+
+      const morningDesired = new Date(candidate.getTime());
+      morningDesired.setHours(config.hour, config.minute, 0, 0);
+      const resolvedMorning = resolveSmartReminderDate(
+        morningDesired,
+        daySchedule,
+        smartConfig,
+        fallbackCtx.city.timeZone,
+        fallbackCtx.alarmConfig,
+        fallbackCtx.ramadanAlarmConfig,
+        {fallbackAfterFajr: true}
+      );
+
+      if (resolvedMorning.date && resolvedMorning.date.getTime() > now.getTime() + 15000) {
         notifications.push({
           id: 2001 + foundFridays * 2,
           title: 'জুমুআ মোবারক! আজকের বিশেষ আমল',
-          body: 'সূরা আল-কাহফ তিলাওয়াত করুন, গোসল ও মিসওয়াক করে আগেভাগে মসজিদে যান এবং বেশি বেশি দরূদ পড়ুন।',
+          body: buildFridayMorningBody(dateKey),
           channelId: 'noor_jumuah_amal',
-          schedule: {at: morningDate, allowWhileIdle: true},
+          schedule: {at: resolvedMorning.date, allowWhileIdle: true},
           extra: {targetTab: 'quran', surahId: 18},
         });
       }
 
       if (config.asrDuaReminder) {
-        const asrDuaDate = new Date(candidate.getTime());
-        asrDuaDate.setHours(16, 45, 0, 0);
-        if (asrDuaDate.getTime() > now.getTime() + 15000) {
+        const asrDuaDesired = new Date(candidate.getTime());
+        asrDuaDesired.setHours(16, 45, 0, 0);
+        const resolvedAsr = resolveSmartReminderDate(
+          asrDuaDesired,
+          daySchedule,
+          smartConfig,
+          fallbackCtx.city.timeZone,
+          fallbackCtx.alarmConfig,
+          fallbackCtx.ramadanAlarmConfig
+        );
+
+        if (resolvedAsr.date && resolvedAsr.date.getTime() > now.getTime() + 15000) {
           notifications.push({
             id: 2002 + foundFridays * 2,
             title: 'জুমুআর দোয়া কবুলের মুহূর্ত',
             body: 'আসরের পর সূর্যাস্তের পূর্বে বিশেষ দোয়া ও ইস্তিগফারে মশগুল থাকুন।',
             channelId: 'noor_jumuah_amal',
-            schedule: {at: asrDuaDate, allowWhileIdle: true},
+            schedule: {at: resolvedAsr.date, allowWhileIdle: true},
             extra: {targetTab: 'duas'},
           });
         }
@@ -212,7 +329,8 @@ export async function sendTestJumuahReminder(): Promise<boolean> {
 export async function checkAndTriggerWebJumuahReminder(
   config: JumuahReminderConfig,
   now: Date,
-  timeZone?: string
+  timeZone?: string,
+  context?: SmartScheduleContext
 ): Promise<void> {
   if (!config.enabled) return;
   if (isNativeNotificationPluginAvailable()) return;
@@ -222,11 +340,43 @@ export async function checkAndTriggerWebJumuahReminder(
   const parts = getDatePartsInTimeZone(now, timeZone);
   if (parts.weekday !== 5) return; // Friday only
 
+  const smartConfig = loadSmartNotificationConfig();
+  const fallbackCtx = getFallbackPrayerParams(context);
+  const schedule =
+    context?.todaySchedule ||
+    calculatePrayerSchedule(
+      fallbackCtx.city,
+      now,
+      fallbackCtx.mazhab,
+      fallbackCtx.method,
+      fallbackCtx.use24Hour
+    );
+
+  // Quiet Hours guard
+  if (isWithinQuietHours(now, schedule.fajr, smartConfig, timeZone)) return;
+
   const todayKey = getDateKeyForTimeZone(now, timeZone);
   const nowMinutes = parts.hour * 60 + parts.minute;
   const targetMinutes = config.hour * 60 + config.minute;
 
   if (nowMinutes < targetMinutes) return;
+
+  if (smartConfig.smartMergeEnabled) {
+    const nowMs = now.getTime();
+    const upcomingAlarm = getNearbyUpcomingPrayerAlarmMs(
+      nowMs,
+      schedule,
+      fallbackCtx.alarmConfig,
+      fallbackCtx.ramadanAlarmConfig
+    );
+    const recentAlarm = getNearbyRecentPrayerAlarmMs(
+      nowMs,
+      schedule,
+      fallbackCtx.alarmConfig,
+      fallbackCtx.ramadanAlarmConfig
+    );
+    if (upcomingAlarm !== null || recentAlarm !== null) return;
+  }
 
   try {
     if (localStorage.getItem(JUMUAH_WEB_FIRED_KEY) === todayKey) return;
@@ -237,7 +387,7 @@ export async function checkAndTriggerWebJumuahReminder(
 
   await showImmediateNotification(
     'জুমুআ মোবারক! আজকের বিশেষ আমল',
-    'সূরা আল-কাহফ তিলাওয়াত করুন, পরিচ্ছন্ন হয়ে আগেভাগে মসজিদে যান ও বেশি বেশি দরূদ পড়ুন।',
+    buildFridayMorningBody(todayKey),
     {targetTab: 'quran', surahId: 18}
   );
 }

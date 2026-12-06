@@ -246,6 +246,18 @@ export interface JumuahReminderConfig {
   asrDuaReminder: boolean;
 }
 
+export interface SmartNotificationConfig {
+  quietHoursEnabled: boolean;
+  quietStartHour: number;
+  quietStartMinute: number;
+  smartMergeEnabled: boolean;
+  nightAmalCheckInEnabled: boolean;
+  nightAmalCheckInHour: number;
+  nightAmalCheckInMinute: number;
+  morningAdhkarEnabled: boolean;
+  eveningAdhkarEnabled: boolean;
+}
+
 export interface ShareCardPayload {
   badge: string;
   arabic?: string;
