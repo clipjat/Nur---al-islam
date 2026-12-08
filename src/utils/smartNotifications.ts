@@ -374,7 +374,7 @@ async function showGentleWebNotification(
         await reg.showNotification(title, {
           body,
           icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          badge: '/pwa-notif-badge.png',
           tag,
           silent: true,
         });
@@ -384,6 +384,7 @@ async function showGentleWebNotification(
     new Notification(title, {
       body,
       icon: '/pwa-192x192.png',
+      badge: '/pwa-notif-badge.png',
       tag,
       silent: true,
     });
@@ -498,6 +499,9 @@ export async function syncSmartSupplementalSchedules(params: {
               title: msg.title,
               body: msg.body,
               channelId: 'noor_gentle_silent',
+              smallIcon: 'ic_noor_notif',
+              largeIcon: 'noor_notif_logo',
+              iconColor: '#065F46',
               schedule: {at: resolved.date, allowWhileIdle: true},
               extra: {targetTab: 'dashboard' as AppTab},
             });
@@ -517,6 +521,9 @@ export async function syncSmartSupplementalSchedules(params: {
             title: 'সকালের আযকারের সময়',
             body: 'দিনব্যাপী সুরক্ষা ও বরকতের জন্য সকালের মাসনূন যিকর ও দোয়াগুলো পাঠ করুন।',
             channelId: 'noor_gentle_silent',
+            smallIcon: 'ic_noor_notif',
+            largeIcon: 'noor_notif_logo',
+            iconColor: '#065F46',
             schedule: {at: morningAt, allowWhileIdle: true},
             extra: {targetTab: 'adhkar' as AppTab},
           });
@@ -549,6 +556,9 @@ export async function syncSmartSupplementalSchedules(params: {
             title: 'সন্ধ্যার আযকারের সময়',
             body: 'প্রশান্তি ও নিরাপত্তার জন্য আসরের পর সন্ধ্যার মাসনূন আযকারগুলো পড়ে নিন।',
             channelId: 'noor_gentle_silent',
+            smallIcon: 'ic_noor_notif',
+            largeIcon: 'noor_notif_logo',
+            iconColor: '#065F46',
             schedule: {at: eveningAt, allowWhileIdle: true},
             extra: {targetTab: 'adhkar' as AppTab},
           });

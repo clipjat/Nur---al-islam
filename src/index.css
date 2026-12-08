@@ -192,6 +192,59 @@
   animation: noorFadeInUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.font-arabic-amiri {
+  font-family: 'Amiri', 'Traditional Arabic', serif;
+  direction: rtl;
+  line-height: 2.15;
+}
+
+.font-arabic-scheherazade {
+  font-family: 'Scheherazade New', 'Amiri', serif;
+  direction: rtl;
+  line-height: 2.22;
+}
+
+.font-arabic-naskh {
+  font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+  direction: rtl;
+  line-height: 2.1;
+}
+
+@keyframes noorStarTwinkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.12);
+  }
+}
+
+.noor-star-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: noorStarTwinkle 3.8s ease-in-out infinite;
+}
+
+.noor-tactile-press {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, background-color 180ms ease;
+}
+
+.noor-tactile-press:active {
+  transform: scale(0.982);
+}
+
+.noor-mushaf-parchment {
+  background-color: #fbf4e4;
+  background-image: radial-gradient(circle at 50% 0%, rgba(217, 179, 108, 0.14), transparent 65%);
+}
+
+.dark .noor-mushaf-parchment {
+  background-color: #141c17;
+  background-image: radial-gradient(circle at 50% 0%, rgba(217, 179, 108, 0.08), transparent 65%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -200,4 +253,5 @@
     scroll-behavior: auto !important;
   }
 }
+
 

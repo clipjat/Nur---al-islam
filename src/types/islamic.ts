@@ -21,6 +21,9 @@ export type AppTab =
   | 'sunnah'
   | 'adhkar'
   | 'mosques'
+  | 'journal'
+  | 'safar'
+  | 'babynames'
   | 'privacy';
 
 export type MazhabType = 'hanafi' | 'shafi';
@@ -278,3 +281,69 @@ export interface UserPreferences {
   alarmConfig: PrayerAlarmConfig;
   ramadanAlarmConfig: RamadanAlarmConfig;
 }
+
+export interface MakruhWindowInfo {
+  id: 'sunrise' | 'zawal' | 'sunset';
+  titleBn: string;
+  start: Date;
+  end: Date;
+  noteBn: string;
+}
+
+export interface LiveMakruhStatus {
+  activeWindow: MakruhWindowInfo | null;
+  activeRemainingMs: number;
+  isAfterFajrMakruh: boolean;
+  isAfterAsrMakruh: boolean;
+  nextForbiddenWindow: MakruhWindowInfo | null;
+  minutesUntilNextForbidden: number | null;
+  allWindows: MakruhWindowInfo[];
+}
+
+export type PersonalDuaCategory =
+  | 'পরিবার ও মা-বাবা'
+  | 'রিজিক ও বরকত'
+  | 'সুস্থতা ও শিফা'
+  | 'দ্বীন ও ইলম'
+  | 'ব্যক্তিগত চাওয়া';
+
+export interface PersonalDuaEntry {
+  id: string;
+  title: string;
+  content: string;
+  category: PersonalDuaCategory;
+  isAnswered: boolean;
+  isPinned: boolean;
+  answeredNote?: string;
+  answeredAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type SadaqahCategory =
+  | 'এতিম ও মিসকিন'
+  | 'মসজিদ ও মাদ্রাসা'
+  | 'আত্মীয়-স্বজন'
+  | 'ইলম ও দাওয়াহ'
+  | 'সাধারণ সদকা';
+
+export interface SadaqahEntry {
+  id: string;
+  amount: number;
+  category: SadaqahCategory;
+  dateKey: string; // YYYY-MM-DD
+  note: string;
+  isSecret?: boolean;
+  createdAt: number;
+}
+
+export interface IslamicBabyName {
+  id: string;
+  nameBn: string;
+  nameAr: string;
+  meaningBn: string;
+  gender: 'boy' | 'girl';
+  category: 'কুরআনিক' | 'নবী ও সাহাবী' | 'সাহাবিয়াহ ও মহীয়সী' | 'গুণবাচক ও সুন্দর অর্থ';
+  noteBn?: string;
+}
+

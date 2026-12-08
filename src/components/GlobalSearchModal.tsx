@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowRight,
+  Baby,
   Bookmark,
   BookMarked,
   BookOpen,
@@ -12,8 +13,10 @@ import {
   Heart,
   HelpCircle,
   History,
+  Luggage,
   MapPin,
   Milestone,
+  NotebookPen,
   RotateCw,
   Scale,
   Search,
@@ -25,6 +28,7 @@ import {
 } from 'lucide-react';
 import {EVENING_ADHKAR, MORNING_ADHKAR} from '../data/adhkarData';
 import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
+import {ISLAMIC_BABY_NAMES} from '../data/babyNamesData';
 import {DAILY_DUAS, DAILY_HADITHS, ZIKR_PRESETS} from '../data/duasAndZikr';
 import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
 import {QURAN_SURAHS} from '../data/quranData';
@@ -220,6 +224,27 @@ const APP_TOOLS_INDEX: {
     subtitle: 'আপনার আশেপাশের মসজিদ খুঁজুন ম্যাপে',
     keywords: 'মসজিদ ম্যাপ কাছাকাছি লোকেশন mosque finder map',
     icon: <MapPin className="w-4 h-4" />,
+  },
+  {
+    id: 'journal',
+    title: 'ব্যক্তিগত দোয়ার ডায়েরি ও সদকা ট্র্যাকার',
+    subtitle: 'একান্ত মুনাজাত লিখে রাখুন ও সদকার হিসাব করুন',
+    keywords: 'দোয়ার ডায়েরি সদকা দান ট্র্যাকার ব্যক্তিগত মুনাজাত dua diary sadaqah',
+    icon: <NotebookPen className="w-4 h-4" />,
+  },
+  {
+    id: 'safar',
+    title: 'সফর (কসর-জমা) ও অসুস্থের নামাজ',
+    subtitle: 'ভ্রমণ দূরত্ব অনুযায়ী কসর হিসাব ও চেয়ারে/ইশারায় নামাজ',
+    keywords: 'সফর কসর জমা মুসাফির অসুস্থ চেয়ারে নামাজ safar qasr jama sick',
+    icon: <Luggage className="w-4 h-4" />,
+  },
+  {
+    id: 'babynames',
+    title: 'ইসলামি শিশুদের নামের অভিধান',
+    subtitle: 'অর্থসহ ছেলে ও মেয়েদের কুরআনিক ও সাহাবীদের নাম',
+    keywords: 'শিশুর নাম ছেলে মেয়ে অর্থ আরবি কুরআনিক baby names',
+    icon: <Baby className="w-4 h-4" />,
   },
   {
     id: 'privacy',
@@ -587,6 +612,26 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           tab: 'asmaulhusna',
           navOptions: {searchQuery: name.transliterationBn},
           icon: <Sparkles className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 6b. Islamic Baby Names
+    for (const bName of ISLAMIC_BABY_NAMES) {
+      if (
+        bName.nameBn.toLowerCase().includes(q) ||
+        bName.meaningBn.toLowerCase().includes(q) ||
+        bName.nameAr.includes(q)
+      ) {
+        items.push({
+          id: `babyname-${bName.id}`,
+          group: 'knowledge',
+          badge: `শিশুর নাম · ${bName.gender === 'boy' ? 'বালক' : 'বালিকা'}`,
+          title: `${bName.nameBn} (${bName.nameAr})`,
+          subtitle: `অর্থ: ${bName.meaningBn} · ${bName.category}`,
+          tab: 'babynames',
+          navOptions: {searchQuery: bName.nameBn},
+          icon: <Baby className="w-4 h-4" />,
         });
       }
     }

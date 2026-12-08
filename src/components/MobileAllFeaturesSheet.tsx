@@ -119,6 +119,18 @@ const FEATURE_META_BY_ID: Record<AppTab, FeatureVisualMeta> = {
     accentClass: 'bg-teal-50 text-teal-700 dark:bg-teal-950/75 dark:text-teal-300',
     keywords: 'mosque masjid map স্থানীয় মসজিদ',
   },
+  journal: {
+    accentClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+    keywords: 'dua diary sadaqah দোয়ার ডায়েরি সদকা দান',
+  },
+  safar: {
+    accentClass: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+    keywords: 'safar qasr jama অসুস্থ চেয়ার নামাজ সফর কসর',
+  },
+  babynames: {
+    accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/75 dark:text-emerald-300',
+    keywords: 'baby names শিশুর নাম অর্থ বালক বালিকা',
+  },
   privacy: {
     accentClass: 'bg-stone-100 text-stone-700 dark:bg-emerald-950/60 dark:text-stone-300',
     keywords: 'privacy terms গোপনীয়তা শর্তাবলি',

@@ -277,6 +277,9 @@ export async function syncNativeJumuahSchedule(
           title: 'জুমুআ মোবারক! আজকের বিশেষ আমল',
           body: buildFridayMorningBody(dateKey),
           channelId: 'noor_jumuah_amal',
+          smallIcon: 'ic_noor_notif',
+          largeIcon: 'noor_notif_logo',
+          iconColor: '#065F46',
           schedule: {at: resolvedMorning.date, allowWhileIdle: true},
           extra: {targetTab: 'quran', surahId: 18},
         });
@@ -300,6 +303,9 @@ export async function syncNativeJumuahSchedule(
             title: 'জুমুআর দোয়া কবুলের মুহূর্ত',
             body: 'আসরের পর সূর্যাস্তের পূর্বে বিশেষ দোয়া ও ইস্তিগফারে মশগুল থাকুন।',
             channelId: 'noor_jumuah_amal',
+            smallIcon: 'ic_noor_notif',
+            largeIcon: 'noor_notif_logo',
+            iconColor: '#065F46',
             schedule: {at: resolvedAsr.date, allowWhileIdle: true},
             extra: {targetTab: 'duas'},
           });

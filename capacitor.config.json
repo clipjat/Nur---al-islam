@@ -2,6 +2,12 @@
   "appId": "com.nuralislam.banglaapp",
   "appName": "Nur - al islam",
   "webDir": "dist",
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_noor_notif",
+      "iconColor": "#065F46"
+    }
+  },
   "android": {
     "allowMixedContent": false,
     "backgroundColor": "#04241B"

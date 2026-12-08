@@ -4,8 +4,10 @@ import {
   BookCheck,
   Bookmark,
   BookOpen,
+  BookOpenText,
   CalendarRange,
   History,
+  LayoutList,
   Loader2,
   Pause,
   Play,
@@ -72,8 +74,50 @@ import {
 import {QuranPlannerPanel} from './QuranPlannerPanel';
 import {FloatingScrollAudioControls} from './FloatingScrollAudioControls';
 import {QuranAyahCard} from './QuranAyahCard';
+import {
+  MushafArabicFont,
+  MushafPageTheme,
+  QuranMushafReader,
+} from './QuranMushafReader';
 
 const AYAH_BATCH_SIZE = 50;
+const MUSHAF_PREFS_STORAGE_KEY = 'noor_quran_mushaf_prefs_v1';
+
+interface QuranMushafPrefs {
+  readingMode: 'cards' | 'mushaf';
+  arabicFont: MushafArabicFont;
+  mushafShowMeaning: boolean;
+  mushafTheme: MushafPageTheme;
+}
+
+const DEFAULT_MUSHAF_PREFS: QuranMushafPrefs = {
+  readingMode: 'cards',
+  arabicFont: 'amiri',
+  mushafShowMeaning: true,
+  mushafTheme: 'parchment',
+};
+
+function loadMushafPrefs(): QuranMushafPrefs {
+  try {
+    const raw = localStorage.getItem(MUSHAF_PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_MUSHAF_PREFS;
+    return {...DEFAULT_MUSHAF_PREFS, ...JSON.parse(raw)};
+  } catch {
+    return DEFAULT_MUSHAF_PREFS;
+  }
+}
+
+function getArabicFontClass(font: MushafArabicFont): string {
+  switch (font) {
+    case 'scheherazade':
+      return 'font-arabic-scheherazade';
+    case 'naskh':
+      return 'font-arabic-naskh';
+    case 'amiri':
+    default:
+      return 'font-arabic-amiri';
+  }
+}
 
 interface QuranViewProps {
   initialSurahId?: number;
@@ -160,6 +204,32 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
   const [tajweedEnabled, setTajweedEnabled] = useState<boolean>(() =>
     loadQuranTajweedEnabled()
   );
+  const [mushafPrefs, setMushafPrefs] = useState<QuranMushafPrefs>(() =>
+    loadMushafPrefs()
+  );
+
+  const updateMushafPrefs = useCallback(
+    (updater: (prev: QuranMushafPrefs) => QuranMushafPrefs) => {
+      setMushafPrefs((prev) => {
+        const next = updater(prev);
+        try {
+          localStorage.setItem(MUSHAF_PREFS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onStorage = () => setMushafPrefs(loadMushafPrefs());
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const arabicFontClass = getArabicFontClass(mushafPrefs.arabicFont);
   const [bookmarks, setBookmarks] = useState<number[]>(() => {
     try {
       const saved = localStorage.getItem('noor_quran_bookmarks');
@@ -2178,6 +2248,41 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div
+                  role="group"
+                  aria-label="পড়ার ধরন নির্বাচন"
+                  className="inline-flex rounded-xl bg-stone-100 dark:bg-[#0F1815] p-1 border border-stone-200 dark:border-emerald-900/70"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMushafPrefs((prev) => ({...prev, readingMode: 'cards'}))
+                    }
+                    className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      mushafPrefs.readingMode === 'cards'
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <LayoutList className="w-3.5 h-3.5" />
+                    <span>কার্ড</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMushafPrefs((prev) => ({...prev, readingMode: 'mushaf'}))
+                    }
+                    className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      mushafPrefs.readingMode === 'mushaf'
+                        ? 'bg-amber-700 text-white shadow-sm'
+                        : 'text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <BookOpenText className="w-3.5 h-3.5" />
+                    <span>মুসহাফ মোড</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -2240,6 +2345,63 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
                 </button>
               </div>
             </div>
+
+            {/* Mushaf / Book Mode Typography & Theme Bar */}
+            {mushafPrefs.readingMode === 'mushaf' && (
+              <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/55 dark:bg-[#0F1815] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-stone-700 dark:text-stone-300">
+                    <span className="font-medium">আরবি ফন্ট:</span>
+                    <select
+                      value={mushafPrefs.arabicFont}
+                      onChange={(e) =>
+                        updateMushafPrefs((prev) => ({
+                          ...prev,
+                          arabicFont: e.target.value as MushafArabicFont,
+                        }))
+                      }
+                      className="min-h-[34px] px-2 rounded-lg border border-amber-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-medium text-stone-800 dark:text-stone-200"
+                    >
+                      <option value="amiri">আমিরি (নাসখ)</option>
+                      <option value="scheherazade">শাহেরাজাদে (মাদানী)</option>
+                      <option value="naskh">নোটো নাসখ</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMushafPrefs((prev) => ({
+                        ...prev,
+                        mushafTheme: prev.mushafTheme === 'parchment' ? 'clean' : 'parchment',
+                      }))
+                    }
+                    className="min-h-[34px] px-2.5 rounded-lg border border-amber-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200 font-medium whitespace-nowrap"
+                  >
+                    পৃষ্ঠা: {mushafPrefs.mushafTheme === 'parchment' ? 'পার্সমেন্ট' : 'সাধারণ'}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateMushafPrefs((prev) => ({
+                      ...prev,
+                      mushafShowMeaning: !prev.mushafShowMeaning,
+                    }))
+                  }
+                  className={`min-h-[34px] px-3 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
+                    mushafPrefs.mushafShowMeaning
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'border-amber-300 dark:border-amber-800 bg-white dark:bg-[#121C19] text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  {mushafPrefs.mushafShowMeaning
+                    ? 'বুক মোড (আরবি + বাংলা)'
+                    : 'শুধু আরবি মুসহাফ'}
+                </button>
+              </div>
+            )}
 
             {/* Quick Jump to Ayah for long Surahs */}
             {currentSurah.totalAyahs > 15 && (
@@ -2950,79 +3112,119 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
             </div>
           )}
 
-          {/* Verses List */}
+          {/* Verses Display: Premium Mushaf Book Mode or Structured Cards */}
           <div className="space-y-3">
-            {currentSurah.id !== 1 && currentSurah.id !== 9 && displayedVerses.length > 0 && (
-              <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] py-4 px-5 text-center">
-                <p
-                  dir="rtl"
-                  className={`font-arabic text-2xl sm:text-3xl ${
-                    bismillahTajweedSegments
-                      ? 'text-stone-900 dark:text-stone-100'
-                      : 'text-emerald-800 dark:text-emerald-300'
-                  }`}
-                >
-                  {bismillahTajweedSegments
-                    ? bismillahTajweedSegments.map((seg, sIdx) => {
-                        const cls = getTajweedRuleClass(seg.rule);
-                        return cls ? (
-                          <span key={sIdx} className={cls}>
-                            {seg.text}
-                          </span>
-                        ) : (
-                          <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
-                        );
-                      })
-                    : 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'}
-                </p>
-              </div>
+            {mushafPrefs.readingMode === 'mushaf' ? (
+              <QuranMushafReader
+                surah={currentSurah}
+                verses={visibleVerses}
+                fontSize={fontSize}
+                arabicFontClass={arabicFontClass}
+                pageTheme={mushafPrefs.mushafTheme}
+                showMeaning={mushafPrefs.mushafShowMeaning}
+                showTransliteration={showTransliteration}
+                tajweedMap={tajweedMap}
+                bismillahTajweedSegments={bismillahTajweedSegments}
+                resumeAyah={
+                  resumeState?.lastReadSurahId === currentSurah.id
+                    ? resumeState.lastReadAyah
+                    : null
+                }
+                highlightedAyah={highlightedAyah}
+                playingAyahNum={playingAyahNum}
+                ayahAudioBuffering={ayahAudioBuffering}
+                hifzLoopEnabled={hifzLoopEnabled}
+                hifzStart={normalizedHifzStart}
+                hifzEnd={normalizedHifzEnd}
+                expandedTafsirAyahs={expandedTafsirAyahs}
+                tafsirSource={tafsirSource}
+                tafsirCache={tafsirCache}
+                tafsirLoadingKey={tafsirLoadingKey}
+                tafsirErrors={tafsirErrors}
+                canShare={Boolean(onShareCard)}
+                onPlayAyah={handlePlayAyahFromCard}
+                onToggleTafsir={toggleTafsirForAyah}
+                onChangeTafsirSource={handleChangeTafsirSource}
+                onReloadTafsir={handleReloadTafsir}
+                onMarkStoppingPoint={handleMarkAyahStoppingPoint}
+                onShareAyah={handleShareAyah}
+              />
+            ) : (
+              <>
+                {currentSurah.id !== 1 && currentSurah.id !== 9 && displayedVerses.length > 0 && (
+                  <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] py-4 px-5 text-center">
+                    <p
+                      dir="rtl"
+                      className={`${arabicFontClass} text-2xl sm:text-3xl ${
+                        bismillahTajweedSegments
+                          ? 'text-stone-900 dark:text-stone-100'
+                          : 'text-emerald-800 dark:text-emerald-300'
+                      }`}
+                    >
+                      {bismillahTajweedSegments
+                        ? bismillahTajweedSegments.map((seg, sIdx) => {
+                            const cls = getTajweedRuleClass(seg.rule);
+                            return cls ? (
+                              <span key={sIdx} className={cls}>
+                                {seg.text}
+                              </span>
+                            ) : (
+                              <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                            );
+                          })
+                        : 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'}
+                    </p>
+                  </div>
+                )}
+
+                {visibleVerses.map((verse) => {
+                  const isResumePoint =
+                    resumeState?.lastReadSurahId === currentSurah.id &&
+                    resumeState?.lastReadAyah === verse.numberInSurah;
+                  const isHighlighted = highlightedAyah === verse.numberInSurah;
+                  const isAyahPlaying = playingAyahNum === verse.numberInSurah;
+                  const isInHifzRange =
+                    hifzLoopEnabled &&
+                    verse.numberInSurah >= normalizedHifzStart &&
+                    verse.numberInSurah <= normalizedHifzEnd;
+                  const tajweedSegments = tajweedMap?.get(verse.numberInSurah);
+                  const isTafsirOpen = Boolean(expandedTafsirAyahs[verse.numberInSurah]);
+                  const tafsirKey = `${tafsirSource}:${currentSurah.id}:${verse.numberInSurah}`;
+                  const tafsirEntry = tafsirCache[tafsirKey];
+                  const isTafsirLoading = tafsirLoadingKey === tafsirKey;
+                  const tafsirError = tafsirErrors[tafsirKey];
+
+                  return (
+                    <QuranAyahCard
+                      key={verse.numberInSurah}
+                      verse={verse}
+                      surahNameBn={currentSurah.nameBn}
+                      fontSize={fontSize}
+                      arabicFontClass={arabicFontClass}
+                      showTransliteration={showTransliteration}
+                      tajweedSegments={tajweedSegments}
+                      isResumePoint={isResumePoint}
+                      isHighlighted={isHighlighted}
+                      isAyahPlaying={isAyahPlaying}
+                      ayahAudioBuffering={isAyahPlaying ? ayahAudioBuffering : false}
+                      isInHifzRange={isInHifzRange}
+                      isTafsirOpen={isTafsirOpen}
+                      tafsirSource={tafsirSource}
+                      tafsirEntry={tafsirEntry}
+                      isTafsirLoading={isTafsirLoading}
+                      tafsirError={tafsirError}
+                      canShare={Boolean(onShareCard)}
+                      onPlayAyah={handlePlayAyahFromCard}
+                      onToggleTafsir={toggleTafsirForAyah}
+                      onChangeTafsirSource={handleChangeTafsirSource}
+                      onReloadTafsir={handleReloadTafsir}
+                      onMarkStoppingPoint={handleMarkAyahStoppingPoint}
+                      onShareAyah={handleShareAyah}
+                    />
+                  );
+                })}
+              </>
             )}
-
-            {visibleVerses.map((verse) => {
-              const isResumePoint =
-                resumeState?.lastReadSurahId === currentSurah.id &&
-                resumeState?.lastReadAyah === verse.numberInSurah;
-              const isHighlighted = highlightedAyah === verse.numberInSurah;
-              const isAyahPlaying = playingAyahNum === verse.numberInSurah;
-              const isInHifzRange =
-                hifzLoopEnabled &&
-                verse.numberInSurah >= normalizedHifzStart &&
-                verse.numberInSurah <= normalizedHifzEnd;
-              const tajweedSegments = tajweedMap?.get(verse.numberInSurah);
-              const isTafsirOpen = Boolean(expandedTafsirAyahs[verse.numberInSurah]);
-              const tafsirKey = `${tafsirSource}:${currentSurah.id}:${verse.numberInSurah}`;
-              const tafsirEntry = tafsirCache[tafsirKey];
-              const isTafsirLoading = tafsirLoadingKey === tafsirKey;
-              const tafsirError = tafsirErrors[tafsirKey];
-
-              return (
-                <QuranAyahCard
-                  key={verse.numberInSurah}
-                  verse={verse}
-                  surahNameBn={currentSurah.nameBn}
-                  fontSize={fontSize}
-                  showTransliteration={showTransliteration}
-                  tajweedSegments={tajweedSegments}
-                  isResumePoint={isResumePoint}
-                  isHighlighted={isHighlighted}
-                  isAyahPlaying={isAyahPlaying}
-                  ayahAudioBuffering={isAyahPlaying ? ayahAudioBuffering : false}
-                  isInHifzRange={isInHifzRange}
-                  isTafsirOpen={isTafsirOpen}
-                  tafsirSource={tafsirSource}
-                  tafsirEntry={tafsirEntry}
-                  isTafsirLoading={isTafsirLoading}
-                  tafsirError={tafsirError}
-                  canShare={Boolean(onShareCard)}
-                  onPlayAyah={handlePlayAyahFromCard}
-                  onToggleTafsir={toggleTafsirForAyah}
-                  onChangeTafsirSource={handleChangeTafsirSource}
-                  onReloadTafsir={handleReloadTafsir}
-                  onMarkStoppingPoint={handleMarkAyahStoppingPoint}
-                  onShareAyah={handleShareAyah}
-                />
-              );
-            })}
 
             {visibleVerses.length < displayedVerses.length && (
               <div

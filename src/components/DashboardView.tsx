@@ -1,6 +1,8 @@
 import React from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  Baby,
   BarChart3,
   Bell,
   BellOff,
@@ -20,9 +22,11 @@ import {
   History,
   Image as ImageIcon,
   ListChecks,
+  Luggage,
   MapPin,
   Milestone,
   Moon,
+  NotebookPen,
   RotateCw,
   Scale,
   Search,
@@ -73,6 +77,8 @@ import {
   getHijriDateBn,
   toBengaliDigits,
 } from '../utils/bengali';
+import {evaluateLiveMakruhStatus} from '../utils/prayerTimes';
+import {IslamicCornerFiligree} from './IslamicCornerFiligree';
 import {AdBanner} from './AdBanner';
 import {AdFreeSupportCard} from './AdFreeSupportCard';
 import {DailyHadithCard} from './DailyHadithCard';
@@ -372,11 +378,35 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     );
   };
 
-  // Arc math for SVG semi-circle
-  const arcAngle = Math.PI * (1 - schedule.arcProgress);
+  // Celestial Day/Night Sky-Arc calculation (Sunrise -> Maghrib for Sun; Maghrib -> Sunrise for Moon)
+  const nowMs = now.getTime();
+  const sunriseMs = schedule.sunrise.getTime();
+  const maghribMs = schedule.maghrib.getTime();
+  const isDaySky = nowMs >= sunriseMs && nowMs < maghribMs;
+
+  let celestialProgress = schedule.arcProgress;
+  if (isDaySky) {
+    celestialProgress = Math.min(
+      1,
+      Math.max(0, (nowMs - sunriseMs) / Math.max(1, maghribMs - sunriseMs))
+    );
+  } else {
+    const nightDurationMs = Math.max(1, 24 * 3600000 - (maghribMs - sunriseMs));
+    const nightElapsedMs =
+      nowMs >= maghribMs
+        ? nowMs - maghribMs
+        : Math.max(0, sunriseMs - nowMs <= nightDurationMs ? nightDurationMs - (sunriseMs - nowMs) : 0);
+    celestialProgress = Math.min(1, Math.max(0, nightElapsedMs / nightDurationMs));
+  }
+
+  const arcAngle = Math.PI * (1 - celestialProgress);
   const markerX = 160 + 120 * Math.cos(arcAngle);
-  const markerY = 128 - 104 * Math.sin(arcAngle);
+  const markerY = 126 - 98 * Math.sin(arcAngle);
   const waqtTheme = getWaqtHeroTheme(schedule.currentPrayerId);
+  const makruhStatus = React.useMemo(
+    () => evaluateLiveMakruhStatus(schedule, now),
+    [schedule, now]
+  );
 
   const amalRingRadius = 20;
   const amalRingCirc = 2 * Math.PI * amalRingRadius;
@@ -456,7 +486,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         className="noor-dash-card relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-gradient-to-r from-white/95 via-white/95 to-[#F8F3E8]/80 dark:from-[#111A17] dark:via-[#111A17] dark:to-emerald-950/30 shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
         style={{animationDelay: '0ms'}}
       >
-        <div className="space-y-1">
+        <IslamicCornerFiligree tone="emerald" />
+        <div className="relative z-10 space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
             <span>আসসালামু আলাইকুম, {userName}</span>
             <span aria-hidden="true" className="text-stone-400">·</span>
@@ -470,12 +501,12 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="relative z-10 flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onDetectGps}
             disabled={isLocating}
-            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-200/70 dark:border-emerald-900/60 bg-stone-50/90 dark:bg-[#0F1815] text-xs sm:text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
+            className="noor-tactile-press min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-stone-200/70 dark:border-emerald-900/60 bg-stone-50/90 dark:bg-[#0F1815] text-xs sm:text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
           >
             <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             <span>{isLocating ? 'অবস্থান নির্ণয় হচ্ছে...' : 'জিপিএস অবস্থান'}</span>
@@ -484,7 +515,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 shadow-sm"
+            className="noor-tactile-press min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 shadow-sm"
           >
             <SlidersHorizontal className="w-4 h-4" />
             <span>ড্যাশবোর্ড সাজান</span>
@@ -601,9 +632,10 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
             <rect width="100%" height="100%" fill="url(#hero-geometric-mesh)" />
           </svg>
 
+          <IslamicCornerFiligree tone="gold" />
           <div className="relative z-10 p-5 sm:p-7 space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-              {/* Left: Current & Next Prayer Info */}
+              {/* Left: Current & Next Prayer Info + Live Makruh Warning */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-emerald-100/90">
@@ -616,7 +648,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => onNavigate('prayers')}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-medium text-emerald-100 transition-colors whitespace-nowrap"
+                    className="noor-tactile-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-medium text-emerald-100 transition-colors whitespace-nowrap"
                   >
                     {alarmEnabled ? (
                       <Bell className="w-3.5 h-3.5 text-amber-300" />
@@ -635,6 +667,55 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                     <LiveCountdownText targetTimeMs={schedule.nextPrayerTime.getTime()} />
                   </p>
                 </div>
+
+                {/* Live Forbidden / Makruh Prayer Time Warning */}
+                {makruhStatus.activeWindow ? (
+                  <div
+                    role="status"
+                    className="rounded-2xl border border-amber-300/60 bg-amber-950/55 px-3.5 py-2.5 space-y-1 max-w-xl"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-200">
+                      <span className="inline-flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>নিষিদ্ধ ওয়াক্ত চলছে: {makruhStatus.activeWindow.titleBn}</span>
+                      </span>
+                      <span className="font-mono-nums tabular-nums text-amber-100">
+                        শেষ হতে বাকি <LiveCountdownText targetTimeMs={makruhStatus.activeWindow.end.getTime()} />
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-100/90 leading-snug">
+                      {makruhStatus.activeWindow.noteBn}
+                    </p>
+                  </div>
+                ) : makruhStatus.nextForbiddenWindow &&
+                  makruhStatus.minutesUntilNextForbidden !== null &&
+                  makruhStatus.minutesUntilNextForbidden <= 30 ? (
+                  <div className="rounded-xl border border-amber-300/35 bg-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100 max-w-xl">
+                    <span className="inline-flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>
+                        সতর্কতা: {toBengaliDigits(makruhStatus.minutesUntilNextForbidden)} মিনিট পর{' '}
+                        {makruhStatus.nextForbiddenWindow.titleBn} শুরু হবে
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('prayers')}
+                      className="underline font-semibold text-amber-200 hover:text-white whitespace-nowrap"
+                    >
+                      বিস্তারিত দেখুন
+                    </button>
+                  </div>
+                ) : (makruhStatus.isAfterFajrMakruh || makruhStatus.isAfterAsrMakruh) && (
+                  <p className="text-[11px] text-emerald-100/80 flex items-center gap-1.5 max-w-xl">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-300/90 shrink-0" />
+                    <span>
+                      {makruhStatus.isAfterFajrMakruh
+                        ? 'ফজরের পর সূর্যোদয় পর্যন্ত নফল নামাজ পড়া মাকরূহ।'
+                        : 'আসরের পর সূর্যাস্তের আগ পর্যন্ত নফল নামাজ পড়া মাকরূহ।'}
+                    </span>
+                  </p>
+                )}
 
                 {/* Progress Bar */}
                 <div className="space-y-2 max-w-xl">
@@ -658,40 +739,127 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 </div>
               </div>
 
-              {/* Right: Solar/Lunar Arc Visualization */}
+              {/* Right: Living Celestial Sun/Moon Orbital Sky-Arc Visualization */}
               <div className="lg:col-span-5 flex flex-col items-center justify-center">
-                <div className="w-full max-w-[320px] rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-4">
-                  <svg viewBox="0 0 320 148" className="w-full h-auto overflow-visible" aria-hidden="true">
-                    <path
-                      d="M 40 128 A 120 104 0 0 1 280 128"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.22)"
-                      strokeWidth="2.5"
-                      strokeDasharray="5 5"
+                <div className="w-full max-w-[330px] rounded-2xl bg-black/20 border border-white/15 p-4 relative overflow-hidden">
+                  <svg viewBox="0 0 320 156" className="w-full h-auto overflow-visible" aria-hidden="true">
+                    <defs>
+                      <radialGradient id="noor-sun-corona" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.95" />
+                        <stop offset="55%" stopColor="#F59E0B" stopOpacity="0.38" />
+                        <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+                      </radialGradient>
+                      <linearGradient id="noor-celestial-arc" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor={isDaySky ? '#FDBA74' : '#7DD3FC'} stopOpacity="0.8" />
+                        <stop offset="50%" stopColor={isDaySky ? '#FDE047' : '#E0F2FE'} stopOpacity="1" />
+                        <stop offset="100%" stopColor={isDaySky ? '#F59E0B' : '#38BDF8'} stopOpacity="0.85" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Twinkling stars during night sky */}
+                    {!isDaySky && (
+                      <g fill="#E0F2FE">
+                        <circle cx="58" cy="40" r="1.4" className="noor-star-twinkle" />
+                        <circle cx="96" cy="24" r="1.1" className="noor-star-twinkle" style={{animationDelay: '0.9s'}} />
+                        <circle cx="164" cy="18" r="1.5" className="noor-star-twinkle" style={{animationDelay: '1.7s'}} />
+                        <circle cx="228" cy="28" r="1.2" className="noor-star-twinkle" style={{animationDelay: '0.4s'}} />
+                        <circle cx="266" cy="48" r="1.3" className="noor-star-twinkle" style={{animationDelay: '2.1s'}} />
+                      </g>
+                    )}
+
+                    {/* Horizon Line & Zenith Tick */}
+                    <line
+                      x1="28"
+                      y1="126"
+                      x2="292"
+                      y2="126"
+                      stroke="rgba(255,255,255,0.2)"
+                      strokeWidth="1"
                     />
+                    <line
+                      x1="160"
+                      y1="22"
+                      x2="160"
+                      y2="34"
+                      stroke="rgba(255,255,255,0.28)"
+                      strokeWidth="1.2"
+                      strokeDasharray="2 2"
+                    />
+
+                    {/* Full Sky Track */}
                     <path
-                      d="M 40 128 A 120 104 0 0 1 280 128"
+                      d="M 40 126 A 120 98 0 0 1 280 126"
                       fill="none"
-                      stroke={waqtTheme.arcStroke}
+                      stroke="rgba(255,255,255,0.2)"
+                      strokeWidth="2.2"
+                      strokeDasharray="4 5"
+                    />
+
+                    {/* Traveled Orbital Arc */}
+                    <path
+                      d="M 40 126 A 120 98 0 0 1 280 126"
+                      fill="none"
+                      stroke="url(#noor-celestial-arc)"
                       strokeWidth="3"
-                      strokeDasharray={`${Math.round(schedule.arcProgress * 353)} 400`}
+                      strokeLinecap="round"
+                      strokeDasharray={`${Math.round(celestialProgress * 344)} 400`}
                     />
-                    <circle
-                      cx={markerX}
-                      cy={markerY}
-                      r="14"
-                      fill={waqtTheme.orbHalo}
-                      className="noor-orb-pulse"
-                    />
-                    <circle cx={markerX} cy={markerY} r="9" fill={waqtTheme.orbFill} />
+
+                    {/* Horizon Anchor Dots */}
+                    <circle cx="40" cy="126" r="3.2" fill={isDaySky ? '#FDBA74' : '#7DD3FC'} />
+                    <circle cx="280" cy="126" r="3.2" fill={isDaySky ? '#F59E0B' : '#FDE68A'} />
+
+                    {/* Living Sun or Crescent Moon Celestial Body */}
+                    {isDaySky ? (
+                      <g>
+                        <circle cx={markerX} cy={markerY} r="20" fill="url(#noor-sun-corona)" />
+                        <circle
+                          cx={markerX}
+                          cy={markerY}
+                          r="13"
+                          fill={waqtTheme.orbHalo}
+                          className="noor-orb-pulse"
+                        />
+                        <circle cx={markerX} cy={markerY} r="8.5" fill="#FDE047" stroke="#FEF9C3" strokeWidth="1.5" />
+                      </g>
+                    ) : (
+                      <g>
+                        <circle
+                          cx={markerX}
+                          cy={markerY}
+                          r="16"
+                          fill="rgba(186, 230, 253, 0.25)"
+                          className="noor-orb-pulse"
+                        />
+                        <circle cx={markerX} cy={markerY} r="9" fill="#E0F2FE" />
+                        <circle cx={markerX + 3.6} cy={markerY - 2} r="7.5" fill="#0B1B2B" />
+                      </g>
+                    )}
+
+                    {/* Center Sky Telemetry */}
                     <text x="160" y="76" textAnchor="middle" fill="#ECFDF5" fontSize="13" fontWeight="600">
                       {schedule.currentPrayerNameBn}
                     </text>
                     <text x="160" y="96" textAnchor="middle" fill="#D1FAE5" fontSize="11">
-                      {toBengaliDigits(Math.round(schedule.arcProgress * 100))}% অতিবাহিত
+                      ওয়াক্ত {toBengaliDigits(Math.round(schedule.arcProgress * 100))}% অতিবাহিত
+                    </text>
+
+                    {/* Horizon Labels */}
+                    <text x="40" y="144" textAnchor="middle" fill="rgba(236,253,245,0.75)" fontSize="10">
+                      {isDaySky
+                        ? `সূর্যোদয় ${formatShortTimeBn(schedule.sunrise, use24Hour, city.timeZone)}`
+                        : `মাগরিব ${formatShortTimeBn(schedule.maghrib, use24Hour, city.timeZone)}`}
+                    </text>
+                    <text x="160" y="144" textAnchor="middle" fill="rgba(236,253,245,0.65)" fontSize="9.5">
+                      {isDaySky ? 'দ্বিপ্রহর' : 'অর্ধরাত্রি'}
+                    </text>
+                    <text x="280" y="144" textAnchor="middle" fill="rgba(236,253,245,0.75)" fontSize="10">
+                      {isDaySky
+                        ? `সূর্যাস্ত ${formatShortTimeBn(schedule.maghrib, use24Hour, city.timeZone)}`
+                        : `সূর্যোদয় ${formatShortTimeBn(schedule.sunrise, use24Hour, city.timeZone)}`}
                     </text>
                   </svg>
-                  <div className="flex items-center justify-between text-[11px] text-emerald-100/80 pt-1 border-t border-white/10 tabular-nums">
+                  <div className="flex items-center justify-between text-[11px] text-emerald-100/80 pt-1.5 mt-1 border-t border-white/10 tabular-nums">
                     <span>ইফতার: {formatShortTimeBn(schedule.iftar, use24Hour, city.timeZone)}</span>
                     <span>কিবলা: {toBengaliDigits(Math.round(schedule.qiblaBearing))}°</span>
                   </div>
@@ -708,7 +876,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                     key={item.id}
                     type="button"
                     onClick={() => onNavigate('prayers')}
-                    className={`min-h-[56px] text-left rounded-xl px-3.5 py-2.5 transition-colors border ${
+                    className={`noor-tactile-press min-h-[56px] text-left rounded-xl px-3.5 py-2.5 transition-colors border ${
                       isActive
                         ? waqtTheme.activeSlotClass
                         : 'bg-white/10 border-white/10 text-emerald-50 hover:bg-white/15'
@@ -1336,12 +1504,33 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 icon: <SunMedium className="w-5 h-5 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:rotate-12" />,
                 accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
               },
+              {
+                id: 'journal' as AppTab,
+                title: 'দোয়ার ডায়েরি ও সদকা',
+                subtitle: 'ব্যক্তিগত মুনাজাত ও দান ট্র্যাকার',
+                icon: <NotebookPen className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+              },
+              {
+                id: 'safar' as AppTab,
+                title: 'সফর ও অসুস্থের নামাজ',
+                subtitle: 'কসর-জমা ও চেয়ারে/ইশারায় নামাজ',
+                icon: <Luggage className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+              },
+              {
+                id: 'babynames' as AppTab,
+                title: 'ইসলামি শিশুদের নাম',
+                subtitle: 'অর্থসহ ছেলে ও মেয়েদের নামের অভিধান',
+                icon: <Baby className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className="group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 transition-all duration-200 text-left"
+                className="noor-tactile-press group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 transition-all duration-200 text-left"
               >
                 <span
                   className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${item.accent}`}

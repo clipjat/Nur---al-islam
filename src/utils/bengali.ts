@@ -1,7 +1,12 @@
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 
 export function toBengaliDigits(input: string | number): string {
   return String(input).replace(/\d/g, (d) => BENGALI_DIGITS[Number(d)] ?? d);
+}
+
+export function toArabicDigits(input: string | number): string {
+  return String(input).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)] ?? d);
 }
 
 const BN_MONTHS = [

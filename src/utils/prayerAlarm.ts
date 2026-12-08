@@ -158,11 +158,41 @@ export async function playPrayerAlarmSound(soundType: AlarmSoundType): Promise<b
 
 export function showBrowserPrayerNotification(title: string, body: string): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission === 'granted') {
+  if (Notification.permission !== 'granted') return;
+
+  const showFallback = () => {
     try {
-      new Notification(title, {body});
+      new Notification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-notif-badge.png',
+        tag: 'noor-prayer-alarm',
+      });
     } catch {
       // Ignore notification errors in restricted contexts
     }
+  };
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg?.showNotification) {
+          return reg.showNotification(title, {
+            body,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-notif-badge.png',
+            tag: 'noor-prayer-alarm',
+          });
+        }
+        showFallback();
+        return undefined;
+      })
+      .catch(() => {
+        showFallback();
+      });
+    return;
   }
+
+  showFallback();
 }

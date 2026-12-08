@@ -389,6 +389,8 @@ jobs:
               "import android.content.Context;",
               "import android.content.Intent;",
               "import android.content.SharedPreferences;",
+              "import android.graphics.Bitmap;",
+              "import android.graphics.BitmapFactory;",
               "import android.os.Build;",
               "import android.widget.RemoteViews;",
               "import androidx.core.app.NotificationCompat;",
@@ -505,8 +507,17 @@ jobs:
               "            + \" | মাগরিব \" + findTimeById(prefs, \"maghrib\")",
               "            + \" | ইশা \" + findTimeById(prefs, \"isha\");",
               "",
+              "        Bitmap notifLogo = null;",
+              "        try {",
+              "            notifLogo = BitmapFactory.decodeResource(context.getResources(), R.drawable.noor_notif_logo);",
+              "            if (notifLogo == null) {",
+              "                notifLogo = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);",
+              "            }",
+              "        } catch (Throwable ignored) {}",
+              "",
               "        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)",
-              "            .setSmallIcon(R.drawable.ic_noor_player)",
+              "            .setSmallIcon(R.drawable.ic_noor_notif)",
+              "            .setColor(0xFF065F46)",
               "            .setContentTitle(\"পরবর্তী: \" + resolved[0] + \" (\" + resolved[1] + \") · \" + city)",
               "            .setContentText(line)",
               "            .setStyle(new NotificationCompat.BigTextStyle().bigText(line))",
@@ -516,6 +527,9 @@ jobs:
               "            .setPriority(NotificationCompat.PRIORITY_LOW)",
               "            .setCategory(NotificationCompat.CATEGORY_STATUS)",
               "            .setContentIntent(getLaunchPendingIntent(context));",
+              "        if (notifLogo != null) {",
+              "            builder.setLargeIcon(notifLogo);",
+              "        }",
               "",
               "        Notification notif = builder.build();",
               "        try {",
@@ -958,7 +972,12 @@ jobs:
               "            if (!ttsCacheDir.exists()) ttsCacheDir.mkdirs();",
               "        } catch (Throwable ignored) {}",
               "        try { audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE); } catch (Throwable ignored) {}",
-              "        try { largeIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher); } catch (Throwable ignored) { largeIcon = null; }",
+              "        try {",
+              "            largeIcon = BitmapFactory.decodeResource(getResources(), R.drawable.noor_notif_logo);",
+              "            if (largeIcon == null) {",
+              "                largeIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);",
+              "            }",
+              "        } catch (Throwable ignored) { largeIcon = null; }",
               "",
               "        try {",
               "            mediaSession = new MediaSessionCompat(this, \"NoorQuranPlayer\");",
@@ -1036,11 +1055,13 @@ jobs:
               "        try {",
               "            createNotificationChannel();",
               "            NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)",
-              "                .setSmallIcon(R.drawable.ic_noor_player)",
+              "                .setSmallIcon(R.drawable.ic_noor_notif)",
+              "                .setColor(0xFF065F46)",
               "                .setContentTitle(surahNameBn != null && !surahNameBn.isEmpty() ? (\"সূরা \" + surahNameBn) : \"Nur - al islam Player\")",
               "                .setContentText(\"কুরআন তিলাওয়াত প্রস্তুত হচ্ছে...\")",
               "                .setOnlyAlertOnce(true)",
               "                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);",
+              "            if (largeIcon != null) b.setLargeIcon(largeIcon);",
               "            startForegroundWithCompat(b.build());",
               "        } catch (Throwable ignored) {}",
               "    }",
@@ -1925,7 +1946,8 @@ jobs:
               "            }",
               "",
               "            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)",
-              "                .setSmallIcon(R.drawable.ic_noor_player)",
+              "                .setSmallIcon(R.drawable.ic_noor_notif)",
+              "                .setColor(0xFF065F46)",
               "                .setLargeIcon(largeIcon)",
               "                .setContentTitle(title)",
               "                .setContentText(subtitle)",
@@ -2606,19 +2628,38 @@ jobs:
           fi
           SRC_ICON="public/pwa-512x512.png"
           MASK_ICON="public/pwa-maskable-512x512.png"
+          BADGE_ICON="public/pwa-notif-badge.png"
           RES_DIR="android/app/src/main/res"
-          set -- "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"
+          set -- "mdpi:48:108:24" "hdpi:72:162:36" "xhdpi:96:216:48" "xxhdpi:144:324:72" "xxxhdpi:192:432:96"
           for entry in "$@"; do
             density="${entry%%:*}"
             rest="${entry#*:}"
             size="${rest%%:*}"
-            fg_size="${rest#*:}"
+            rest2="${rest#*:}"
+            fg_size="${rest2%%:*}"
+            notif_size="${rest2#*:}"
             dir="$RES_DIR/mipmap-$density"
             mkdir -p "$dir"
             convert "$SRC_ICON" -resize "${size}x${size}!" "$dir/ic_launcher.png"
             convert "$SRC_ICON" -resize "${size}x${size}!" \( +clone -threshold -1 -negate -fill white -draw "circle $((size/2)),$((size/2)) $((size/2)),0" \) -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
             convert "$MASK_ICON" -resize "${fg_size}x${fg_size}!" "$dir/ic_launcher_foreground.png"
+
+            ddir="$RES_DIR/drawable-$density"
+            mkdir -p "$ddir"
+            if [ -f "$BADGE_ICON" ]; then
+              convert "$BADGE_ICON" -resize "${notif_size}x${notif_size}!" PNG32:"$ddir/ic_noor_notif.png"
+            else
+              cp "$RES_DIR/drawable/ic_noor_player.xml" "$ddir/ic_noor_notif.xml" || true
+            fi
           done
+          mkdir -p "$RES_DIR/drawable" "$RES_DIR/drawable-xxhdpi"
+          convert "$SRC_ICON" -resize "192x192!" PNG32:"$RES_DIR/drawable/noor_notif_logo.png"
+          convert "$SRC_ICON" -resize "192x192!" PNG32:"$RES_DIR/drawable-xxhdpi/noor_notif_logo.png"
+          if [ -f "$BADGE_ICON" ]; then
+            convert "$BADGE_ICON" -resize "72x72!" PNG32:"$RES_DIR/drawable/ic_noor_notif.png"
+          else
+            cp "$RES_DIR/drawable/ic_noor_player.xml" "$RES_DIR/drawable/ic_noor_notif.xml"
+          fi
           node -e '
             const fs = require("fs");
             const path = require("path");
@@ -2628,6 +2669,10 @@ jobs:
             fs.writeFileSync(
               path.join(resDir, "values/ic_launcher_background.xml"),
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#064E3B</color>\n</resources>\n"
+            );
+            fs.writeFileSync(
+              path.join(resDir, "values/noor_notif_colors.xml"),
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"noor_notif_accent\">#065F46</color>\n</resources>\n"
             );
             const adaptiveXml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <background android:drawable=\"@color/ic_launcher_background\"/>\n    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\"/>\n</adaptive-icon>\n";
             fs.writeFileSync(path.join(resDir, "mipmap-anydpi-v26/ic_launcher.xml"), adaptiveXml);
@@ -2658,6 +2703,9 @@ jobs:
             }
             if (!xml.includes("RECEIVE_BOOT_COMPLETED")) {
               xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />`);
+            }
+            if (!xml.includes("com.google.firebase.messaging.default_notification_icon")) {
+              xml = xml.replace("</application>", `    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_noor_notif"/>\n    <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/noor_notif_accent"/>\n    </application>`);
             }
             if (!xml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
               xml = xml.replace("</application>", `    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}"/>\n    </application>`);

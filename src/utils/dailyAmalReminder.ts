@@ -436,6 +436,9 @@ export async function syncNativeDailyAmalSchedule(
         title: payload.title,
         body: payload.body,
         channelId: 'noor_daily_amal',
+        smallIcon: 'ic_noor_notif',
+        largeIcon: 'noor_notif_logo',
+        iconColor: '#065F46',
         schedule: {at: resolvedTime.date, allowWhileIdle: true},
         extra: {
           targetTab: payload.targetTab,
@@ -482,6 +485,9 @@ export async function showImmediateNotification(
             title,
             body,
             channelId: 'noor_daily_amal',
+            smallIcon: 'ic_noor_notif',
+            largeIcon: 'noor_notif_logo',
+            iconColor: '#065F46',
             schedule: {at: new Date(Date.now() + 1500)},
             extra: extra || {targetTab: 'duas'},
           },
@@ -504,7 +510,7 @@ export async function showImmediateNotification(
         await reg.showNotification(title, {
           body,
           icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          badge: '/pwa-notif-badge.png',
           tag: 'noor-daily-amal',
         });
         return true;
@@ -513,6 +519,7 @@ export async function showImmediateNotification(
     new Notification(title, {
       body,
       icon: '/pwa-192x192.png',
+      badge: '/pwa-notif-badge.png',
     });
     return true;
   } catch {

@@ -1,6 +1,7 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {APIProvider} from '@vis.gl/react-google-maps';
 import {
+  Baby,
   Bell,
   BookMarked,
   BookOpen,
@@ -18,10 +19,12 @@ import {
   ListChecks,
   Loader2,
   LogOut,
+  Luggage,
   MapPin,
   Menu,
   Milestone,
   Moon,
+  NotebookPen,
   RotateCw,
   Scale,
   Search,
@@ -108,6 +111,21 @@ const TasbihView = lazy(() =>
 );
 const ZakatView = lazy(() =>
   import('./components/ZakatView').then((m) => ({default: m.ZakatView}))
+);
+const PersonalDuaAndSadaqahView = lazy(() =>
+  import('./components/PersonalDuaAndSadaqahView').then((m) => ({
+    default: m.PersonalDuaAndSadaqahView,
+  }))
+);
+const SafarPrayerView = lazy(() =>
+  import('./components/SafarPrayerView').then((m) => ({
+    default: m.SafarPrayerView,
+  }))
+);
+const BabyNamesView = lazy(() =>
+  import('./components/BabyNamesView').then((m) => ({
+    default: m.BabyNamesView,
+  }))
 );
 import {
   AlarmSoundType,
@@ -1309,6 +1327,9 @@ export default function App() {
     {id: 'ramadan', label: 'রমজান ক্যালেন্ডার', icon: <CalendarDays className="w-4 h-4" />},
     {id: 'zakat', label: 'যাকাত ক্যালকুলেটর', icon: <Coins className="w-4 h-4" />},
     {id: 'mosques', label: 'স্থানীয় মসজিদ', icon: <MapPin className="w-4 h-4" />},
+    {id: 'journal', label: 'দোয়ার ডায়েরি ও সদকা', icon: <NotebookPen className="w-4 h-4" />},
+    {id: 'safar', label: 'সফর ও অসুস্থের নামাজ', icon: <Luggage className="w-4 h-4" />},
+    {id: 'babynames', label: 'ইসলামি শিশুদের নাম', icon: <Baby className="w-4 h-4" />},
     {id: 'privacy', label: 'গোপনীয়তা ও শর্তাবলি', icon: <ShieldCheck className="w-4 h-4" />},
   ];
 
@@ -1746,6 +1767,21 @@ export default function App() {
                   onSelectCustomCity={handleSelectCustomCity}
                   isLocating={isLocating}
                   locationAccuracyM={locationAccuracyM}
+                />
+              )}
+
+              {activeTab === 'journal' && (
+                <PersonalDuaAndSadaqahView timeZone={currentCity.timeZone} />
+              )}
+
+              {activeTab === 'safar' && (
+                <SafarPrayerView initialMazhab={prefs.mazhab} />
+              )}
+
+              {activeTab === 'babynames' && (
+                <BabyNamesView
+                  initialSearchQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
                 />
               )}
 

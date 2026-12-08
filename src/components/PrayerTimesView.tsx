@@ -1,7 +1,9 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   Bell,
   BellOff,
+  CheckCircle2,
   Clock,
   LayoutGrid,
   MapPin,
@@ -38,6 +40,7 @@ import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
 import {
   CALCULATION_METHODS,
   PRESET_CITIES,
+  evaluateLiveMakruhStatus,
   getNextSevenDaysSchedule,
 } from '../utils/prayerTimes';
 import {getDateKeyForTimeZone} from '../utils/dailyAmalReminder';
@@ -118,6 +121,11 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
     setIsPinningWidget(false);
     setWidgetNotice(res.message);
   };
+
+  const makruhStatus = useMemo(
+    () => evaluateLiveMakruhStatus(schedule, now),
+    [schedule, now]
+  );
 
   const extraTimes = [
     {label: 'সাহরীর শেষ সময়', time: formatShortTimeBn(schedule.sehriEnd, use24Hour, city.timeZone), icon: Moon},
@@ -319,6 +327,90 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
               );
             })}
           </div>
+        </div>
+      </div>
+
+      {/* Live Forbidden / Makruh Prayer Windows Card */}
+      <div
+        className={`rounded-2xl border p-5 space-y-4 ${
+          makruhStatus.activeWindow
+            ? 'border-amber-400 dark:border-amber-700 bg-amber-50/75 dark:bg-amber-950/25'
+            : 'border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19]'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                makruhStatus.activeWindow
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {makruhStatus.activeWindow ? (
+                <AlertTriangle className="w-5 h-5" />
+              ) : (
+                <CheckCircle2 className="w-5 h-5" />
+              )}
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                {makruhStatus.activeWindow
+                  ? `সতর্কতা: এখন ${makruhStatus.activeWindow.titleBn} চলছে`
+                  : 'নামাজের নিষিদ্ধ ও মাকরূহ ওয়াক্ত'}
+              </h2>
+              <p className="text-xs text-stone-600 dark:text-stone-300 mt-0.5">
+                {makruhStatus.activeWindow
+                  ? makruhStatus.activeWindow.noteBn
+                  : makruhStatus.isAfterFajrMakruh
+                    ? 'এখন ফজরের পর সূর্যোদয় পর্যন্ত শুধু নফল নামাজ পড়া মাকরূহ (কাযা ও ফরজ নয়)।'
+                    : makruhStatus.isAfterAsrMakruh
+                      ? 'এখন আসরের পর সূর্যাস্তের আগ পর্যন্ত নফল নামাজ পড়া মাকরূহ।'
+                      : 'বর্তমানে কোনো নিষিদ্ধ ওয়াক্ত চলছে না — ফরজ, কাযা ও নফল পড়া বৈধ।'}
+              </p>
+            </div>
+          </div>
+
+          {makruhStatus.activeWindow && (
+            <div className="rounded-xl bg-amber-900 text-amber-50 px-3.5 py-2 text-xs font-semibold font-mono-nums tabular-nums shrink-0">
+              শেষ হতে বাকি:{' '}
+              <LiveCountdownText targetTimeMs={makruhStatus.activeWindow.end.getTime()} />
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {makruhStatus.allWindows.map((win) => {
+            const isNow = makruhStatus.activeWindow?.id === win.id;
+            return (
+              <div
+                key={win.id}
+                className={`rounded-xl border p-3.5 space-y-1.5 ${
+                  isNow
+                    ? 'border-amber-500 bg-white dark:bg-[#121C19]'
+                    : 'border-stone-200/80 dark:border-emerald-950/60 bg-stone-50/75 dark:bg-[#0F1815]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                    {win.titleBn}
+                  </p>
+                  {isNow && (
+                    <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                      চলমান
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                  {formatShortTimeBn(win.start, use24Hour, city.timeZone)} –{' '}
+                  {formatShortTimeBn(win.end, use24Hour, city.timeZone)}
+                </p>
+                <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
+                  {win.noteBn}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
 

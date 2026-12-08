@@ -12,6 +12,8 @@ import {
   CalculationMethodKey,
   CityLocation,
   ComputedPrayerSchedule,
+  LiveMakruhStatus,
+  MakruhWindowInfo,
   MazhabType,
   PrayerTimeItem,
 } from '../types/islamic';
@@ -343,3 +345,83 @@ export function generateRamadanSchedule(
   }
   return rows;
 }
+
+export function getForbiddenPrayerWindows(
+  schedule: ComputedPrayerSchedule
+): MakruhWindowInfo[] {
+  const sunriseStart = schedule.sunrise;
+  const sunriseEnd = new Date(schedule.sunrise.getTime() + 15 * 60000);
+
+  const zawalStart = new Date(schedule.dhuhr.getTime() - 10 * 60000);
+  const zawalEnd = schedule.dhuhr;
+
+  const sunsetStart = new Date(schedule.maghrib.getTime() - 15 * 60000);
+  const sunsetEnd = schedule.maghrib;
+
+  return [
+    {
+      id: 'sunrise',
+      titleBn: 'সূর্যোদয়ের নিষিদ্ধ ওয়াক্ত',
+      start: sunriseStart,
+      end: sunriseEnd,
+      noteBn:
+        'সূর্য সম্পূর্ণ উদিত না হওয়া পর্যন্ত (প্রায় ১৫ মিনিট) সব ধরনের নফল ও কাযা নামাজ পড়া হারাম/নিষিদ্ধ।',
+    },
+    {
+      id: 'zawal',
+      titleBn: 'ঠিক দ্বিপ্রহর (যাওয়াল)',
+      start: zawalStart,
+      end: zawalEnd,
+      noteBn:
+        'যোহরের ঠিক আগে সূর্য মধ্যাকাশে স্থির থাকা অবস্থায় (~১০ মিনিট) যেকোনো নামাজ পড়া নিষিদ্ধ।',
+    },
+    {
+      id: 'sunset',
+      titleBn: 'সূর্যাস্তের পূর্বের মাকরূহ-তাহরীমি ওয়াক্ত',
+      start: sunsetStart,
+      end: sunsetEnd,
+      noteBn:
+        'সূর্য হলুদ ও ম্লান হয়ে ডোবার আগমুহূর্তে (মাগরিবের পূর্বের ১৫ মিনিট) নফল বা কাযা নিষিদ্ধ। তবে শুধু ঐ দিনের আসরের ফরজ বাকি থাকলে তা পড়া যাবে।',
+    },
+  ];
+}
+
+export function evaluateLiveMakruhStatus(
+  schedule: ComputedPrayerSchedule,
+  now: Date
+): LiveMakruhStatus {
+  const allWindows = getForbiddenPrayerWindows(schedule);
+  const nowMs = now.getTime();
+
+  const activeWindow =
+    allWindows.find((w) => nowMs >= w.start.getTime() && nowMs < w.end.getTime()) || null;
+
+  const activeRemainingMs = activeWindow
+    ? Math.max(0, activeWindow.end.getTime() - nowMs)
+    : 0;
+
+  const isAfterFajrMakruh =
+    !activeWindow && nowMs >= schedule.fajr.getTime() && nowMs < schedule.sunrise.getTime();
+
+  const sunsetWindowStartMs = schedule.maghrib.getTime() - 15 * 60000;
+  const isAfterAsrMakruh =
+    !activeWindow && nowMs >= schedule.asr.getTime() && nowMs < sunsetWindowStartMs;
+
+  const nextForbiddenWindow =
+    allWindows.find((w) => w.start.getTime() > nowMs) || null;
+
+  const minutesUntilNextForbidden = nextForbiddenWindow
+    ? Math.max(1, Math.ceil((nextForbiddenWindow.start.getTime() - nowMs) / 60000))
+    : null;
+
+  return {
+    activeWindow,
+    activeRemainingMs,
+    isAfterFajrMakruh,
+    isAfterAsrMakruh,
+    nextForbiddenWindow,
+    minutesUntilNextForbidden,
+    allWindows,
+  };
+}
+

@@ -17,6 +17,7 @@ interface QuranAyahCardProps {
   verse: SurahVerse;
   surahNameBn: string;
   fontSize: number;
+  arabicFontClass?: string;
   showTransliteration: boolean;
   tajweedSegments?: TajweedSegment[];
   isResumePoint: boolean;
@@ -43,6 +44,7 @@ export const QuranAyahCard: React.FC<QuranAyahCardProps> = React.memo(
     verse,
     surahNameBn,
     fontSize,
+    arabicFontClass = 'font-arabic',
     showTransliteration,
     tajweedSegments,
     isResumePoint,
@@ -149,7 +151,7 @@ export const QuranAyahCard: React.FC<QuranAyahCardProps> = React.memo(
 
         <p
           dir="rtl"
-          className="font-arabic text-right text-stone-900 dark:text-stone-100 leading-[2.2]"
+          className={`${arabicFontClass} text-right text-stone-900 dark:text-stone-100 leading-[2.2]`}
           style={{fontSize: `${fontSize}px`}}
         >
           {tajweedSegments
