@@ -1,3 +1,5 @@
+import {EXTENDED_ISLAMIC_QUIZ_QUESTIONS} from './islamicQuizExtended';
+
 export type QuizCategory =
   | 'কুরআন ও তাফসীর'
   | 'সীরাত ও নবীগণ'
@@ -717,6 +719,7 @@ export const ISLAMIC_QUIZ_QUESTIONS: QuizQuestion[] = [
     correctIndex: 1,
     explanation: 'নবুওয়াতের ৬ষ্ঠ বছরে হযরত উমর (রা.) ইসলাম গ্রহণ করলে মুসলিমদের শক্তি বৃদ্ধি পায় এবং কাবা প্রাঙ্গণে প্রকাশ্যে নামাজ শুরু হয়।',
   },
+  ...EXTENDED_ISLAMIC_QUIZ_QUESTIONS,
 ];
 
 export const HADITH_COLLECTION: HadithCollectionItem[] = [

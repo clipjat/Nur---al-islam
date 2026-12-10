@@ -73,7 +73,7 @@ const HADITH_GRADES: ('সকল মান' | HadithGrade)[] = [
 ];
 
 type QuizCategoryFilter = 'সকল বিষয়' | QuizCategory;
-type QuizRoundMode = 'quick10' | 'full';
+type QuizRoundMode = 'quick10' | 'quick25' | 'full';
 type QuizChallengeMode = 'standard' | 'timed';
 type LeaderboardSortMode = 'top' | 'recent';
 
@@ -192,7 +192,13 @@ function buildQuizDeck(
       ? ISLAMIC_QUIZ_QUESTIONS
       : ISLAMIC_QUIZ_QUESTIONS.filter((q) => q.category === category);
   const shuffled = shuffleQuestions(pool);
-  return mode === 'quick10' ? shuffled.slice(0, Math.min(10, shuffled.length)) : shuffled;
+  if (mode === 'quick10') {
+    return shuffled.slice(0, Math.min(10, shuffled.length));
+  }
+  if (mode === 'quick25') {
+    return shuffled.slice(0, Math.min(25, shuffled.length));
+  }
+  return shuffled;
 }
 
 interface QuizAndHadithViewProps {
@@ -848,6 +854,18 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => startNewRound(quizCategory, 'quick25', challengeMode)}
+                  className={`min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                    roundMode === 'quick25'
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  <Shuffle className="w-3 h-3" />
+                  <span>২৫টি র‍্যান্ডম</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => startNewRound(quizCategory, 'full', challengeMode)}
                   className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                     roundMode === 'full'
@@ -1243,7 +1261,12 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                             )}
                           </p>
                           <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate tabular-nums">
-                            {entry.category} · {entry.mode === 'quick10' ? '১০টি র‍্যান্ডম' : 'সব প্রশ্ন'}
+                            {entry.category} ·{' '}
+                            {entry.mode === 'quick10'
+                              ? '১০টি র‍্যান্ডম'
+                              : entry.mode === 'quick25'
+                                ? '২৫টি র‍্যান্ডম'
+                                : 'সব প্রশ্ন'}
                             {entry.timedChallenge ? ' · ৩০ সে. চ্যালেঞ্জ' : ''} · {formatSessionDateBn(entry.completedAt)}
                           </p>
                         </div>
