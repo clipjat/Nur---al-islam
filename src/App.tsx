@@ -269,6 +269,7 @@ function getTodayKey(d: Date, timeZone?: string): string {
 
 type NavSubTab =
   | 'quiz'
+  | 'quiz-seerah'
   | 'hadith'
   | 'salah-duas'
   | 'salah-rules'
@@ -1725,6 +1726,9 @@ export default function App() {
               {activeTab === 'quizhadith' && (
                 <QuizAndHadithView
                   initialSubTab={tabInitialSubTab === 'hadith' ? 'hadith' : undefined}
+                  initialQuizCategory={
+                    tabInitialSubTab === 'quiz-seerah' ? 'সীরাত ও নবীগণ' : undefined
+                  }
                   initialHadithQuery={tabInitialSearchQuery}
                   onShareCard={handleShareCard}
                 />
@@ -1747,7 +1751,13 @@ export default function App() {
 
               {activeTab === 'faraid' && <FaraidCalculatorView />}
 
-              {activeTab === 'seerah' && <SeerahAndProphetsView />}
+              {activeTab === 'seerah' && (
+                <SeerahAndProphetsView
+                  onOpenSurah={(surahId) => handleNavigate('quran', {surahId})}
+                  onOpenSeerahQuiz={() => handleNavigate('quizhadith', {subTab: 'quiz-seerah'})}
+                  onShareCard={handleShareCard}
+                />
+              )}
 
               {activeTab === 'masail' && (
                 <MasailView initialSearchQuery={tabInitialSearchQuery} />

@@ -45,7 +45,11 @@ import {
 import {
   MASAIL_COLLECTION,
   PROPHETS_BIO,
+  PROPHET_FAMILY_MEMBERS,
+  SAHABA_PROFILES,
+  SEERAH_HISTORICAL_PLACES,
   SEERAH_TIMELINE,
+  SHAMAYEL_PROPHET_TRAITS,
 } from '../data/seerahAndMasailData';
 import {setNativeBannerSuppressedForModal} from '../services/adMobService';
 import {AppTab} from '../types/islamic';
@@ -659,7 +663,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     for (const s of SEERAH_TIMELINE) {
       if (
         s.titleBn.toLowerCase().includes(q) ||
-        s.summaryBn.toLowerCase().includes(q)
+        s.summaryBn.toLowerCase().includes(q) ||
+        s.era.toLowerCase().includes(q) ||
+        s.locationBn.toLowerCase().includes(q) ||
+        s.lessonBn.toLowerCase().includes(q)
       ) {
         items.push({
           id: `seerah-${s.id}`,
@@ -676,8 +683,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     for (const p of PROPHETS_BIO) {
       if (
         p.nameBn.toLowerCase().includes(q) ||
+        p.nameAr.toLowerCase().includes(q) ||
         p.titleBn.toLowerCase().includes(q) ||
-        p.summaryBn.toLowerCase().includes(q)
+        p.summaryBn.toLowerCase().includes(q) ||
+        p.communityBn.toLowerCase().includes(q) ||
+        p.eraBn.toLowerCase().includes(q) ||
+        p.miraclesBn.some((m) => m.toLowerCase().includes(q)) ||
+        p.detailedStoryBn.some((para) => para.toLowerCase().includes(q))
       ) {
         items.push({
           id: `prophet-${p.id}`,
@@ -687,6 +699,77 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           subtitle: `${p.titleBn} · ${p.quranRef}`,
           tab: 'seerah',
           icon: <Milestone className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const trait of SHAMAYEL_PROPHET_TRAITS) {
+      if (
+        trait.titleBn.toLowerCase().includes(q) ||
+        trait.descriptionBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `shamayel-${trait.id}`,
+          group: 'knowledge',
+          badge: 'শামায়েলে নবী (সা.)',
+          title: trait.titleBn,
+          subtitle: trait.descriptionBn.slice(0, 85) + (trait.descriptionBn.length > 85 ? '...' : ''),
+          tab: 'seerah',
+          icon: <Sparkles className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const member of PROPHET_FAMILY_MEMBERS) {
+      if (
+        member.nameBn.toLowerCase().includes(q) ||
+        member.relationBn.toLowerCase().includes(q) ||
+        member.highlightBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `prophet-family-${member.id}`,
+          group: 'knowledge',
+          badge: 'আহলে বাইত ও পরিবার',
+          title: member.nameBn,
+          subtitle: `${member.relationBn} · ${member.highlightBn.slice(0, 70)}`,
+          tab: 'seerah',
+          icon: <Heart className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const sahabi of SAHABA_PROFILES) {
+      if (
+        sahabi.nameBn.toLowerCase().includes(q) ||
+        sahabi.titleBn.toLowerCase().includes(q) ||
+        sahabi.summaryBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `sahaba-${sahabi.id}`,
+          group: 'knowledge',
+          badge: 'বিশিষ্ট সাহাবী',
+          title: sahabi.nameBn,
+          subtitle: `${sahabi.titleBn} · ${sahabi.eraNoteBn}`,
+          tab: 'seerah',
+          icon: <Milestone className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const place of SEERAH_HISTORICAL_PLACES) {
+      if (
+        place.nameBn.toLowerCase().includes(q) ||
+        place.regionBn.toLowerCase().includes(q) ||
+        place.significanceBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `seerah-place-${place.id}`,
+          group: 'knowledge',
+          badge: 'ঐতিহাসিক স্থান',
+          title: place.nameBn,
+          subtitle: `${place.regionBn} · ${place.significanceBn.slice(0, 75)}`,
+          tab: 'seerah',
+          icon: <MapPin className="w-4 h-4" />,
         });
       }
     }

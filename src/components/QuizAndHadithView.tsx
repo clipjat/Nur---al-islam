@@ -197,6 +197,7 @@ function buildQuizDeck(
 
 interface QuizAndHadithViewProps {
   initialSubTab?: 'quiz' | 'hadith';
+  initialQuizCategory?: QuizCategoryFilter;
   initialHadithQuery?: string;
   onShareCard?: (payload: ShareCardPayload) => void;
 }
@@ -214,16 +215,21 @@ function loadStringArrayFromStorage(key: string): string[] {
 
 export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
   initialSubTab,
+  initialQuizCategory,
   initialHadithQuery,
   onShareCard,
 }) => {
   const [subTab, setSubTab] = useState<'quiz' | 'hadith'>(() => initialSubTab || 'quiz');
 
   // Quiz state
-  const [quizCategory, setQuizCategory] = useState<QuizCategoryFilter>('সকল বিষয়');
+  const [quizCategory, setQuizCategory] = useState<QuizCategoryFilter>(
+    () => initialQuizCategory || 'সকল বিষয়'
+  );
   const [roundMode, setRoundMode] = useState<QuizRoundMode>('quick10');
   const [challengeMode, setChallengeMode] = useState<QuizChallengeMode>('standard');
-  const [deck, setDeck] = useState<QuizQuestion[]>(() => buildQuizDeck('সকল বিষয়', 'quick10'));
+  const [deck, setDeck] = useState<QuizQuestion[]>(() =>
+    buildQuizDeck(initialQuizCategory || 'সকল বিষয়', 'quick10')
+  );
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState<number>(TIMED_SECONDS);
@@ -284,6 +290,21 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
     if (initialSubTab) {
       setSubTab(initialSubTab);
     }
+    if (initialQuizCategory) {
+      setSubTab('quiz');
+      setQuizCategory(initialQuizCategory);
+      setDeck(buildQuizDeck(initialQuizCategory, 'quick10'));
+      setCurrentIdx(0);
+      setSelectedIdx(null);
+      setTimeLeft(TIMED_SECONDS);
+      setScore(0);
+      setStreak(0);
+      setRoundMaxStreak(0);
+      setRoundAnswers([]);
+      setShowReview(false);
+      setFinished(false);
+      setLastSavedEntryId(null);
+    }
     if (initialHadithQuery) {
       setSubTab('hadith');
       setHadithCategory('সকল');
@@ -292,7 +313,7 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
       setOnlyBookmarkedHadiths(false);
       setHadithQuery(initialHadithQuery);
     }
-  }, [initialSubTab, initialHadithQuery]);
+  }, [initialSubTab, initialQuizCategory, initialHadithQuery]);
 
   const currentQuestion = deck[currentIdx] || deck[0];
 
