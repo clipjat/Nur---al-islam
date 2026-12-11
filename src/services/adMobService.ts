@@ -1435,8 +1435,10 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
     }
   }
 
-  markAppOpenAdShown();
-  onWebFallback();
+  if (!isNativeAdMobAvailable()) {
+    markAppOpenAdShown();
+    onWebFallback();
+  }
 }
 
 export async function testNativeAppOpenNow(): Promise<{ok: boolean; message: string}> {
@@ -1710,6 +1712,8 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
     }
   }
 
-  markInterstitialAdShown();
-  onWebFallback();
+  if (!isNativeAdMobAvailable()) {
+    markInterstitialAdShown();
+    onWebFallback();
+  }
 }

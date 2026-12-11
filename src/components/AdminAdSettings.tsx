@@ -1254,7 +1254,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                   onChange={(e) => setEnableWebFallbackCreative(e.target.checked)}
                   className="w-4 h-4 accent-emerald-700"
                 />
-                <span>ওয়েব ও ফলব্যাকে নিজস্ব প্রোমো ব্যানার দেখান (AdSense না থাকলে / ইনলাইনে)</span>
+                <span>ওয়েব ব্রাউজারে নিজস্ব প্রোমো ব্যানার দেখান (শুধু ওয়েবে, AdSense না থাকলে — APK-তে দেখানো হবে না)</span>
               </label>
 
               {enableWebFallbackCreative && (

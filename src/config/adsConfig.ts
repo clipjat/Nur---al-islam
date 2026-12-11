@@ -127,7 +127,7 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
   enabled: true,
   useTestIds: !HAS_PROD_ADMOB,
   primaryNetwork: 'admob',
-  enableWebFallbackCreative: true,
+  enableWebFallbackCreative: false,
 
   adMob: {
     appId: HAS_PROD_ADMOB ? PRODUCTION_ADMOB_IDS.appId : GOOGLE_ADMOB_TEST_IDS.appId,
@@ -179,18 +179,7 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
     interstitialCloseDelaySeconds: 4,
   },
 
-  fallbackCreatives: [
-    {
-      id: 'noor-promo-1',
-      sponsorName: 'নূর পাবলিকেশনস ও সাদাকা ফাউন্ডেশন',
-      headline: 'বিশুদ্ধ বাংলা অনুবাদসহ কুরআন ও সীরাত গ্রন্থ সংগ্রহ করুন',
-      description:
-        'দৈনন্দিন মাসনূন দোয়া, সীরাতুন্নবী (সা.) এবং এতিম ও অসহায় শিশুদের শিক্ষা সহায়তায় অংশগ্রহণ করুন।',
-      ctaLabel: 'বিস্তারিত জানুন',
-      targetUrl: 'https://quran.com',
-      bannerImageUrl: '/src/assets/images/quran_emerald_banner_1795730499414.jpg',
-    },
-  ],
+  fallbackCreatives: [],
 };
 
 function sanitizeAdId(value: unknown, pattern: RegExp): string | undefined {
@@ -389,28 +378,25 @@ export function getEffectiveAdsConfig(): PublisherAdsConfig {
       ? overrides.enableWebFallbackCreative
       : PUBLISHER_ADS_CONFIG.enableWebFallbackCreative;
 
-  const baseCreative = PUBLISHER_ADS_CONFIG.fallbackCreatives[0];
-  const mergedCreative: PublisherAdCreative = {
-    ...baseCreative,
-    ...(overrides.fallbackCreative?.sponsorName
-      ? {sponsorName: overrides.fallbackCreative.sponsorName}
-      : {}),
-    ...(overrides.fallbackCreative?.headline
-      ? {headline: overrides.fallbackCreative.headline}
-      : {}),
-    ...(overrides.fallbackCreative?.description
-      ? {description: overrides.fallbackCreative.description}
-      : {}),
-    ...(overrides.fallbackCreative?.ctaLabel
-      ? {ctaLabel: overrides.fallbackCreative.ctaLabel}
-      : {}),
-    ...(overrides.fallbackCreative?.targetUrl
-      ? {targetUrl: overrides.fallbackCreative.targetUrl}
-      : {}),
-    ...(overrides.fallbackCreative?.bannerImageUrl !== undefined
-      ? {bannerImageUrl: overrides.fallbackCreative.bannerImageUrl || undefined}
-      : {}),
-  };
+  const fc = overrides.fallbackCreative;
+  const hasExplicitCreative = Boolean(
+    enableWebFallbackCreative && fc?.headline?.trim() && fc?.targetUrl?.trim()
+  );
+  const customCreatives: PublisherAdCreative[] = hasExplicitCreative
+    ? [
+        {
+          id: 'admin-custom-1',
+          sponsorName: fc?.sponsorName?.trim() || 'স্পনসরড',
+          headline: fc?.headline?.trim() || '',
+          description: fc?.description?.trim() || '',
+          ctaLabel: fc?.ctaLabel?.trim() || 'বিস্তারিত দেখুন',
+          targetUrl: fc?.targetUrl?.trim() || '',
+          ...(fc?.bannerImageUrl?.trim()
+            ? {bannerImageUrl: fc.bannerImageUrl.trim()}
+            : {}),
+        },
+      ]
+    : [];
 
   return {
     ...PUBLISHER_ADS_CONFIG,
@@ -446,7 +432,7 @@ export function getEffectiveAdsConfig(): PublisherAdsConfig {
       ...PUBLISHER_ADS_CONFIG.placements,
       ...(overrides.placements || {}),
     },
-    fallbackCreatives: [mergedCreative],
+    fallbackCreatives: customCreatives,
   };
 }
 

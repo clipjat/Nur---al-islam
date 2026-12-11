@@ -635,9 +635,9 @@ export const MaritalHarmonyView: React.FC<MaritalHarmonyViewProps> = ({
                 tab === 'foundations'
                   ? 'কুরআনের আয়াত, সাকীনাহ, ভালোবাসা বা নবীজির আদর্শ খুঁজুন...'
                   : tab === 'rights'
-                    ? 'মোহরানা, ভরণপোষণ, আনুগত্য বা গোপনীয়তা খুঁজুন...'
+                    ? 'মোহরানা, ভরণপোষণ, গর্ভাবস্থা, পৃথক কক্ষ বা গোপনীয়তা খুঁজুন...'
                     : tab === 'conflicts'
-                      ? 'রাগ নিয়ন্ত্রণ, মোবাইল আসক্তি, তালাক, সালিশ বা যৌতুক খুঁজুন...'
+                      ? 'রাগ নিয়ন্ত্রণ, প্রবাস, কর্মজীবী স্ত্রী, শাশুড়ি-বউ, তালাক বা হায়েয খুঁজুন...'
                       : 'দাম্পত্য দোয়া, উচ্চারণ বা ফজিলত খুঁজুন...'
               }
               className="w-full min-h-[44px] pl-10 pr-10 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50/70 dark:bg-[#0F1815] text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
@@ -1048,6 +1048,59 @@ export const MaritalHarmonyView: React.FC<MaritalHarmonyViewProps> = ({
             </div>
           </div>
 
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
+                ঝগড়ার মুহূর্তে ৫ মিনিটের তাৎক্ষণিক জরুরি করণীয় (SOS গাইড)
+              </h2>
+              <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                রাগ ও বিচ্ছেদ ঠেকানোর সুন্নাহ প্রোটোকল
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {[
+                {
+                  step: '০১',
+                  title: '৩ মিনিট নীরব থাকুন',
+                  detail: '‘আউযু বিল্লাহি মিনাশ শাইতানির রাজীম’ পড়ে সাথে সাথে জবাব দেওয়া থামান।',
+                },
+                {
+                  step: '০২',
+                  title: 'অবস্থান বদল ও ওজু',
+                  detail: 'দাঁড়িয়ে থাকলে বসে পড়ুন, বসে থাকলে শুয়ে পড়ুন এবং ঠান্ডা পানিতে ওজু করে নিন (আবু দাউদ: ৪৭৮২)।',
+                },
+                {
+                  step: '০৩',
+                  title: 'পুরোনো খোঁটা নয়',
+                  detail: 'রাগের মাথায় তালাক, গালি, অপমান বা দুই পরিবারের পুরোনো ভুল টেনে আনবেন না।',
+                },
+                {
+                  step: '০৪',
+                  title: 'শান্ত হয়ে কথা বলুন',
+                  detail: 'উভয়ের উত্তেজনা কমলে নির্জনে বসে নম্র ভাষায় নিজের অনুভূতি বুঝিয়ে বলুন।',
+                },
+              ].map((card) => (
+                <div
+                  key={card.step}
+                  className="rounded-xl border border-stone-200/80 dark:border-emerald-900/60 bg-stone-50/75 dark:bg-[#0F1815] p-3 space-y-1"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      ধাপ {card.step}
+                    </span>
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                      {card.title}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed">
+                    {card.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -1457,6 +1510,63 @@ export const MaritalHarmonyView: React.FC<MaritalHarmonyViewProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-3.5">
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                দূরত্ব কমে মনের বন্ধন ফিরে পাওয়ার বাস্তব পরিকল্পনা
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                সম্পর্ক পুনর্গঠন ও ভালোবাসা গভীর করার ৪ সপ্তাহের রোডম্যাপ
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {[
+                {
+                  week: 'সপ্তাহ ১',
+                  title: 'রাগ নিয়ন্ত্রণ ও নীরব ক্ষোভ দূর করা',
+                  detail:
+                    'রাগের সময় কটু কথা ও পুরোনো খোঁটা সম্পূর্ণ বন্ধ রাখুন। সপ্তাহে একদিন শান্ত পরিবেশে একে অপরের মনের জমে থাকা কষ্ট মনোযোগ দিয়ে শুনুন।',
+                },
+                {
+                  week: 'সপ্তাহ ২',
+                  title: 'কৃতজ্ঞতা, প্রশংসা ও স্ক্রিন-মুক্ত সময়',
+                  detail:
+                    'প্রতিদিন অন্তত একটি বিষয়ের জন্য ‘জাযাকাল্লাহু খাইরান’ বলে ধন্যবাদ দিন এবং রাতের ৩০ মিনিট মোবাইল দূরে রেখে নির্জনে কথা বলুন।',
+                },
+                {
+                  week: 'সপ্তাহ ৩',
+                  title: 'দুই পরিবারের ভারসাম্য ও যৌথ পরামর্শ',
+                  detail:
+                    'শশুড়বাড়ি-বাপেরবাড়ি নিয়ে তুলনা বন্ধ করুন। সংসারের খরচ, সন্তানের পড়াশোনা ও ভবিষৎ পরিকল্পনা একসাথে পরামর্শ (শূরা) করে ঠিক করুন।',
+                },
+                {
+                  week: 'সপ্তাহ ৪',
+                  title: 'ক্ষমা, ছোট উপহার ও একসাথে ইবাদত',
+                  detail:
+                    'ইগো ভুলে ক্ষমা চান, সামর্থ্যমতো ছোট উপহার বা প্রিয় খাবার আনুন এবং একসাথে দুই রাকাত নফল বা ফজর পড়ে দাম্পত্য দোয়া করুন।',
+                },
+              ].map((step) => (
+                <div
+                  key={step.week}
+                  className="rounded-xl border border-stone-200/80 dark:border-emerald-900/60 bg-stone-50/75 dark:bg-[#0F1815] p-4 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      {step.week}
+                    </span>
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 text-right">
+                      {step.title}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                    {step.detail}
+                  </p>
+                </div>
+              ))}
             </div>
           </section>
 

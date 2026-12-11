@@ -163,6 +163,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   const canRenderAdSense =
     !isNativeApp && hasValidAdSenseConfig(config.adSense.clientId, slotId);
   const placementEnabled =
+    !isNativeApp &&
     config.enabled &&
     !adFreeActive &&
     (variant === 'bottom-sticky'
@@ -386,7 +387,7 @@ export const InterstitialAdModal: React.FC<{
     hasValidAdSenseConfig(config.adSense.clientId, config.adSense.interstitialSlotId);
   const canRenderModal =
     isOpen &&
-    ((config.enabled && !adFreeActive) || forcePreview) &&
+    ((config.enabled && !adFreeActive && !isNativeApp) || forcePreview) &&
     (canRenderAdSense || forcePreview || (config.enableWebFallbackCreative && Boolean(creative)));
 
   useEffect(() => {
@@ -394,7 +395,7 @@ export const InterstitialAdModal: React.FC<{
     recordWebAdDisplay('interstitial', canRenderAdSense ? 'adsense' : 'fallback');
   }, [canRenderModal, canRenderAdSense]);
 
-  if (!isOpen || ((!config.enabled || adFreeActive) && !forcePreview)) return null;
+  if (!isOpen || ((!config.enabled || adFreeActive || isNativeApp) && !forcePreview)) return null;
 
   if (
     !canRenderAdSense &&
@@ -501,7 +502,7 @@ export const AppOpenAdModal: React.FC<{
     hasValidAdSenseConfig(config.adSense.clientId, config.adSense.appOpenSlotId);
   const canRenderModal =
     isOpen &&
-    ((config.enabled && !adFreeActive) || forcePreview) &&
+    ((config.enabled && !adFreeActive && !isNativeApp) || forcePreview) &&
     (canRenderAdSense || forcePreview || (config.enableWebFallbackCreative && Boolean(creative)));
 
   useEffect(() => {
@@ -509,7 +510,7 @@ export const AppOpenAdModal: React.FC<{
     recordWebAdDisplay('appOpen', canRenderAdSense ? 'adsense' : 'fallback');
   }, [canRenderModal, canRenderAdSense]);
 
-  if (!isOpen || ((!config.enabled || adFreeActive) && !forcePreview)) return null;
+  if (!isOpen || ((!config.enabled || adFreeActive || isNativeApp) && !forcePreview)) return null;
 
   if (
     !canRenderAdSense &&
