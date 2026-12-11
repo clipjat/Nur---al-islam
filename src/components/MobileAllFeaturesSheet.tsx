@@ -131,6 +131,10 @@ const FEATURE_META_BY_ID: Record<AppTab, FeatureVisualMeta> = {
     accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/75 dark:text-emerald-300',
     keywords: 'baby names শিশুর নাম অর্থ বালক বালিকা',
   },
+  marital: {
+    accentClass: 'bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+    keywords: 'marital husband wife family স্বামী স্ত্রী দাম্পত্য সম্পর্ক বিয়ে মোহরানা তালাক',
+  },
   privacy: {
     accentClass: 'bg-stone-100 text-stone-700 dark:bg-emerald-950/60 dark:text-stone-300',
     keywords: 'privacy terms গোপনীয়তা শর্তাবলি',

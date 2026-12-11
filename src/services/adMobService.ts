@@ -144,6 +144,22 @@ let cachedAppOpenPluginProxy: NoorAppOpenAdPlugin | null = null;
 let listenersAttached = false;
 let lastRewardedImpressionTs = 0;
 let lastRewardGrantTs = 0;
+let adFreeExpiryTimer: number | null = null;
+
+export function resolveAdsApiUrl(apiPath: string): string {
+  const base = (import.meta.env.VITE_PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (base && /^https?:\/\//i.test(base)) {
+    return `${base}${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
+  }
+  return apiPath;
+}
+
+export function canReachAdsServerApi(): boolean {
+  if (typeof window === 'undefined') return false;
+  const base = (import.meta.env.VITE_PUBLIC_API_BASE_URL || '').trim();
+  if (base && /^https?:\/\//i.test(base)) return true;
+  return !isNativeAdMobAvailable();
+}
 
 interface StoredAdAnalytics {
   version: number;
@@ -530,6 +546,22 @@ export function getAdFreeRemainingMinutes(): number {
   return secs > 0 ? Math.ceil(secs / 60) : 0;
 }
 
+export function scheduleAdFreeExpiryRefresh(): void {
+  if (typeof window === 'undefined') return;
+  if (adFreeExpiryTimer !== null) {
+    window.clearTimeout(adFreeExpiryTimer);
+    adFreeExpiryTimer = null;
+  }
+  const remainingSec = getAdFreeRemainingSeconds();
+  if (remainingSec <= 0) return;
+  const waitMs = Math.min(remainingSec * 1000 + 350, 2147483000);
+  adFreeExpiryTimer = window.setTimeout(() => {
+    adFreeExpiryTimer = null;
+    void refreshNativeBanner();
+    notifyAdsConfigUpdated();
+  }, waitMs);
+}
+
 export function grantAdFreeRewardMinutes(minutes = 15): void {
   if (typeof window === 'undefined') return;
   const now = Date.now();
@@ -553,6 +585,7 @@ export function grantAdFreeRewardMinutes(minutes = 15): void {
   } catch {
     // ignore
   }
+  scheduleAdFreeExpiryRefresh();
   void refreshNativeBanner();
   notifyAdsConfigUpdated();
 }
@@ -941,8 +974,9 @@ export async function resetAdminAdOverrides(): Promise<PublisherAdsConfig> {
 
 export async function syncAdminAdOverridesFromServer(): Promise<void> {
   if (typeof window === 'undefined') return;
+  if (!canReachAdsServerApi()) return;
   try {
-    const res = await fetch('/api/ad-settings');
+    const res = await fetch(resolveAdsApiUrl('/api/ad-settings'));
     if (!res.ok) return;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return;
@@ -950,15 +984,24 @@ export async function syncAdminAdOverridesFromServer(): Promise<void> {
     if (data.overrides) {
       const sanitized = sanitizeAdminAdOverrides(data.overrides);
       if (sanitized) {
-        localStorage.setItem(
-          ADMIN_AD_STORAGE_KEY,
-          JSON.stringify({version: 1, updatedAt: Date.now(), settings: sanitized})
-        );
+        const prevRaw = localStorage.getItem(ADMIN_AD_STORAGE_KEY);
+        const nextPayload = JSON.stringify({
+          version: 1,
+          updatedAt: Date.now(),
+          settings: sanitized,
+        });
+        localStorage.setItem(ADMIN_AD_STORAGE_KEY, nextPayload);
+        if (prevRaw !== nextPayload) {
+          initialized = false;
+          interstitialPrepared = false;
+          appOpenPrepared = false;
+          rewardedPrepared = false;
+        }
         notifyAdsConfigUpdated();
       }
     }
   } catch {
-    // Offline or standalone static/APK build without backend server
+    // Offline or standalone static/APK build without reachable backend server
   }
 }
 
@@ -1132,6 +1175,7 @@ export async function initializePublisherAds(): Promise<void> {
   const config = getEffectiveAdsConfig();
   if (typeof window === 'undefined') return;
 
+  scheduleAdFreeExpiryRefresh();
   syncWindowAdMobGlobals(config);
   if (!config.enabled) return;
   if (initialized) return;
@@ -1228,10 +1272,13 @@ export async function refreshNativeBanner(): Promise<boolean> {
     }
     nativeBannerRendered = false;
     nativeBannerHiddenForModal = false;
+    notifyAdsConfigUpdated();
     return false;
   }
 
-  return mountNativeBannerIfSupported();
+  const mounted = await mountNativeBannerIfSupported();
+  notifyAdsConfigUpdated();
+  return mounted;
 }
 
 export async function mountNativeBannerIfSupported(): Promise<boolean> {

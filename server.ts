@@ -5,7 +5,9 @@ import path from 'node:path';
 import express, {type NextFunction, type Request, type Response} from 'express';
 
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = process.cwd();
+const DATA_DIR = process.env.NOOR_DATA_DIR?.trim()
+  ? path.resolve(process.env.NOOR_DATA_DIR.trim())
+  : process.cwd();
 const CREDENTIAL_FILE = path.resolve(DATA_DIR, '.noor-admin-credential.json');
 const AD_SETTINGS_FILE = path.resolve(DATA_DIR, '.noor-admin-ads.json');
 
@@ -66,6 +68,7 @@ interface AdminAdOverridesPayload {
     description?: string;
     ctaLabel?: string;
     targetUrl?: string;
+    bannerImageUrl?: string;
   };
 }
 
@@ -206,6 +209,21 @@ function cleanUrl(val: unknown): string | undefined {
   return undefined;
 }
 
+function cleanImageUrl(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/')
+  ) {
+    return trimmed.slice(0, 500);
+  }
+  return undefined;
+}
+
 function sanitizeOverrides(raw: unknown): AdminAdOverridesPayload | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -302,12 +320,14 @@ function sanitizeOverrides(raw: unknown): AdminAdOverridesPayload | null {
     const description = cleanText(fc.description, 260);
     const ctaLabel = cleanText(fc.ctaLabel, 40);
     const targetUrl = cleanUrl(fc.targetUrl);
+    const bannerImageUrl = cleanImageUrl(fc.bannerImageUrl);
     result.fallbackCreative = {
       ...(sponsorName !== undefined ? {sponsorName} : {}),
       ...(headline !== undefined ? {headline} : {}),
       ...(description !== undefined ? {description} : {}),
       ...(ctaLabel !== undefined ? {ctaLabel} : {}),
       ...(targetUrl !== undefined ? {targetUrl} : {}),
+      ...(bannerImageUrl !== undefined ? {bannerImageUrl} : {}),
     };
   }
 
@@ -325,8 +345,58 @@ function readStoredAdOverrides(): AdminAdOverridesPayload | null {
 }
 
 async function startServer() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, {recursive: true});
+  }
   const app = express();
   app.use(express.json({limit: '32kb'}));
+
+  const configuredAppOrigin = (() => {
+    const raw = process.env.APP_URL?.trim();
+    if (!raw) return '';
+    try {
+      return new URL(raw).origin;
+    } catch {
+      return '';
+    }
+  })();
+
+  const isTrustedApiOrigin = (origin: string, req: Request): boolean => {
+    if (
+      origin === 'capacitor://localhost' ||
+      origin === 'https://localhost' ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+    ) {
+      return true;
+    }
+    if (configuredAppOrigin && origin === configuredAppOrigin) {
+      return true;
+    }
+    const reqHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().trim();
+    if (reqHost) {
+      try {
+        return new URL(origin).host === reqHost;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
+  app.use(['/api/ad-settings', '/api/admin'], (req: Request, res: Response, next: NextFunction) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (origin && isTrustedApiOrigin(origin, req)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/api/admin/auth/status', (_req: Request, res: Response) => {
     const envPasscode = getEnvPasscode();

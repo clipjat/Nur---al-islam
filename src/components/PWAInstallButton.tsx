@@ -1,6 +1,7 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {Download, Smartphone, WifiOff, X} from 'lucide-react';
 import {useOnlineStatus, usePWAInstall} from '../hooks/usePWAInstall';
+import {setNativeBannerSuppressedForModal} from '../services/adMobService';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
@@ -13,6 +14,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 }) => {
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showGuide) return;
+    void setNativeBannerSuppressedForModal(true);
+    return () => {
+      void setNativeBannerSuppressedForModal(false);
+    };
+  }, [showGuide]);
 
   if (isInstalled) {
     return null;

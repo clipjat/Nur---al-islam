@@ -13,6 +13,7 @@ import {
   Compass,
   GraduationCap,
   HandHeart,
+  HeartHandshake,
   HelpCircle,
   Image as ImageIcon,
   LayoutDashboard,
@@ -127,6 +128,11 @@ const BabyNamesView = lazy(() =>
     default: m.BabyNamesView,
   }))
 );
+const MaritalHarmonyView = lazy(() =>
+  import('./components/MaritalHarmonyView').then((m) => ({
+    default: m.MaritalHarmonyView,
+  }))
+);
 import {
   AlarmSoundType,
   AmalDayRecord,
@@ -187,8 +193,11 @@ import {QURAN_RESUME_EVENT} from './utils/quranResume';
 import {TASBIH_HISTORY_EVENT} from './utils/tasbihHistory';
 import {PublisherAdsConfig} from './config/adsConfig';
 import {
+  ADS_ANALYTICS_UPDATED_EVENT,
   getActiveAdsConfig,
   initializePublisherAds,
+  isAdFreeRewardActive,
+  isNativeBannerActive,
   mountNativeBannerIfSupported,
   prepareNativeAppOpenAd,
   recordTabSwitchForAds,
@@ -308,6 +317,7 @@ export default function App() {
   const [appOpenAdOpen, setAppOpenAdOpen] = useState(false);
   const [appOpenForcePreview, setAppOpenForcePreview] = useState(false);
   const [adsConfig, setAdsConfig] = useState<PublisherAdsConfig>(() => getActiveAdsConfig());
+  const [adFreeActive, setAdFreeActive] = useState<boolean>(() => isAdFreeRewardActive());
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [hasEnteredApp, setHasEnteredApp] = useState(false);
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
@@ -463,15 +473,26 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', handler);
   }, []);
 
-  // Subscribe to dynamic Admin Ad Settings updates (localStorage & server sync)
+  // Subscribe to dynamic Admin Ad Settings & Ad-Free reward updates
   useEffect(() => {
-    const unsubscribe = subscribeToAdsConfig((nextConfig) => {
+    const syncAdState = () => {
+      const nextConfig = getActiveAdsConfig();
+      const nextAdFree = isAdFreeRewardActive();
       setAdsConfig(nextConfig);
-      if (!nextConfig.enabled || !nextConfig.placements.showBottomBanner) {
+      setAdFreeActive(nextAdFree);
+      if (!nextConfig.enabled || !nextConfig.placements.showBottomBanner || nextAdFree) {
         setNativeBannerTakenOver(false);
+      } else {
+        setNativeBannerTakenOver(isNativeBannerActive());
       }
-    });
-    return unsubscribe;
+    };
+    syncAdState();
+    const unsubscribe = subscribeToAdsConfig(syncAdState);
+    window.addEventListener(ADS_ANALYTICS_UPDATED_EVENT, syncAdState);
+    return () => {
+      unsubscribe();
+      window.removeEventListener(ADS_ANALYTICS_UPDATED_EVENT, syncAdState);
+    };
   }, []);
 
   // Initialize publisher-controlled AdMob / AdSense lifecycle & App Open Ad
@@ -1331,6 +1352,7 @@ export default function App() {
     {id: 'journal', label: 'দোয়ার ডায়েরি ও সদকা', icon: <NotebookPen className="w-4 h-4" />},
     {id: 'safar', label: 'সফর ও অসুস্থের নামাজ', icon: <Luggage className="w-4 h-4" />},
     {id: 'babynames', label: 'ইসলামি শিশুদের নাম', icon: <Baby className="w-4 h-4" />},
+    {id: 'marital', label: 'আদর্শ দাম্পত্য ও সম্পর্ক', icon: <HeartHandshake className="w-4 h-4" />},
     {id: 'privacy', label: 'গোপনীয়তা ও শর্তাবলি', icon: <ShieldCheck className="w-4 h-4" />},
   ];
 
@@ -1795,12 +1817,25 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'marital' && (
+                <MaritalHarmonyView
+                  initialSearchQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
+                  onOpenMasail={() => handleNavigate('masail')}
+                />
+              )}
+
               {activeTab === 'privacy' && <PrivacyAndTermsView />}
             </Suspense>
           )}
 
+          {activeTab !== 'dashboard' &&
+            activeTab !== 'marital' &&
+            activeTab !== 'privacy' && <AdBanner variant="inline" />}
+
           {adsConfig.enabled &&
             adsConfig.placements.showBottomBanner &&
+            !adFreeActive &&
             !nativeBannerTakenOver && (
               <div className="pt-2">
                 <AdBanner

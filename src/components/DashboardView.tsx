@@ -18,6 +18,7 @@ import {
   Flame,
   GraduationCap,
   HandHeart,
+  HeartHandshake,
   HelpCircle,
   History,
   Image as ImageIcon,
@@ -1524,6 +1525,13 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 subtitle: 'অর্থসহ ছেলে ও মেয়েদের নামের অভিধান',
                 icon: <Baby className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
+              {
+                id: 'marital' as AppTab,
+                title: 'স্বামী-স্ত্রী ও আদর্শ দাম্পত্য',
+                subtitle: 'হক, সম্পর্ক সুরক্ষা, রাগ নিয়ন্ত্রণ ও দোয়া',
+                icon: <HeartHandshake className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
               },
             ].map((item) => (
               <button

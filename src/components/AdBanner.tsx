@@ -6,7 +6,10 @@ import {
   hasValidAdSenseConfig,
 } from '../config/adsConfig';
 import {
+  ADS_ANALYTICS_UPDATED_EVENT,
   getActiveAdsConfig,
+  getAdFreeRemainingSeconds,
+  isAdFreeRewardActive,
   isNativeAdMobAvailable,
   recordWebAdDisplay,
   subscribeToAdsConfig,
@@ -31,6 +34,37 @@ function useActiveAdsConfig(): PublisherAdsConfig {
     return subscribeToAdsConfig(setConfig);
   }, []);
   return config;
+}
+
+function useAdFreeActive(): boolean {
+  const [adFree, setAdFree] = useState<boolean>(() => isAdFreeRewardActive());
+  useEffect(() => {
+    let expiryTimer: number | undefined;
+    const sync = () => {
+      if (expiryTimer !== undefined) {
+        window.clearTimeout(expiryTimer);
+        expiryTimer = undefined;
+      }
+      const remainingSec = getAdFreeRemainingSeconds();
+      const active = remainingSec > 0;
+      setAdFree(active);
+      if (active) {
+        expiryTimer = window.setTimeout(
+          () => setAdFree(isAdFreeRewardActive()),
+          Math.min(remainingSec * 1000 + 250, 2147483000)
+        );
+      }
+    };
+    sync();
+    const unsubConfig = subscribeToAdsConfig(sync);
+    window.addEventListener(ADS_ANALYTICS_UPDATED_EVENT, sync);
+    return () => {
+      if (expiryTimer !== undefined) window.clearTimeout(expiryTimer);
+      unsubConfig();
+      window.removeEventListener(ADS_ANALYTICS_UPDATED_EVENT, sync);
+    };
+  }, []);
+  return adFree;
 }
 
 function sanitizeSafeHref(url?: string): string {
@@ -115,6 +149,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   nativeBannerTakenOver = false,
 }) => {
   const config = useActiveAdsConfig();
+  const adFreeActive = useAdFreeActive();
   const creative = useMemo(() => pickCreative(config), [config]);
   const isNativeApp = isNativeAdMobAvailable();
 
@@ -129,6 +164,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     !isNativeApp && hasValidAdSenseConfig(config.adSense.clientId, slotId);
   const placementEnabled =
     config.enabled &&
+    !adFreeActive &&
     (variant === 'bottom-sticky'
       ? config.placements.showBottomBanner && !nativeBannerTakenOver
       : variant === 'sidebar'
@@ -330,6 +366,7 @@ export const InterstitialAdModal: React.FC<{
   forcePreview?: boolean;
 }> = ({isOpen, onClose, forcePreview = false}) => {
   const config = useActiveAdsConfig();
+  const adFreeActive = useAdFreeActive();
   const delaySec = config.placements.interstitialCloseDelaySeconds;
   const [countdown, setCountdown] = useState(delaySec);
   const creative = useMemo(() => pickCreative(config), [config]);
@@ -349,7 +386,7 @@ export const InterstitialAdModal: React.FC<{
     hasValidAdSenseConfig(config.adSense.clientId, config.adSense.interstitialSlotId);
   const canRenderModal =
     isOpen &&
-    (config.enabled || forcePreview) &&
+    ((config.enabled && !adFreeActive) || forcePreview) &&
     (canRenderAdSense || forcePreview || (config.enableWebFallbackCreative && Boolean(creative)));
 
   useEffect(() => {
@@ -357,7 +394,7 @@ export const InterstitialAdModal: React.FC<{
     recordWebAdDisplay('interstitial', canRenderAdSense ? 'adsense' : 'fallback');
   }, [canRenderModal, canRenderAdSense]);
 
-  if (!isOpen || (!config.enabled && !forcePreview)) return null;
+  if (!isOpen || ((!config.enabled || adFreeActive) && !forcePreview)) return null;
 
   if (
     !canRenderAdSense &&
@@ -444,6 +481,7 @@ export const AppOpenAdModal: React.FC<{
   forcePreview?: boolean;
 }> = ({isOpen, onClose, forcePreview = false}) => {
   const config = useActiveAdsConfig();
+  const adFreeActive = useAdFreeActive();
   const delaySec = config.placements.appOpenCloseDelaySeconds;
   const [countdown, setCountdown] = useState(delaySec);
   const creative = useMemo(() => pickCreative(config), [config]);
@@ -463,7 +501,7 @@ export const AppOpenAdModal: React.FC<{
     hasValidAdSenseConfig(config.adSense.clientId, config.adSense.appOpenSlotId);
   const canRenderModal =
     isOpen &&
-    (config.enabled || forcePreview) &&
+    ((config.enabled && !adFreeActive) || forcePreview) &&
     (canRenderAdSense || forcePreview || (config.enableWebFallbackCreative && Boolean(creative)));
 
   useEffect(() => {
@@ -471,7 +509,7 @@ export const AppOpenAdModal: React.FC<{
     recordWebAdDisplay('appOpen', canRenderAdSense ? 'adsense' : 'fallback');
   }, [canRenderModal, canRenderAdSense]);
 
-  if (!isOpen || (!config.enabled && !forcePreview)) return null;
+  if (!isOpen || ((!config.enabled || adFreeActive) && !forcePreview)) return null;
 
   if (
     !canRenderAdSense &&

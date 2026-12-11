@@ -11,6 +11,7 @@ import {
   GraduationCap,
   HandHeart,
   Heart,
+  HeartHandshake,
   HelpCircle,
   History,
   Luggage,
@@ -42,6 +43,12 @@ import {
   SALAH_WAJIB_LIST,
   SPECIAL_SALAH_GUIDES,
 } from '../data/salahExtendedData';
+import {
+  MARITAL_CONFLICT_AND_MASAIL,
+  MARITAL_DUAS,
+  MARITAL_FOUNDATIONS,
+  SPOUSE_RIGHTS,
+} from '../data/maritalHarmonyData';
 import {
   MASAIL_COLLECTION,
   PROPHETS_BIO,
@@ -245,10 +252,17 @@ const APP_TOOLS_INDEX: {
   },
   {
     id: 'babynames',
-    title: 'ইসলামি শিশুদের নামের অভিধান',
+    title: 'ইসলামি শিশুদের নাম অভিধান',
     subtitle: 'অর্থসহ ছেলে ও মেয়েদের কুরআনিক ও সাহাবীদের নাম',
     keywords: 'শিশুর নাম ছেলে মেয়ে অর্থ আরবি কুরআনিক baby names',
     icon: <Baby className="w-4 h-4" />,
+  },
+  {
+    id: 'marital',
+    title: 'আদর্শ দাম্পত্য (স্বামী-স্ত্রীর সম্পর্ক)',
+    subtitle: 'পারস্পরিক হক, রাগ নিয়ন্ত্রণ, সম্পর্ক অবনতি রোধ ও দোয়া',
+    keywords: 'স্বামী স্ত্রী দাম্পত্য সম্পর্ক বিয়ে মোহরানা তালাক কলহ ভালোবাসা marital family',
+    icon: <HeartHandshake className="w-4 h-4" />,
   },
   {
     id: 'privacy',
@@ -636,6 +650,84 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           tab: 'babynames',
           navOptions: {searchQuery: bName.nameBn},
           icon: <Baby className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const f of MARITAL_FOUNDATIONS) {
+      if (
+        f.titleBn.toLowerCase().includes(q) ||
+        f.summaryBn.toLowerCase().includes(q) ||
+        f.detailedGuideBn.some((p) => p.toLowerCase().includes(q)) ||
+        f.practicalTipBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `marital-f-${f.id}`,
+          group: 'knowledge',
+          badge: `আদর্শ দাম্পত্য · ${f.tagBn}`,
+          title: f.titleBn,
+          subtitle: f.summaryBn.slice(0, 85) + (f.summaryBn.length > 85 ? '...' : ''),
+          tab: 'marital',
+          navOptions: {searchQuery: f.titleBn},
+          icon: <HeartHandshake className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const r of SPOUSE_RIGHTS) {
+      if (
+        r.titleBn.toLowerCase().includes(q) ||
+        r.summaryBn.toLowerCase().includes(q) ||
+        r.modernPitfallBn.toLowerCase().includes(q) ||
+        r.islamicSolutionBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `marital-r-${r.id}`,
+          group: 'knowledge',
+          badge: r.category,
+          title: r.titleBn,
+          subtitle: r.summaryBn.slice(0, 85) + (r.summaryBn.length > 85 ? '...' : ''),
+          tab: 'marital',
+          navOptions: {searchQuery: r.titleBn},
+          icon: <Scale className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const c of MARITAL_CONFLICT_AND_MASAIL) {
+      if (
+        c.titleBn.toLowerCase().includes(q) ||
+        c.modernRealityBn.toLowerCase().includes(q) ||
+        c.solutionStepsBn.some((s) => s.toLowerCase().includes(q))
+      ) {
+        items.push({
+          id: `marital-c-${c.id}`,
+          group: 'knowledge',
+          badge: `দাম্পত্য সমাধান · ${c.category}`,
+          title: c.titleBn,
+          subtitle: c.modernRealityBn.slice(0, 85) + (c.modernRealityBn.length > 85 ? '...' : ''),
+          tab: 'marital',
+          navOptions: {searchQuery: c.titleBn},
+          icon: <HeartHandshake className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const d of MARITAL_DUAS) {
+      if (
+        d.titleBn.toLowerCase().includes(q) ||
+        d.pronunciationBn.toLowerCase().includes(q) ||
+        d.meaningBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `marital-d-${d.id}`,
+          group: 'duas',
+          badge: 'দাম্পত্য দোয়া',
+          title: d.titleBn,
+          subtitle: d.meaningBn.slice(0, 85) + (d.meaningBn.length > 85 ? '...' : ''),
+          tab: 'marital',
+          navOptions: {searchQuery: d.titleBn},
+          icon: <HandHeart className="w-4 h-4" />,
         });
       }
     }

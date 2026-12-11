@@ -91,6 +91,7 @@ export interface AdminAdOverrides {
     description?: string;
     ctaLabel?: string;
     targetUrl?: string;
+    bannerImageUrl?: string;
   };
 }
 
@@ -126,7 +127,7 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
   enabled: true,
   useTestIds: !HAS_PROD_ADMOB,
   primaryNetwork: 'admob',
-  enableWebFallbackCreative: !HAS_PROD_ADMOB,
+  enableWebFallbackCreative: true,
 
   adMob: {
     appId: HAS_PROD_ADMOB ? PRODUCTION_ADMOB_IDS.appId : GOOGLE_ADMOB_TEST_IDS.appId,
@@ -209,6 +210,21 @@ function sanitizeSafeUrl(value: unknown): string | undefined {
   const trimmed = value.trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed.slice(0, 500);
+  }
+  return undefined;
+}
+
+function sanitizeSafeImageUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/')
+  ) {
     return trimmed.slice(0, 500);
   }
   return undefined;
@@ -310,12 +326,14 @@ export function sanitizeAdminAdOverrides(raw: unknown): AdminAdOverrides | null 
     const description = sanitizeSafeText(fc.description, 260);
     const ctaLabel = sanitizeSafeText(fc.ctaLabel, 40);
     const targetUrl = sanitizeSafeUrl(fc.targetUrl);
+    const bannerImageUrl = sanitizeSafeImageUrl(fc.bannerImageUrl);
     cleaned.fallbackCreative = {
       ...(sponsorName !== undefined ? {sponsorName} : {}),
       ...(headline !== undefined ? {headline} : {}),
       ...(description !== undefined ? {description} : {}),
       ...(ctaLabel !== undefined ? {ctaLabel} : {}),
       ...(targetUrl !== undefined ? {targetUrl} : {}),
+      ...(bannerImageUrl !== undefined ? {bannerImageUrl} : {}),
     };
   }
 
@@ -366,20 +384,10 @@ export function getEffectiveAdsConfig(): PublisherAdsConfig {
           overrides.adMob?.rewardedUnitId || PUBLISHER_ADS_CONFIG.adMob.rewardedUnitId,
       };
 
-  const hasCustomProdAdMob = Boolean(
-    !useTestIds &&
-      (overrides.adMob?.appId ||
-        overrides.adMob?.bannerUnitId ||
-        overrides.adMob?.interstitialUnitId ||
-        overrides.adMob?.appOpenUnitId)
-  );
-
   const enableWebFallbackCreative =
     typeof overrides.enableWebFallbackCreative === 'boolean'
       ? overrides.enableWebFallbackCreative
-      : hasCustomProdAdMob
-        ? false
-        : PUBLISHER_ADS_CONFIG.enableWebFallbackCreative;
+      : PUBLISHER_ADS_CONFIG.enableWebFallbackCreative;
 
   const baseCreative = PUBLISHER_ADS_CONFIG.fallbackCreatives[0];
   const mergedCreative: PublisherAdCreative = {
@@ -398,6 +406,9 @@ export function getEffectiveAdsConfig(): PublisherAdsConfig {
       : {}),
     ...(overrides.fallbackCreative?.targetUrl
       ? {targetUrl: overrides.fallbackCreative.targetUrl}
+      : {}),
+    ...(overrides.fallbackCreative?.bannerImageUrl !== undefined
+      ? {bannerImageUrl: overrides.fallbackCreative.bannerImageUrl || undefined}
       : {}),
   };
 

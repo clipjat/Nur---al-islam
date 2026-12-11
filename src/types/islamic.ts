@@ -24,6 +24,7 @@ export type AppTab =
   | 'journal'
   | 'safar'
   | 'babynames'
+  | 'marital'
   | 'privacy';
 
 export type MazhabType = 'hanafi' | 'shafi';

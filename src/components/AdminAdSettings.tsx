@@ -27,6 +27,7 @@ import {
   AdAnalyticsDashboardSnapshot,
   NativeAdMobDiagnostics,
   applyAdminAdOverrides,
+  canReachAdsServerApi,
   getActiveAdsConfig,
   getAdAnalyticsSnapshot,
   getNativeAdMobDiagnostics,
@@ -35,6 +36,7 @@ import {
   refreshNativeBanner,
   resetAdAnalytics,
   resetAdminAdOverrides,
+  resolveAdsApiUrl,
   subscribeToAdAnalytics,
   testNativeAppOpenNow,
   testNativeInterstitialNow,
@@ -178,6 +180,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
   const [fallbackDescription, setFallbackDescription] = useState('');
   const [fallbackCtaLabel, setFallbackCtaLabel] = useState('');
   const [fallbackTargetUrl, setFallbackTargetUrl] = useState('');
+  const [fallbackBannerImageUrl, setFallbackBannerImageUrl] = useState('');
 
   const [saveMessage, setSaveMessage] = useState<{
     type: 'success' | 'error';
@@ -231,6 +234,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setFallbackDescription(stored?.fallbackCreative?.description ?? creative?.description ?? '');
     setFallbackCtaLabel(stored?.fallbackCreative?.ctaLabel ?? creative?.ctaLabel ?? '');
     setFallbackTargetUrl(stored?.fallbackCreative?.targetUrl ?? creative?.targetUrl ?? '');
+    setFallbackBannerImageUrl(
+      stored?.fallbackCreative?.bannerImageUrl ?? creative?.bannerImageUrl ?? ''
+    );
   };
 
   useEffect(() => {
@@ -241,7 +247,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setNativeDiag(getNativeAdMobDiagnostics());
     setAdAnalytics(getAdAnalyticsSnapshot());
 
-    if (isNativeAdMobAvailable()) {
+    if (!canReachAdsServerApi()) {
       const localAuth = readLocalAdminAuth();
       setAuthMode('local');
       setAuthStatus({
@@ -254,7 +260,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
 
     let cancelled = false;
     setAuthStatus((prev) => ({...prev, loading: true}));
-    fetch('/api/admin/auth/status')
+    fetch(resolveAdsApiUrl('/api/admin/auth/status'))
       .then(async (res) => {
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
@@ -376,9 +382,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
         return;
       }
 
-      const endpoint = authStatus.configured
-        ? '/api/admin/auth/login'
-        : '/api/admin/auth/claim';
+      const endpoint = resolveAdsApiUrl(
+        authStatus.configured ? '/api/admin/auth/login' : '/api/admin/auth/claim'
+      );
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -434,6 +440,18 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
       !urlTrimmed.startsWith('http://')
     ) {
       return 'কাস্টম ব্যানার লিংক অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে';
+    }
+
+    const imgTrimmed = fallbackBannerImageUrl.trim();
+    if (
+      enableWebFallbackCreative &&
+      imgTrimmed &&
+      !imgTrimmed.startsWith('https://') &&
+      !imgTrimmed.startsWith('http://') &&
+      !imgTrimmed.startsWith('/src/assets/') &&
+      !imgTrimmed.startsWith('/assets/')
+    ) {
+      return 'ব্যানার ছবির URL অবশ্যই https://, http:// অথবা /assets/ দিয়ে শুরু হতে হবে';
     }
 
     return (
@@ -500,6 +518,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
         description: fallbackDescription.trim(),
         ctaLabel: fallbackCtaLabel.trim(),
         targetUrl: fallbackTargetUrl.trim(),
+        bannerImageUrl: fallbackBannerImageUrl.trim(),
       },
     };
 
@@ -515,7 +534,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
         return;
       }
 
-      const res = await fetch('/api/admin/ad-settings', {
+      const res = await fetch(resolveAdsApiUrl('/api/admin/ad-settings'), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -561,7 +580,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
         return;
       }
 
-      const res = await fetch('/api/admin/ad-settings', {
+      const res = await fetch(resolveAdsApiUrl('/api/admin/ad-settings'), {
         method: 'DELETE',
         headers: {Authorization: `Bearer ${adminToken}`},
       });
@@ -1235,7 +1254,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                   onChange={(e) => setEnableWebFallbackCreative(e.target.checked)}
                   className="w-4 h-4 accent-emerald-700"
                 />
-                <span>ওয়েব ব্রাউজারে নিজস্ব প্রোমো ব্যানার দেখান (AdSense সেট না থাকলে)</span>
+                <span>ওয়েব ও ফলব্যাকে নিজস্ব প্রোমো ব্যানার দেখান (AdSense না থাকলে / ইনলাইনে)</span>
               </label>
 
               {enableWebFallbackCreative && (
@@ -1295,6 +1314,18 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                       className="w-full min-h-[38px] px-3 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs"
                     />
                   </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                      ব্যানার ছবির URL (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      value={fallbackBannerImageUrl}
+                      onChange={(e) => setFallbackBannerImageUrl(e.target.value)}
+                      placeholder="https://example.com/banner.jpg"
+                      className="w-full min-h-[38px] px-3 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-xs font-mono"
+                    />
+                  </div>
                 </div>
               )}
             </section>
@@ -1337,7 +1368,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                     onChange={(e) => setShowDashboardInlineBanner(e.target.checked)}
                     className="w-4 h-4 accent-emerald-700"
                   />
-                  <span>ড্যাশবোর্ড ইনলাইন ব্যানার</span>
+                  <span>ইনলাইন ব্যানার (ড্যাশবোর্ড ও সব সেকশন)</span>
                 </label>
                 <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-stone-50 dark:bg-[#0F1815] border border-stone-200/70 dark:border-emerald-950/60 cursor-pointer">
                   <input
