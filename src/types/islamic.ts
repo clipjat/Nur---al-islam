@@ -269,9 +269,13 @@ export interface ShareCardPayload {
   reference: string;
 }
 
+export type AppThemePreset = 'madina-green' | 'makkah-gold' | 'cream-paper' | 'midnight-dark';
+
 export interface UserPreferences {
   userName: string;
   isDark: boolean;
+  themePreset?: AppThemePreset;
+  waqtAmbienceEnabled?: boolean;
   cityId: string;
   customGpsCity: CityLocation | null;
   mazhab: MazhabType;

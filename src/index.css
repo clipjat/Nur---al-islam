@@ -254,4 +254,96 @@
   }
 }
 
+/* App Theme Presets & Waqt-Reactive Ambience */
+:root {
+  --noor-canvas-bg: #faf9f5;
+  --noor-header-bg: rgba(255, 255, 255, 0.94);
+  --noor-surface-bg: #ffffff;
+  --noor-waqt-glow: radial-gradient(ellipse 85% 42% at 50% -6%, rgba(16, 185, 129, 0.11), transparent 70%);
+}
+
+html[data-theme-preset='makkah-gold'] {
+  --noor-canvas-bg: #fbf7ed;
+  --noor-header-bg: rgba(254, 250, 240, 0.95);
+  --noor-surface-bg: #fffdf7;
+}
+
+html[data-theme-preset='cream-paper'] {
+  --noor-canvas-bg: #f4ecda;
+  --noor-header-bg: rgba(250, 244, 229, 0.95);
+  --noor-surface-bg: #fbf6ea;
+}
+
+html.dark,
+html[data-theme-preset='midnight-dark'] {
+  --noor-canvas-bg: #0a110f;
+  --noor-header-bg: rgba(14, 23, 20, 0.95);
+  --noor-surface-bg: #121c19;
+}
+
+/* Waqt-Based Ambient Top Aura (Light Presets) */
+html[data-waqt='fajr']:not(.dark),
+html[data-waqt='sunrise']:not(.dark) {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 45% at 50% -4%, rgba(56, 189, 248, 0.14), rgba(251, 191, 36, 0.09) 48%, transparent 74%);
+}
+
+html[data-waqt='dhuhr']:not(.dark),
+html[data-waqt='asr']:not(.dark) {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 45% at 50% -4%, rgba(16, 185, 129, 0.13), rgba(20, 184, 166, 0.06) 50%, transparent 74%);
+}
+
+html[data-waqt='maghrib']:not(.dark) {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 45% at 50% -4%, rgba(245, 158, 11, 0.16), rgba(217, 119, 6, 0.08) 48%, transparent 74%);
+}
+
+html[data-waqt='isha']:not(.dark),
+html[data-waqt='tahajjud']:not(.dark) {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 45% at 50% -4%, rgba(79, 70, 229, 0.13), rgba(14, 116, 144, 0.07) 48%, transparent 74%);
+}
+
+/* Waqt-Based Ambient Top Aura (Dark Mode) */
+html.dark[data-waqt='fajr'],
+html.dark[data-waqt='sunrise'] {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 42% at 50% -4%, rgba(56, 189, 248, 0.16), rgba(251, 191, 36, 0.08) 48%, transparent 74%);
+}
+
+html.dark[data-waqt='dhuhr'],
+html.dark[data-waqt='asr'] {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 42% at 50% -4%, rgba(16, 185, 129, 0.16), transparent 74%);
+}
+
+html.dark[data-waqt='maghrib'] {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 42% at 50% -4%, rgba(245, 158, 11, 0.16), rgba(190, 24, 93, 0.06) 48%, transparent 74%);
+}
+
+html.dark[data-waqt='isha'],
+html.dark[data-waqt='tahajjud'] {
+  --noor-waqt-glow: radial-gradient(ellipse 90% 42% at 50% -4%, rgba(99, 102, 241, 0.18), rgba(14, 165, 233, 0.06) 50%, transparent 74%);
+}
+
+html[data-waqt='off'] {
+  --noor-waqt-glow: none;
+}
+
+.noor-app-shell {
+  background-color: var(--noor-canvas-bg);
+  background-image: var(--noor-waqt-glow);
+  background-repeat: no-repeat;
+}
+
+.noor-header-bar {
+  background-color: var(--noor-header-bg);
+}
+
+html[data-theme-preset='cream-paper']:not(.dark) main section,
+html[data-theme-preset='cream-paper']:not(.dark) main article {
+  border-color: rgba(180, 155, 110, 0.28);
+}
+
+html[data-theme-preset='makkah-gold']:not(.dark) main section,
+html[data-theme-preset='makkah-gold']:not(.dark) main article {
+  border-color: rgba(217, 179, 108, 0.34);
+}
+
+
 

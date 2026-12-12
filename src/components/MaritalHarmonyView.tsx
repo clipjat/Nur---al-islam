@@ -1025,6 +1025,24 @@ export const MaritalHarmonyView: React.FC<MaritalHarmonyViewProps> = ({
                             </>
                           )}
                         </button>
+
+                        {onShareCard && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markAsRead(item.id);
+                              onShareCard({
+                                badge: `আদর্শ দাম্পত্য · ${item.category}`,
+                                bangla: `${item.titleBn}\n${item.islamicSolutionBn}`,
+                                reference: item.evidenceBn,
+                              });
+                            }}
+                            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300 text-xs font-medium inline-flex items-center gap-1.5"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>কার্ড</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -1266,6 +1284,24 @@ export const MaritalHarmonyView: React.FC<MaritalHarmonyViewProps> = ({
                             </>
                           )}
                         </button>
+
+                        {onShareCard && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markAsRead(item.id);
+                              onShareCard({
+                                badge: `দাম্পত্য সচেতনতা · ${item.category}`,
+                                bangla: `${item.titleBn}\n${item.solutionStepsBn[0] || item.modernRealityBn}`,
+                                reference: item.evidenceBn,
+                              });
+                            }}
+                            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-300 text-xs font-medium inline-flex items-center gap-1.5"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>কার্ড</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </article>

@@ -1,6 +1,41 @@
 import {ShareCardPayload} from '../types/islamic';
 
 export type CardPatternType = 'geometric' | 'arch' | 'starlight' | 'flora' | 'minimal';
+export type CardFrameStyle = 'calligraphy-border' | 'golden-emerald' | 'minimal-white' | 'night-noor';
+
+export interface CardFramePreset {
+  id: CardFrameStyle;
+  labelBn: string;
+  subtitleBn: string;
+  recommendedThemeId: string;
+}
+
+export const CARD_FRAME_PRESETS: CardFramePreset[] = [
+  {
+    id: 'calligraphy-border',
+    labelBn: 'ক্যালিগ্রাফি বর্ডার',
+    subtitleBn: 'আলঙ্কারিক ফ্রেম ও রোজেট',
+    recommendedThemeId: 'warm-parchment',
+  },
+  {
+    id: 'golden-emerald',
+    labelBn: 'গোল্ডেন এমেরাল্ড',
+    subtitleBn: 'পান্না ও সোনালী মিহরাব',
+    recommendedThemeId: 'emerald-night',
+  },
+  {
+    id: 'minimal-white',
+    labelBn: 'মিনিমাল হোয়াইট',
+    subtitleBn: 'পরিচ্ছন্ন আধুনিক কার্ড',
+    recommendedThemeId: 'pearl-silver',
+  },
+  {
+    id: 'night-noor',
+    labelBn: 'রাতের নূর',
+    subtitleBn: 'চাঁদ-তারা ও ইন্ডিগো',
+    recommendedThemeId: 'andalus-sapphire',
+  },
+];
 
 export interface CardTheme {
   id: string;
@@ -226,9 +261,119 @@ function drawThemePatternOnCanvas(
   ctx.restore();
 }
 
+function drawFrameDecorOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  theme: CardTheme,
+  frameStyle: CardFrameStyle
+): void {
+  if (frameStyle === 'minimal-white') {
+    // Clean single hairline frame + refined top/bottom accent lines
+    ctx.strokeStyle = `${theme.accent}48`;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(56, 56, size - 112, size - 112);
+
+    ctx.strokeStyle = `${theme.accent}90`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(size / 2 - 70, 182);
+    ctx.lineTo(size / 2 + 70, 182);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(size / 2 - 52, size - 208);
+    ctx.lineTo(size / 2 + 52, size - 208);
+    ctx.stroke();
+    return;
+  }
+
+  if (frameStyle === 'golden-emerald') {
+    // Rich Mihrab arch + double border + subtle gold corners
+    ctx.strokeStyle = `${theme.accent}88`;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(46, 46, size - 92, size - 92);
+
+    ctx.strokeStyle = `${theme.accent}44`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(96, size - 88);
+    ctx.lineTo(96, 330);
+    ctx.quadraticCurveTo(96, 120, size / 2, 86);
+    ctx.quadraticCurveTo(size - 96, 120, size - 96, 330);
+    ctx.lineTo(size - 96, size - 88);
+    ctx.closePath();
+    ctx.stroke();
+    return;
+  }
+
+  if (frameStyle === 'night-noor') {
+    // Celestial arch + corner stars + crescent highlight
+    ctx.strokeStyle = `${theme.accent}60`;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(50, 50, size - 100, size - 100);
+
+    ctx.save();
+    ctx.strokeStyle = `${theme.accent}35`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(size / 2, 230, 175, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+
+    // Small crescent near top center
+    ctx.fillStyle = `${theme.accent}CC`;
+    ctx.beginPath();
+    ctx.arc(size / 2, 102, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = theme.bgStart;
+    ctx.beginPath();
+    ctx.arc(size / 2 + 5, 99, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // Default: 'calligraphy-border' (ornate double border + 8-point corner rosettes)
+  ctx.strokeStyle = `${theme.accent}7A`;
+  ctx.lineWidth = 4.5;
+  ctx.strokeRect(46, 46, size - 92, size - 92);
+  ctx.strokeStyle = `${theme.accent}40`;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(66, 66, size - 132, size - 132);
+
+  // Corner 8-point Rub-el-Hizb inspired rosettes
+  const corners = [
+    [66, 66],
+    [size - 66, 66],
+    [66, size - 66],
+    [size - 66, size - 66],
+  ];
+  for (const [cx, cy] of corners) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = `${theme.accent}CC`;
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.fillStyle = theme.bgStart;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Ornamental calligraphy flourish line under top badge
+  ctx.strokeStyle = `${theme.accent}70`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(size / 2 - 110, 178);
+  ctx.lineTo(size / 2 + 110, 178);
+  ctx.stroke();
+}
+
 export async function renderIslamicCardToPngDataUrl(
   payload: ShareCardPayload,
-  theme: CardTheme
+  theme: CardTheme,
+  frameStyle: CardFrameStyle = 'calligraphy-border'
 ): Promise<string> {
   if (typeof document !== 'undefined' && 'fonts' in document) {
     try {
@@ -253,40 +398,21 @@ export async function renderIslamicCardToPngDataUrl(
   ctx.fillRect(0, 0, size, size);
 
   // Subtle radial highlight
-  const glow = ctx.createRadialGradient(size / 2, size * 0.36, 40, size / 2, size * 0.45, 520);
-  glow.addColorStop(0, `${theme.accent}18`);
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, size, size);
-
-  // Theme ornamental motif
-  drawThemePatternOnCanvas(ctx, size, theme);
-
-  // Ornamental double border
-  ctx.strokeStyle = `${theme.accent}66`;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(48, 48, size - 96, size - 96);
-  ctx.strokeStyle = `${theme.accent}33`;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(66, 66, size - 132, size - 132);
-
-  // Corner diamonds
-  const corners = [
-    [66, 66],
-    [size - 66, 66],
-    [66, size - 66],
-    [size - 66, size - 66],
-  ];
-  ctx.fillStyle = `${theme.accent}99`;
-  for (const [cx, cy] of corners) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 8);
-    ctx.lineTo(cx + 8, cy);
-    ctx.lineTo(cx, cy + 8);
-    ctx.lineTo(cx - 8, cy);
-    ctx.closePath();
-    ctx.fill();
+  if (frameStyle !== 'minimal-white') {
+    const glow = ctx.createRadialGradient(size / 2, size * 0.36, 40, size / 2, size * 0.45, 520);
+    glow.addColorStop(0, `${theme.accent}1A`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
   }
+
+  // Theme ornamental motif (skip heavy watermark in minimal-white)
+  if (frameStyle !== 'minimal-white') {
+    drawThemePatternOnCanvas(ctx, size, theme);
+  }
+
+  // Frame border & corner ornaments
+  drawFrameDecorOnCanvas(ctx, size, theme, frameStyle);
 
   // Top label
   ctx.fillStyle = theme.accent;
@@ -383,10 +509,11 @@ function getNativeSharePlugin(): NativeSharePluginLike | null {
 
 export async function shareIslamicCardImage(
   payload: ShareCardPayload,
-  theme: CardTheme
+  theme: CardTheme,
+  frameStyle: CardFrameStyle = 'calligraphy-border'
 ): Promise<'shared' | 'downloaded' | 'failed'> {
   try {
-    const dataUrl = await renderIslamicCardToPngDataUrl(payload, theme);
+    const dataUrl = await renderIslamicCardToPngDataUrl(payload, theme, frameStyle);
     const fileName = `nur-al-islam-${Date.now()}.png`;
     const shareText = [payload.badge, payload.arabic, payload.bangla, `— ${payload.reference}`, 'Nur - al islam']
       .filter(Boolean)

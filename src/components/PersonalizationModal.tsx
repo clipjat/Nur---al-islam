@@ -4,6 +4,7 @@ import {
   Download,
   HardDrive,
   Moon,
+  Palette,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   AlarmSoundType,
+  AppThemePreset,
   CalculationMethodKey,
   CustomAlarmSound,
   DashboardWidgetsConfig,
@@ -204,12 +206,21 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
-                  অ্যাপ থিম (লাইট / ডার্ক মোড)
+                  লাইট / ডার্ক দ্রুত পরিবর্তন
                 </label>
                 <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815]">
                   <button
                     type="button"
-                    onClick={() => onUpdatePrefs((prev) => ({...prev, isDark: false}))}
+                    onClick={() =>
+                      onUpdatePrefs((prev) => ({
+                        ...prev,
+                        isDark: false,
+                        themePreset:
+                          prev.themePreset && prev.themePreset !== 'midnight-dark'
+                            ? prev.themePreset
+                            : 'madina-green',
+                      }))
+                    }
                     className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium ${
                       !prefs.isDark
                         ? 'bg-white text-stone-900 shadow-sm'
@@ -221,7 +232,13 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdatePrefs((prev) => ({...prev, isDark: true}))}
+                    onClick={() =>
+                      onUpdatePrefs((prev) => ({
+                        ...prev,
+                        isDark: true,
+                        themePreset: 'midnight-dark',
+                      }))
+                    }
                     className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium ${
                       prefs.isDark
                         ? 'bg-emerald-700 text-white shadow-sm'
@@ -293,6 +310,110 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   </select>
                 </div>
               </div>
+            </div>
+
+            {/* Curated Theme Presets & Real-Time Waqt Ambience */}
+            <div className="rounded-2xl border border-stone-200/80 dark:border-emerald-950/60 bg-stone-50/75 dark:bg-[#0F1815] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-stone-800 dark:text-stone-100 flex items-center gap-1.5">
+                  <Palette className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span>অ্যাপের রঙ ও থিম প্রিসেট</span>
+                </p>
+                <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                  ৪টি প্রশান্ত থিম
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    {
+                      id: 'madina-green' as AppThemePreset,
+                      name: 'মদিনা গ্রীন',
+                      desc: 'সতেজ পান্না',
+                      swatch: 'linear-gradient(135deg, #FAF9F5 45%, #047857 100%)',
+                    },
+                    {
+                      id: 'makkah-gold' as AppThemePreset,
+                      name: 'মক্কা গোল্ড',
+                      desc: 'রাজকীয় সোনালী',
+                      swatch: 'linear-gradient(135deg, #FBF7ED 45%, #B45309 100%)',
+                    },
+                    {
+                      id: 'cream-paper' as AppThemePreset,
+                      name: 'ক্রিম পেপার',
+                      desc: 'চোখের আরাম',
+                      swatch: 'linear-gradient(135deg, #F4ECDA 45%, #92400E 100%)',
+                    },
+                    {
+                      id: 'midnight-dark' as AppThemePreset,
+                      name: 'মিডনাইট ডার্ক',
+                      desc: 'গভীর প্রশান্তি',
+                      swatch: 'linear-gradient(135deg, #0A110F 45%, #10B981 100%)',
+                    },
+                  ] as const
+                ).map((preset) => {
+                  const activePreset: AppThemePreset = prefs.isDark
+                    ? 'midnight-dark'
+                    : prefs.themePreset && prefs.themePreset !== 'midnight-dark'
+                      ? prefs.themePreset
+                      : 'madina-green';
+                  const isActive = activePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdatePrefs((prev) => ({
+                          ...prev,
+                          themePreset: preset.id,
+                          isDark: preset.id === 'midnight-dark',
+                        }))
+                      }
+                      className={`min-h-[60px] p-2.5 rounded-xl border text-left flex flex-col justify-between gap-1.5 transition-all ${
+                        isActive
+                          ? 'border-emerald-600 ring-2 ring-emerald-500/25 bg-white dark:bg-[#14231E]'
+                          : 'border-stone-200/80 dark:border-emerald-900/60 bg-white/75 dark:bg-[#121C19]'
+                      }`}
+                    >
+                      <span
+                        className="w-6 h-6 rounded-full border border-black/10 shrink-0"
+                        style={{background: preset.swatch}}
+                      />
+                      <div>
+                        <p className="text-xs font-bold text-stone-900 dark:text-stone-100 leading-tight">
+                          {preset.name}
+                        </p>
+                        <p className="text-[10px] text-stone-500 dark:text-stone-400">
+                          {preset.desc}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="flex items-start justify-between gap-3 pt-2 border-t border-stone-200/70 dark:border-emerald-950/60 cursor-pointer">
+                <div className="space-y-0.5">
+                  <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                    ওয়াক্ত অনুযায়ী স্বয়ংক্রিয় রঙ ও অ্যাম্বিয়েন্স
+                  </span>
+                  <span className="block text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                    ফজর (ভোরের নীলাভ-সোনালি), যোহর-আসর (পান্না), মাগরিব (গোধূলি অ্যাম্বার) ও এশা-তাহাজ্জুদে (প্রশান্ত ইন্ডিগো) অ্যাপের আভা বদলাবে।
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.waqtAmbienceEnabled !== false}
+                  onChange={(e) =>
+                    onUpdatePrefs((prev) => ({
+                      ...prev,
+                      waqtAmbienceEnabled: e.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                />
+              </label>
             </div>
           </section>
 

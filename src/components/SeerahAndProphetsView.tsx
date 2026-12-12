@@ -831,6 +831,25 @@ export const SeerahAndProphetsView: React.FC<SeerahAndProphetsViewProps> = ({
                         <span>{isRead ? 'পঠিত' : 'পড়েছি'}</span>
                       </button>
 
+                      {onShareCard && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onShareCard({
+                              badge: `নবীগণের জীবনী · ${p.nameBn}`,
+                              arabic: p.prophetDua?.arabic,
+                              bangla: p.keyLessonBn,
+                              reference: p.quranRef,
+                            })
+                          }
+                          aria-label={`${p.nameBn}-এর শিক্ষা কার্ড শেয়ার`}
+                          className="noor-tactile-press min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-700 dark:text-stone-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>কার্ড</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => toggleBookmarkId(p.id)}

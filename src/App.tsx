@@ -213,6 +213,8 @@ const MAPS_LIBRARIES: ('maps' | 'marker')[] = ['maps', 'marker'];
 const DEFAULT_PREFS: UserPreferences = {
   userName: 'নাবিল',
   isDark: false,
+  themePreset: 'madina-green',
+  waqtAmbienceEnabled: true,
   cityId: 'dhaka',
   customGpsCity: null,
   mazhab: 'hanafi',
@@ -426,9 +428,15 @@ export default function App() {
     };
   }, []);
 
-  // Sync dark mode class on <html>
+  // Sync dark mode class & theme preset on <html>
   useEffect(() => {
+    const resolvedPreset = prefs.isDark
+      ? 'midnight-dark'
+      : prefs.themePreset && prefs.themePreset !== 'midnight-dark'
+        ? prefs.themePreset
+        : 'madina-green';
     document.documentElement.classList.toggle('dark', prefs.isDark);
+    document.documentElement.setAttribute('data-theme-preset', resolvedPreset);
     try {
       localStorage.setItem('noor_user_prefs', JSON.stringify(prefs));
     } catch {
@@ -667,6 +675,12 @@ export default function App() {
       ),
     [currentCity, now, prefs.mazhab, prefs.method, prefs.use24Hour]
   );
+
+  useEffect(() => {
+    const waqtAttr =
+      prefs.waqtAmbienceEnabled !== false ? schedule.currentPrayerId : 'off';
+    document.documentElement.setAttribute('data-waqt', waqtAttr);
+  }, [schedule.currentPrayerId, prefs.waqtAmbienceEnabled]);
 
   const todayKey = getTodayKey(now, currentCity.timeZone);
   const todayKeyRef = useRef(todayKey);
@@ -1372,7 +1386,7 @@ export default function App() {
   ];
 
   const appContent = (
-    <div className="min-h-screen flex flex-col bg-[#FAF9F5] dark:bg-[#0A110F] text-stone-900 dark:text-stone-100 transition-colors">
+    <div className="noor-app-shell min-h-screen flex flex-col text-stone-900 dark:text-stone-100 transition-colors duration-500">
       {/* Required Google Maps Platform Demo Quota Banner */}
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
@@ -1392,7 +1406,7 @@ export default function App() {
       )}
 
       {/* Clean 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 h-12 lg:h-16 border-b border-stone-200/90 dark:border-emerald-950/70 bg-white/95 dark:bg-[#0E1714]/95 lg:backdrop-blur-md">
+      <header className="noor-header-bar sticky top-0 z-30 h-12 lg:h-16 border-b border-stone-200/90 dark:border-emerald-950/70 lg:backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           {/* Zone 1: Brand Logo & Wordmark */}
           <button
@@ -1444,7 +1458,20 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setPrefs((p) => ({...p, isDark: !p.isDark}))}
+              onClick={() =>
+                setPrefs((p) => {
+                  const nextDark = !p.isDark;
+                  return {
+                    ...p,
+                    isDark: nextDark,
+                    themePreset: nextDark
+                      ? 'midnight-dark'
+                      : p.themePreset && p.themePreset !== 'midnight-dark'
+                        ? p.themePreset
+                        : 'madina-green',
+                  };
+                })
+              }
               className="min-h-[36px] lg:min-h-[40px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
             >
               {prefs.isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -1599,6 +1626,7 @@ export default function App() {
               onToggleAmal={handleToggleAmal}
               widgets={prefs.widgets}
               alarmEnabled={prefs.alarmConfig.enabled}
+              waqtAmbienceEnabled={prefs.waqtAmbienceEnabled !== false}
               onNavigate={handleNavigate}
               onOpenSettings={handleOpenSettings}
               onOpenGlobalSearch={handleOpenGlobalSearch}

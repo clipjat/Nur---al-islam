@@ -100,6 +100,7 @@ interface DashboardViewProps {
   onToggleAmal: (key: keyof AmalDayRecord) => void;
   widgets: DashboardWidgetsConfig;
   alarmEnabled: boolean;
+  waqtAmbienceEnabled?: boolean;
   onNavigate: (
     tab: AppTab,
     options?: {surahId?: number; ayah?: number; searchQuery?: string}
@@ -130,71 +131,78 @@ interface WaqtHeroTheme {
   orbHalo: string;
   barFill: string;
   activeSlotClass: string;
+  moodLabelBn: string;
 }
 
 function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): WaqtHeroTheme {
   switch (prayerId) {
     case 'fajr':
       return {
-        shellBg: 'bg-[#0C2930]',
-        overlayGradient: 'from-[#072027]/95 via-[#0F3C41]/86 to-[#293D2D]/90',
+        shellBg: 'bg-[#0B2336]',
+        overlayGradient: 'from-[#091F33]/95 via-[#133A52]/88 to-[#2C4030]/90',
         arcStroke: '#FCD34D',
         orbFill: '#FDE68A',
-        orbHalo: 'rgba(253, 230, 138, 0.34)',
+        orbHalo: 'rgba(253, 230, 138, 0.36)',
         barFill: 'bg-amber-300',
         activeSlotClass: 'bg-amber-400/20 border-amber-300/70 text-white',
+        moodLabelBn: 'ভোরের স্নিগ্ধ নীলাভ-সোনালি আভা',
       };
     case 'sunrise':
       return {
-        shellBg: 'bg-[#0D332E]',
-        overlayGradient: 'from-[#082924]/95 via-[#10423B]/86 to-[#1B4230]/90',
+        shellBg: 'bg-[#0C2E34]',
+        overlayGradient: 'from-[#08242D]/95 via-[#114145]/86 to-[#23472F]/90',
         arcStroke: '#34D399',
         orbFill: '#FDE68A',
-        orbHalo: 'rgba(253, 230, 138, 0.32)',
+        orbHalo: 'rgba(253, 230, 138, 0.34)',
         barFill: 'bg-emerald-300',
         activeSlotClass: 'bg-emerald-400/25 border-emerald-200/70 text-white',
+        moodLabelBn: 'প্রভাতের প্রশান্ত আলো',
       };
     case 'dhuhr':
       return {
-        shellBg: 'bg-[#09281E]',
-        overlayGradient: 'from-[#051F17]/95 via-[#0B3929]/86 to-[#0E402E]/90',
+        shellBg: 'bg-[#082A1E]',
+        overlayGradient: 'from-[#052017]/95 via-[#0B3C2B]/86 to-[#0F4A34]/90',
         arcStroke: '#34D399',
         orbFill: '#FBBF24',
         orbHalo: 'rgba(251, 191, 36, 0.3)',
         barFill: 'bg-emerald-400',
         activeSlotClass: 'bg-emerald-500/25 border-emerald-300/70 text-white',
+        moodLabelBn: 'পান্না সবুজ ওয়াক্ত',
       };
     case 'asr':
       return {
-        shellBg: 'bg-[#12291F]',
-        overlayGradient: 'from-[#08221A]/95 via-[#133A2B]/86 to-[#333A1E]/90',
+        shellBg: 'bg-[#0D2B20]',
+        overlayGradient: 'from-[#072319]/95 via-[#103D2D]/86 to-[#2B3D22]/90',
         arcStroke: '#FBBF24',
         orbFill: '#FDE047',
         orbHalo: 'rgba(253, 224, 71, 0.32)',
         barFill: 'bg-amber-400',
         activeSlotClass: 'bg-amber-400/20 border-amber-300/70 text-white',
+        moodLabelBn: 'বিকেলের স্নিগ্ধ পান্না-সোনালি আভা',
       };
     case 'maghrib':
       return {
-        shellBg: 'bg-[#262127]',
-        overlayGradient: 'from-[#18212A]/95 via-[#2C2427]/88 to-[#4A2B1D]/90',
+        shellBg: 'bg-[#281B25]',
+        overlayGradient: 'from-[#1D1B2A]/95 via-[#3B2324]/88 to-[#57301C]/90',
         arcStroke: '#F59E0B',
         orbFill: '#FDBA74',
-        orbHalo: 'rgba(253, 186, 116, 0.34)',
+        orbHalo: 'rgba(253, 186, 116, 0.36)',
         barFill: 'bg-amber-400',
         activeSlotClass: 'bg-amber-500/25 border-amber-300/70 text-white',
+        moodLabelBn: 'গোধূলি অ্যাম্বার আভা',
       };
     case 'isha':
     case 'tahajjud':
     default:
       return {
-        shellBg: 'bg-[#0B1726]',
-        overlayGradient: 'from-[#07111F]/95 via-[#0C212A]/88 to-[#0B2521]/90',
-        arcStroke: '#7DD3FC',
-        orbFill: '#E0F2FE',
-        orbHalo: 'rgba(186, 230, 253, 0.3)',
-        barFill: 'bg-sky-300',
-        activeSlotClass: 'bg-sky-400/20 border-sky-300/65 text-white',
+        shellBg: 'bg-[#0B142B]',
+        overlayGradient: 'from-[#081024]/95 via-[#122042]/88 to-[#0D2736]/90',
+        arcStroke: '#818CF8',
+        orbFill: '#E0E7FF',
+        orbHalo: 'rgba(165, 180, 252, 0.32)',
+        barFill: 'bg-indigo-300',
+        activeSlotClass: 'bg-indigo-400/25 border-indigo-300/65 text-white',
+        moodLabelBn: 'গভীর রাতের প্রশান্ত ইন্ডিগো',
       };
   }
 }
@@ -210,6 +218,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   onToggleAmal,
   widgets,
   alarmEnabled,
+  waqtAmbienceEnabled = true,
   onNavigate,
   onOpenSettings,
   onOpenGlobalSearch,
@@ -353,6 +362,41 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     () => computeAmalStreak(amalByDate, tasbihHistory, new Date(), city.timeZone),
     [amalByDate, tasbihHistory, todayDateKey, city.timeZone]
   );
+
+  const weeklySummary = React.useMemo(() => {
+    const weekdayShortBn = ['র', 'সো', 'ম', 'বু', 'বৃ', 'শু', 'শ'];
+    let activeDays = 0;
+    let totalChecks = 0;
+    const days: {
+      dateKey: string;
+      shortLabel: string;
+      active: boolean;
+      completedCount: number;
+      isToday: boolean;
+    }[] = [];
+
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const d = new Date(Date.now() - offset * 86400000);
+      const parts = getDatePartsInTimeZone(d, city.timeZone);
+      const dateKey = `${parts.year}-${parts.month}-${parts.day}`;
+      const rec = amalByDate[dateKey];
+      const tasbihDay = tasbihHistory[dateKey]?.totalCount || 0;
+      const completedCount = rec ? Object.values(rec).filter(Boolean).length : 0;
+      const active = completedCount > 0 || tasbihDay > 0;
+      if (active) activeDays += 1;
+      totalChecks += completedCount;
+      days.push({
+        dateKey,
+        shortLabel: weekdayShortBn[parts.weekday] || '•',
+        active,
+        completedCount,
+        isToday: offset === 0,
+      });
+    }
+
+    const weeklyPct = Math.round((activeDays / 7) * 100);
+    return {activeDays, totalChecks, weeklyPct, days};
+  }, [amalByDate, tasbihHistory, todayDateKey, city.timeZone]);
 
   React.useEffect(() => {
     setJumuahChecklist(loadJumuahChecklistForDate(todayDateKey));
@@ -645,6 +689,12 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                     <span>পরবর্তী: {schedule.nextPrayerNameBn}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">{formatShortTimeBn(schedule.nextPrayerTime, use24Hour, city.timeZone)}</span>
+                    {waqtAmbienceEnabled && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-amber-200/90">{waqtTheme.moodLabelBn}</span>
+                      </>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -898,6 +948,114 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         </section>
       )}
 
+      {/* Gentle Weekly Amal Ring & Streak Encouragement Strip */}
+      <section
+        className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
+        style={{animationDelay: '90ms'}}
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+              <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  fill="none"
+                  strokeWidth="5"
+                  className="stroke-stone-200/75 dark:stroke-emerald-950"
+                />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  fill="none"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 26}
+                  strokeDashoffset={2 * Math.PI * 26 * (1 - weeklySummary.weeklyPct / 100)}
+                  className="stroke-emerald-600 dark:stroke-emerald-400 transition-[stroke-dashoffset] duration-500 ease-out"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                  {toBengaliDigits(weeklySummary.activeDays)}/৭
+                </span>
+                <span className="text-[9px] text-stone-500 dark:text-stone-400 mt-0.5">দিন</span>
+              </div>
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+                <span className="inline-flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                  <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>ধারাবাহিকতা: {toBengaliDigits(amalStreak.currentStreak)} দিন</span>
+                </span>
+                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                <span className="text-stone-600 dark:text-stone-300 tabular-nums">
+                  ৫ ওয়াক্ত: {toBengaliDigits(amalStreak.fullPrayerStreak)} দিন
+                </span>
+                <span aria-hidden="true" className="text-stone-300 dark:text-stone-700">·</span>
+                <span className="text-stone-500 dark:text-stone-400 tabular-nums">
+                  আজ: {toBengaliDigits(completedAmals)}/{toBengaliDigits(totalAmals)}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                {amalStreak.statusMessageBn}
+              </p>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                নিয়মিত ফজর, তিলাওয়াত বা অল্প তাসবিহ—কোনো চাপ ছাড়াই ছোট আমলের ধারাবাহিকতাই আল্লাহর কাছে প্রিয়।
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 shrink-0">
+            <div className="flex items-center gap-1.5" aria-label="গত ৭ দিনের সক্রিয় আমল">
+              {weeklySummary.days.map((day) => (
+                <div key={day.dateKey} className="flex flex-col items-center gap-1">
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                      day.active
+                        ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
+                        : day.isToday
+                          ? 'border-2 border-dashed border-emerald-500/70 text-emerald-700 dark:text-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/30'
+                          : 'border border-stone-200 dark:border-emerald-900/70 text-stone-400 dark:text-stone-500 bg-stone-50/70 dark:bg-[#0F1815]'
+                    }`}
+                  >
+                    {day.active ? <Check className="w-3.5 h-3.5" /> : day.shortLabel}
+                  </span>
+                  <span
+                    className={`text-[9px] ${
+                      day.isToday
+                        ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                        : 'text-stone-400 dark:text-stone-500'
+                    }`}
+                  >
+                    {day.shortLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('dashboard-amal-tracker');
+                if (el) {
+                  el.scrollIntoView({behavior: 'smooth', block: 'start'});
+                } else {
+                  onNavigate('tasbih');
+                }
+              }}
+              className="noor-tactile-press min-h-[40px] px-3.5 py-2 rounded-xl border border-emerald-600/30 bg-emerald-50/80 dark:bg-emerald-950/45 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <span>আজকের আমল</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder */}
       {widgets.showSpecialAmal && (
         <section
@@ -1146,6 +1304,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
 
         {widgets.showAmalTracker && (
           <section
+            id="dashboard-amal-tracker"
             className={`noor-dash-card ${widgets.showQuickGrid ? 'lg:col-span-5' : 'lg:col-span-12'}`}
             style={{animationDelay: '160ms'}}
           >

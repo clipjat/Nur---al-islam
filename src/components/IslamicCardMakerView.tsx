@@ -1,9 +1,11 @@
 import React, {useEffect, useState} from 'react';
-import {Check, Copy, Download, Image as ImageIcon, Palette, Share2, Sparkles} from 'lucide-react';
+import {Check, Copy, Download, Image as ImageIcon, LayoutTemplate, Palette, Share2, Sparkles} from 'lucide-react';
 import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
 import {ShareCardPayload} from '../types/islamic';
 import {
+  CARD_FRAME_PRESETS,
   CARD_THEMES,
+  CardFrameStyle,
   CardTheme,
   downloadIslamicCardFromDataUrl,
   renderIslamicCardToPngDataUrl,
@@ -120,6 +122,7 @@ function renderThemeSvgMotif(theme: CardTheme) {
 export const IslamicCardMakerView: React.FC<{
   initialPayload?: ShareCardPayload | null;
 }> = ({initialPayload}) => {
+  const [selectedFrame, setSelectedFrame] = useState<CardFrameStyle>('golden-emerald');
   const [selectedTheme, setSelectedTheme] = useState<CardTheme>(CARD_THEMES[0]);
   const [badge, setBadge] = useState(() => initialPayload?.badge || CARD_PRESETS[0].badge);
   const [arabicText, setArabicText] = useState(
@@ -166,7 +169,8 @@ export const IslamicCardMakerView: React.FC<{
     try {
       const dataUrl = await renderIslamicCardToPngDataUrl(
         {badge, arabic: arabicText, bangla: banglaText, reference},
-        selectedTheme
+        selectedTheme,
+        selectedFrame
       );
       downloadIslamicCardFromDataUrl(dataUrl);
       setDownloaded(true);
@@ -181,7 +185,8 @@ export const IslamicCardMakerView: React.FC<{
     setSharedStatus(null);
     const res = await shareIslamicCardImage(
       {badge, arabic: arabicText, bangla: banglaText, reference},
-      selectedTheme
+      selectedTheme,
+      selectedFrame
     );
     setSharing(false);
     if (res === 'shared') {
@@ -226,6 +231,38 @@ export const IslamicCardMakerView: React.FC<{
                   className="min-h-[34px] px-2.5 py-1 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-emerald-600/60 transition-colors"
                 >
                   {p.badge}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
+              <LayoutTemplate className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              <span>নান্দনিক ইসলামিক ফ্রেম</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {CARD_FRAME_PRESETS.map((frame) => (
+                <button
+                  key={frame.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedFrame(frame.id);
+                    const rec = CARD_THEMES.find((t) => t.id === frame.recommendedThemeId);
+                    if (rec) setSelectedTheme(rec);
+                  }}
+                  className={`min-h-[46px] px-3 py-2 rounded-xl border text-left transition-all ${
+                    selectedFrame === frame.id
+                      ? 'border-emerald-600 ring-2 ring-emerald-500/25 bg-emerald-50/50 dark:bg-emerald-950/35'
+                      : 'border-stone-200 dark:border-emerald-900/70'
+                  }`}
+                >
+                  <p className="text-xs font-bold text-stone-900 dark:text-stone-100 leading-tight">
+                    {frame.labelBn}
+                  </p>
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                    {frame.subtitleBn}
+                  </p>
                 </button>
               ))}
             </div>
@@ -314,17 +351,97 @@ export const IslamicCardMakerView: React.FC<{
               color: selectedTheme.textColor,
             }}
           >
-            {renderThemeSvgMotif(selectedTheme)}
-            <div
+            {selectedFrame !== 'minimal-white' && renderThemeSvgMotif(selectedTheme)}
+            <svg
               aria-hidden="true"
-              className="absolute inset-4 rounded-2xl border pointer-events-none"
-              style={{borderColor: `${selectedTheme.accent}55`}}
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-6 rounded-xl border pointer-events-none"
-              style={{borderColor: `${selectedTheme.accent}28`}}
-            />
+              viewBox="0 0 360 360"
+              className="absolute inset-0 w-full h-full pointer-events-none"
+            >
+              {selectedFrame === 'minimal-white' && (
+                <g fill="none" stroke={selectedTheme.accent}>
+                  <rect x="16" y="16" width="328" height="328" rx="10" strokeOpacity="0.35" strokeWidth="1" />
+                  <line x1="150" y1="54" x2="210" y2="54" strokeOpacity="0.65" strokeWidth="1.5" />
+                  <line x1="155" y1="306" x2="205" y2="306" strokeOpacity="0.65" strokeWidth="1.5" />
+                </g>
+              )}
+              {selectedFrame === 'golden-emerald' && (
+                <g fill="none" stroke={selectedTheme.accent}>
+                  <rect x="14" y="14" width="332" height="332" rx="12" strokeOpacity="0.55" strokeWidth="1.5" />
+                  <path
+                    d="M 34 330 L 34 115 Q 34 40 180 28 Q 326 40 326 115 L 326 330 Z"
+                    strokeOpacity="0.32"
+                    strokeWidth="1.2"
+                  />
+                </g>
+              )}
+              {selectedFrame === 'night-noor' && (
+                <g>
+                  <rect
+                    x="14"
+                    y="14"
+                    width="332"
+                    height="332"
+                    rx="12"
+                    fill="none"
+                    stroke={selectedTheme.accent}
+                    strokeOpacity="0.45"
+                    strokeWidth="1.2"
+                  />
+                  <path
+                    d="M 110 75 A 80 80 0 0 1 250 75"
+                    fill="none"
+                    stroke={selectedTheme.accent}
+                    strokeOpacity="0.24"
+                    strokeWidth="1"
+                  />
+                </g>
+              )}
+              {selectedFrame === 'calligraphy-border' && (
+                <g>
+                  <rect
+                    x="14"
+                    y="14"
+                    width="332"
+                    height="332"
+                    rx="10"
+                    fill="none"
+                    stroke={selectedTheme.accent}
+                    strokeOpacity="0.58"
+                    strokeWidth="1.6"
+                  />
+                  <rect
+                    x="21"
+                    y="21"
+                    width="318"
+                    height="318"
+                    rx="6"
+                    fill="none"
+                    stroke={selectedTheme.accent}
+                    strokeOpacity="0.3"
+                    strokeWidth="1"
+                  />
+                  {[
+                    [21, 21],
+                    [339, 21],
+                    [21, 339],
+                    [339, 339],
+                  ].map(([cx, cy], idx) => (
+                    <g key={idx} transform={`translate(${cx} ${cy})`}>
+                      <rect x="-4" y="-4" width="8" height="8" fill={selectedTheme.accent} fillOpacity="0.75" />
+                      <rect
+                        x="-4"
+                        y="-4"
+                        width="8"
+                        height="8"
+                        transform="rotate(45)"
+                        fill={selectedTheme.accent}
+                        fillOpacity="0.75"
+                      />
+                    </g>
+                  ))}
+                </g>
+              )}
+            </svg>
 
             <span
               className="relative z-10 text-xs sm:text-sm font-semibold tracking-wide"
