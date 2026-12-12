@@ -6,6 +6,8 @@ import {
   BookOpen,
   BookOpenText,
   CalendarRange,
+  Eye,
+  EyeOff,
   History,
   LayoutList,
   Loader2,
@@ -24,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import {QURAN_SURAHS} from '../data/quranData';
-import {ShareCardPayload, SurahInfo, SurahVerse} from '../types/islamic';
+import {HifzRecallMode, ShareCardPayload, SurahInfo, SurahVerse} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {
   fetchFullSurahVerses,
@@ -321,6 +323,45 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
   const [hifzRangeRepeat, setHifzRangeRepeat] = useState<number>(3);
   const [hifzAyahRepIndex, setHifzAyahRepIndex] = useState<number>(1);
   const [hifzRangeCycleIndex, setHifzRangeCycleIndex] = useState<number>(1);
+
+  // Hifz Hide/Reveal Revision Mode state (default 'off' so normal reading never changes)
+  const [hifzRecallPanelOpen, setHifzRecallPanelOpen] = useState(false);
+  const [hifzRecallMode, setHifzRecallMode] = useState<HifzRecallMode>('off');
+  const [hifzFirstWordHint, setHifzFirstWordHint] = useState(true);
+  const [revealedAyahs, setRevealedAyahs] = useState<Record<number, boolean>>({});
+  const [memorizedAyahs, setMemorizedAyahs] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('noor_quran_hifz_memorized_v1');
+      return saved ? (JSON.parse(saved) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    setRevealedAyahs({});
+  }, [selectedSurahId, hifzRecallMode]);
+
+  const handleToggleRevealAyah = useCallback((ayahNum: number) => {
+    setRevealedAyahs((prev) => ({...prev, [ayahNum]: !prev[ayahNum]}));
+  }, []);
+
+  const handleToggleMemorizedAyah = useCallback(
+    (ayahNum: number) => {
+      const key = `${selectedSurahId}:${ayahNum}`;
+      setMemorizedAyahs((prev) => {
+        const next = {...prev, [key]: !prev[key]};
+        if (!next[key]) delete next[key];
+        try {
+          localStorage.setItem('noor_quran_hifz_memorized_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    [selectedSurahId]
+  );
 
   const hifzLoopEnabledRef = useRef<boolean>(hifzLoopEnabled);
   const hifzSessionActiveRef = useRef<boolean>(false);
@@ -2329,6 +2370,23 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
 
                 <button
                   type="button"
+                  onClick={() => setHifzRecallPanelOpen((prev) => !prev)}
+                  className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                    hifzRecallMode !== 'off' || hifzRecallPanelOpen
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-emerald-950/40'
+                  }`}
+                >
+                  {hifzRecallMode !== 'off' ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                  <span>মুখস্থ যাচাই</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => toggleBookmark(currentSurah.id)}
                   className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
                     bookmarks.includes(currentSurah.id)
@@ -2345,6 +2403,79 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
                 </button>
               </div>
             </div>
+
+            {/* Hifz Hide/Reveal Revision Mode Controls (Collapsible, Default Off) */}
+            {(hifzRecallPanelOpen || hifzRecallMode !== 'off') && (
+              <div className="rounded-xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/55 dark:bg-[#0F1815] p-3.5 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-emerald-900 dark:text-emerald-200">
+                      হিফজ ও অর্থ-ঢাকা রিভিশন মোড
+                    </p>
+                    <p className="text-[11px] text-stone-600 dark:text-stone-400">
+                      নিজেকে পরীক্ষা করতে আরবি বা অর্থ ঢেকে পড়ুন; ট্যাপ করলেই মিলিয়ে দেখতে পারবেন
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
+                    এই সূরায় মুখস্থ:{' '}
+                    {toBengaliDigits(
+                      Object.keys(memorizedAyahs).filter((k) =>
+                        k.startsWith(`${currentSurah.id}:`)
+                      ).length
+                    )}{' '}
+                    / {toBengaliDigits(currentSurah.totalAyahs)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      {id: 'off', label: 'স্বাভাবিক (বন্ধ)'},
+                      {id: 'hide-arabic', label: 'আরবি ঢাকুন'},
+                      {id: 'hide-meaning', label: 'অর্থ ঢাকুন'},
+                      {id: 'hide-both', label: 'সব ঢাকুন'},
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setHifzRecallMode(opt.id)}
+                      className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                        hifzRecallMode === opt.id
+                          ? 'bg-emerald-700 border-emerald-700 text-white'
+                          : 'bg-white dark:bg-[#121C19] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+
+                  {hifzRecallMode !== 'off' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setHifzFirstWordHint((v) => !v)}
+                        className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium transition-colors ${
+                          hifzFirstWordHint
+                            ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                            : 'bg-white dark:bg-[#121C19] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300'
+                        }`}
+                      >
+                        প্রথম শব্দ ইঙ্গিত: {hifzFirstWordHint ? 'চালু' : 'বন্ধ'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRevealedAyahs({})}
+                        className="min-h-[34px] px-3 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200 text-xs font-medium"
+                      >
+                        আবার সব ঢাকুন
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Mushaf / Book Mode Typography & Theme Bar */}
             {mushafPrefs.readingMode === 'mushaf' && (
@@ -3142,6 +3273,12 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
                 tafsirLoadingKey={tafsirLoadingKey}
                 tafsirErrors={tafsirErrors}
                 canShare={Boolean(onShareCard)}
+                hifzRecallMode={hifzRecallMode}
+                hifzFirstWordHint={hifzFirstWordHint}
+                revealedAyahs={revealedAyahs}
+                memorizedAyahs={memorizedAyahs}
+                onToggleRevealAyah={handleToggleRevealAyah}
+                onToggleMemorizedAyah={handleToggleMemorizedAyah}
                 onPlayAyah={handlePlayAyahFromCard}
                 onToggleTafsir={toggleTafsirForAyah}
                 onChangeTafsirSource={handleChangeTafsirSource}
@@ -3214,6 +3351,14 @@ export const QuranView: React.FC<QuranViewProps> = React.memo(({
                       isTafsirLoading={isTafsirLoading}
                       tafsirError={tafsirError}
                       canShare={Boolean(onShareCard)}
+                      hifzRecallMode={hifzRecallMode}
+                      hifzFirstWordHint={hifzFirstWordHint}
+                      isRevealedForRecall={Boolean(revealedAyahs[verse.numberInSurah])}
+                      isMemorizedAyah={Boolean(
+                        memorizedAyahs[`${currentSurah.id}:${verse.numberInSurah}`]
+                      )}
+                      onToggleRevealAyah={handleToggleRevealAyah}
+                      onToggleMemorizedAyah={handleToggleMemorizedAyah}
                       onPlayAyah={handlePlayAyahFromCard}
                       onToggleTafsir={toggleTafsirForAyah}
                       onChangeTafsirSource={handleChangeTafsirSource}

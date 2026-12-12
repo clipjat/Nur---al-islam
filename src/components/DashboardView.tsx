@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   Baby,
   BarChart3,
   Bell,
@@ -19,6 +20,7 @@ import {
   GraduationCap,
   HandHeart,
   HeartHandshake,
+  HeartPulse,
   HelpCircle,
   History,
   Image as ImageIcon,
@@ -38,6 +40,7 @@ import {
   Sunrise,
   Tent,
   Trophy,
+  Users,
 } from 'lucide-react';
 import {
   AmalDayRecord,
@@ -1691,6 +1694,27 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 subtitle: 'হক, সম্পর্ক সুরক্ষা, রাগ নিয়ন্ত্রণ ও দোয়া',
                 icon: <HeartHandshake className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+              },
+              {
+                id: 'ruqyah' as AppTab,
+                title: 'রুকইয়াহ ও মানসিক প্রশান্তি',
+                subtitle: 'আত্মিক সুরক্ষা, দুশ্চিন্তার দোয়া ও শ্বাস-জিকির',
+                icon: <HeartPulse className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300',
+              },
+              {
+                id: 'family' as AppTab,
+                title: 'পারিবারিক তরবিয়ত ও মা-বাবা',
+                subtitle: 'মা-বাবার হক, সন্তান প্রতিপালন ও পারিবারিক দোয়া',
+                icon: <Users className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-teal-50 text-teal-700 dark:bg-teal-950/80 dark:text-teal-300',
+              },
+              {
+                id: 'kids' as AppTab,
+                title: 'ছোটদের ইসলামি শিক্ষা',
+                subtitle: 'কালেমা, দৈনন্দিন আদব, গল্প ও মজার কুইজ',
+                icon: <Award className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
+                accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
             ].map((item) => (
               <button

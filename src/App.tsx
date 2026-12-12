@@ -1,6 +1,7 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {APIProvider} from '@vis.gl/react-google-maps';
 import {
+  Award,
   Baby,
   Bell,
   BookMarked,
@@ -14,6 +15,7 @@ import {
   GraduationCap,
   HandHeart,
   HeartHandshake,
+  HeartPulse,
   HelpCircle,
   Image as ImageIcon,
   LayoutDashboard,
@@ -36,6 +38,7 @@ import {
   SunMedium,
   Sunrise,
   Tent,
+  Users,
   X,
 } from 'lucide-react';
 import {AdBanner, AppOpenAdModal, InterstitialAdModal} from './components/AdBanner';
@@ -131,6 +134,21 @@ const BabyNamesView = lazy(() =>
 const MaritalHarmonyView = lazy(() =>
   import('./components/MaritalHarmonyView').then((m) => ({
     default: m.MaritalHarmonyView,
+  }))
+);
+const RuqyahAndPeaceView = lazy(() =>
+  import('./components/RuqyahAndPeaceView').then((m) => ({
+    default: m.RuqyahAndPeaceView,
+  }))
+);
+const FamilyTarbiyahView = lazy(() =>
+  import('./components/FamilyTarbiyahView').then((m) => ({
+    default: m.FamilyTarbiyahView,
+  }))
+);
+const KidsIslamicView = lazy(() =>
+  import('./components/KidsIslamicView').then((m) => ({
+    default: m.KidsIslamicView,
   }))
 );
 import {
@@ -1367,6 +1385,9 @@ export default function App() {
     {id: 'safar', label: 'সফর ও অসুস্থের নামাজ', icon: <Luggage className="w-4 h-4" />},
     {id: 'babynames', label: 'ইসলামি শিশুদের নাম', icon: <Baby className="w-4 h-4" />},
     {id: 'marital', label: 'আদর্শ দাম্পত্য ও সম্পর্ক', icon: <HeartHandshake className="w-4 h-4" />},
+    {id: 'ruqyah', label: 'রুকইয়াহ ও মানসিক প্রশান্তি', icon: <HeartPulse className="w-4 h-4" />},
+    {id: 'family', label: 'পারিবারিক তরবিয়ত ও মা-বাবা', icon: <Users className="w-4 h-4" />},
+    {id: 'kids', label: 'ছোটদের ইসলামি শিক্ষা', icon: <Award className="w-4 h-4" />},
     {id: 'privacy', label: 'গোপনীয়তা ও শর্তাবলি', icon: <ShieldCheck className="w-4 h-4" />},
   ];
 
@@ -1850,6 +1871,28 @@ export default function App() {
                   initialSearchQuery={tabInitialSearchQuery}
                   onShareCard={handleShareCard}
                   onOpenMasail={() => handleNavigate('masail')}
+                />
+              )}
+
+              {activeTab === 'ruqyah' && (
+                <RuqyahAndPeaceView
+                  initialSearchQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
+                />
+              )}
+
+              {activeTab === 'family' && (
+                <FamilyTarbiyahView
+                  initialSearchQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
+                  onOpenMarital={() => handleNavigate('marital')}
+                />
+              )}
+
+              {activeTab === 'kids' && (
+                <KidsIslamicView
+                  initialSearchQuery={tabInitialSearchQuery}
+                  onShareCard={handleShareCard}
                 />
               )}
 

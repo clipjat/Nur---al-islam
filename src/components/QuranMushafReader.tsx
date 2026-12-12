@@ -3,13 +3,16 @@ import {
   BookOpen,
   BookmarkCheck,
   BookText,
+  Check,
+  Eye,
+  EyeOff,
   Loader2,
   Pause,
   Play,
   Share2,
   X,
 } from 'lucide-react';
-import {SurahInfo, SurahVerse} from '../types/islamic';
+import {HifzRecallMode, SurahInfo, SurahVerse} from '../types/islamic';
 import {toArabicDigits, toBengaliDigits} from '../utils/bengali';
 import {TAFSIR_SOURCES, TafsirEntry, TafsirSourceId} from '../utils/quranTafsir';
 import {getTajweedRuleClass, TajweedSegment} from '../utils/tajweedParser';
@@ -41,6 +44,12 @@ export interface QuranMushafReaderProps {
   tafsirLoadingKey: string | null;
   tafsirErrors: Record<string, string>;
   canShare: boolean;
+  hifzRecallMode?: HifzRecallMode;
+  hifzFirstWordHint?: boolean;
+  revealedAyahs?: Record<number, boolean>;
+  memorizedAyahs?: Record<string, boolean>;
+  onToggleRevealAyah?: (ayahNum: number) => void;
+  onToggleMemorizedAyah?: (ayahNum: number) => void;
   onPlayAyah: (ayahNum: number) => void;
   onToggleTafsir: (ayahNum: number) => void;
   onChangeTafsirSource: (ayahNum: number, src: TafsirSourceId) => void;
@@ -73,6 +82,12 @@ export const QuranMushafReader: React.FC<QuranMushafReaderProps> = React.memo(
     tafsirLoadingKey,
     tafsirErrors,
     canShare,
+    hifzRecallMode = 'off',
+    hifzFirstWordHint = true,
+    revealedAyahs = {},
+    memorizedAyahs = {},
+    onToggleRevealAyah,
+    onToggleMemorizedAyah,
     onPlayAyah,
     onToggleTafsir,
     onChangeTafsirSource,
@@ -238,13 +253,28 @@ export const QuranMushafReader: React.FC<QuranMushafReaderProps> = React.memo(
                     hifzLoopEnabled &&
                     verse.numberInSurah >= hifzStart &&
                     verse.numberInSurah <= hifzEnd;
+                  const isRecallActive = hifzRecallMode !== 'off';
+                  const isRevealed = Boolean(revealedAyahs[verse.numberInSurah]);
+                  const hidePureArabic =
+                    isRecallActive &&
+                    (hifzRecallMode === 'hide-arabic' || hifzRecallMode === 'hide-both') &&
+                    !isRevealed;
+                  const pureFirstHint =
+                    hidePureArabic && hifzFirstWordHint
+                      ? `${verse.arabic.trim().split(/\s+/).slice(0, 2).join(' ')} ・・・`
+                      : '・・・・・・';
 
                   return (
                     <span
                       key={verse.numberInSurah}
                       id={`quran-ayah-${verse.numberInSurah}`}
                       data-ayah-num={verse.numberInSurah}
-                      onClick={() => setFocusedPureAyahNum(verse.numberInSurah)}
+                      onClick={() => {
+                        setFocusedPureAyahNum(verse.numberInSurah);
+                        if (isRecallActive && onToggleRevealAyah) {
+                          onToggleRevealAyah(verse.numberInSurah);
+                        }
+                      }}
                       className={`inline cursor-pointer rounded-lg px-1 transition-colors scroll-mt-24 ${
                         isAyahPlaying
                           ? 'bg-emerald-200/75 dark:bg-emerald-800/60 ring-1 ring-emerald-600/40'
@@ -257,7 +287,13 @@ export const QuranMushafReader: React.FC<QuranMushafReaderProps> = React.memo(
                                 : 'hover:bg-amber-200/35 dark:hover:bg-emerald-900/30'
                       }`}
                     >
-                      {renderArabicTokens(verse)}
+                      {hidePureArabic ? (
+                        <span className="inline-block rounded-md bg-amber-100/75 dark:bg-amber-950/60 px-2 py-0.5 text-amber-900 dark:text-amber-200">
+                          {pureFirstHint}
+                        </span>
+                      ) : (
+                        renderArabicTokens(verse)
+                      )}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -373,6 +409,21 @@ export const QuranMushafReader: React.FC<QuranMushafReaderProps> = React.memo(
                   verse.numberInSurah >= hifzStart &&
                   verse.numberInSurah <= hifzEnd;
                 const isTafsirOpen = Boolean(expandedTafsirAyahs[verse.numberInSurah]);
+                const isRecallActive = hifzRecallMode !== 'off';
+                const isRevealed = Boolean(revealedAyahs[verse.numberInSurah]);
+                const isMemorized = Boolean(memorizedAyahs[`${surah.id}:${verse.numberInSurah}`]);
+                const hideArabic =
+                  isRecallActive &&
+                  (hifzRecallMode === 'hide-arabic' || hifzRecallMode === 'hide-both') &&
+                  !isRevealed;
+                const hideBookMeaning =
+                  isRecallActive &&
+                  (hifzRecallMode === 'hide-meaning' || hifzRecallMode === 'hide-both') &&
+                  !isRevealed;
+                const bookFirstHint =
+                  hideArabic && hifzFirstWordHint
+                    ? verse.arabic.trim().split(/\s+/).slice(0, 2).join(' ')
+                    : '';
 
                 return (
                   <article
@@ -394,9 +445,49 @@ export const QuranMushafReader: React.FC<QuranMushafReaderProps> = React.memo(
                         <BookOpen className="w-3.5 h-3.5" />
                         আয়াত {toBengaliDigits(verse.numberInSurah)}
                         {isResumePoint ? ' · সর্বশেষ পঠিত' : ''}
+                        {isRecallActive && isMemorized ? ' · মুখস্থ সম্পন্ন' : ''}
                       </span>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {isRecallActive && onToggleRevealAyah && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleRevealAyah(verse.numberInSurah)}
+                            className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                              isRevealed
+                                ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                                : 'bg-amber-100 dark:bg-amber-950/60 border-amber-400 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                            }`}
+                          >
+                            {isRevealed ? (
+                              <>
+                                <EyeOff className="w-3 h-3" />
+                                <span>ঢাকুন</span>
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-3 h-3" />
+                                <span>দেখুন</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        {isRecallActive && onToggleMemorizedAyah && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleMemorizedAyah(verse.numberInSurah)}
+                            className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                              isMemorized
+                                ? 'bg-emerald-700 border-emerald-700 text-white'
+                                : 'border-amber-500/35 dark:border-emerald-900/70 bg-white/75 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>{isMemorized ? 'মুখস্থ ✓' : 'মুখস্থ'}</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => onPlayAyah(verse.numberInSurah)}
@@ -455,26 +546,61 @@ export const QuranMushafReader: React.FC<QuranMushafReaderProps> = React.memo(
                       </div>
                     </div>
 
-                    <p
-                      dir="rtl"
-                      className={`${arabicFontClass} text-right text-stone-900 dark:text-stone-100 leading-[2.3]`}
-                      style={{fontSize: `${fontSize}px`}}
-                    >
-                      {renderArabicTokens(verse)}{' '}
-                      <span className="inline-block text-[0.72em] text-amber-800 dark:text-amber-300 font-bold mx-1">
-                        ﴿{toArabicDigits(verse.numberInSurah)}﴾
-                      </span>
-                    </p>
-
-                    {showTransliteration && verse.transliteration && (
-                      <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed mt-2">
-                        {verse.transliteration}
+                    {hideArabic ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleRevealAyah?.(verse.numberInSurah)}
+                        className="w-full rounded-xl border border-dashed border-amber-400/75 dark:border-amber-800 bg-amber-50/55 dark:bg-[#0F1815] p-4 flex flex-col items-center justify-center gap-1.5 text-center"
+                      >
+                        {bookFirstHint && (
+                          <p
+                            dir="rtl"
+                            className={`${arabicFontClass} text-stone-800 dark:text-stone-100`}
+                            style={{fontSize: `${Math.max(20, fontSize - 2)}px`}}
+                          >
+                            {bookFirstHint} ...
+                          </p>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                          <Eye className="w-4 h-4" />
+                          <span>আরবি আয়াত ঢাকা · ট্যাপ করে মিলিয়ে দেখুন</span>
+                        </span>
+                      </button>
+                    ) : (
+                      <p
+                        dir="rtl"
+                        className={`${arabicFontClass} text-right text-stone-900 dark:text-stone-100 leading-[2.3]`}
+                        style={{fontSize: `${fontSize}px`}}
+                      >
+                        {renderArabicTokens(verse)}{' '}
+                        <span className="inline-block text-[0.72em] text-amber-800 dark:text-amber-300 font-bold mx-1">
+                          ﴿{toArabicDigits(verse.numberInSurah)}﴾
+                        </span>
                       </p>
                     )}
 
-                    <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed mt-2">
-                      {verse.bengali}
-                    </p>
+                    {hideBookMeaning ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleRevealAyah?.(verse.numberInSurah)}
+                        className="w-full mt-2 rounded-xl border border-dashed border-stone-300 dark:border-emerald-900/70 bg-white/70 dark:bg-[#0F1815] px-4 py-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold text-stone-600 dark:text-stone-300"
+                      >
+                        <Eye className="w-4 h-4" />
+                        <span>অর্থ ও উচ্চারণ ঢাকা · ট্যাপ করে দেখুন</span>
+                      </button>
+                    ) : (
+                      <>
+                        {showTransliteration && verse.transliteration && (
+                          <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed mt-2">
+                            {verse.transliteration}
+                          </p>
+                        )}
+
+                        <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed mt-2">
+                          {verse.bengali}
+                        </p>
+                      </>
+                    )}
 
                     {renderTafsirDrawer(verse)}
                   </article>

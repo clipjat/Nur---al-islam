@@ -135,6 +135,18 @@ const FEATURE_META_BY_ID: Record<AppTab, FeatureVisualMeta> = {
     accentClass: 'bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
     keywords: 'marital husband wife family স্বামী স্ত্রী দাম্পত্য সম্পর্ক বিয়ে মোহরানা তালাক',
   },
+  ruqyah: {
+    accentClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/75 dark:text-emerald-300',
+    keywords: 'ruqyah mental peace anxiety protection রুকইয়াহ শারইয়্যাহ দুশ্চিন্তা মানসিক প্রশান্তি বদনজর',
+  },
+  family: {
+    accentClass: 'bg-teal-50 text-teal-700 dark:bg-teal-950/75 dark:text-teal-300',
+    keywords: 'family parents tarbiyah children মা বাবা হক সন্তান প্রতিপালন তরবিয়ত আত্মীয়',
+  },
+  kids: {
+    accentClass: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+    keywords: 'kids islamic corner kalima story quiz ছোটদের ইসলামি শিক্ষা কালেমা গল্প কুইজ আদব',
+  },
   privacy: {
     accentClass: 'bg-stone-100 text-stone-700 dark:bg-emerald-950/60 dark:text-stone-300',
     keywords: 'privacy terms গোপনীয়তা শর্তাবলি',

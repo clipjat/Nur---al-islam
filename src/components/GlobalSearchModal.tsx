@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowRight,
+  Award,
   Baby,
   Bookmark,
   BookMarked,
@@ -12,6 +13,7 @@ import {
   HandHeart,
   Heart,
   HeartHandshake,
+  HeartPulse,
   HelpCircle,
   History,
   Luggage,
@@ -25,14 +27,18 @@ import {
   Sparkles,
   Sunrise,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {EVENING_ADHKAR, MORNING_ADHKAR} from '../data/adhkarData';
 import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
 import {ISLAMIC_BABY_NAMES} from '../data/babyNamesData';
 import {DAILY_DUAS, DAILY_HADITHS, ZIKR_PRESETS} from '../data/duasAndZikr';
+import {FAMILY_DUAS, FAMILY_GUIDE_ITEMS} from '../data/familyTarbiyahData';
 import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
+import {KIDS_KALIMAS, KIDS_STORIES} from '../data/kidsIslamicData';
 import {QURAN_SURAHS} from '../data/quranData';
+import {RUQYAH_ITEMS} from '../data/ruqyahData';
 import sahihHadithsRaw from '../data/sahihHadiths.json';
 import {SALAH_DUAS} from '../data/salahDuasData';
 import {
@@ -263,6 +269,27 @@ const APP_TOOLS_INDEX: {
     subtitle: 'পারস্পরিক হক, রাগ নিয়ন্ত্রণ, সম্পর্ক অবনতি রোধ ও দোয়া',
     keywords: 'স্বামী স্ত্রী দাম্পত্য সম্পর্ক বিয়ে মোহরানা তালাক কলহ ভালোবাসা marital family',
     icon: <HeartHandshake className="w-4 h-4" />,
+  },
+  {
+    id: 'ruqyah',
+    title: 'রুকইয়াহ শারইয়্যাহ ও মানসিক প্রশান্তি',
+    subtitle: 'কুরআনি সুরক্ষা, দুশ্চিন্তা মুক্তির দোয়া ও শান্ত শ্বাস-জিকির',
+    keywords: 'রুকইয়াহ বদনজর দুশ্চিন্তা মানসিক প্রশান্তি আয়াতুল কুরসি তিন কুল ruqyah peace',
+    icon: <HeartPulse className="w-4 h-4" />,
+  },
+  {
+    id: 'family',
+    title: 'পারিবারিক তরবিয়ত ও মা-বাবার হক',
+    subtitle: 'মা-বাবার খেদমত, সন্তান প্রতিপালন, আত্মীয়তা ও পারিবারিক দোয়া',
+    keywords: 'মা বাবা হক সন্তান তরবিয়ত প্রতিবেশী আত্মীয় দোয়া family parents tarbiyah',
+    icon: <Users className="w-4 h-4" />,
+  },
+  {
+    id: 'kids',
+    title: 'ছোটদের ইসলামি শিক্ষা (Kids Corner)',
+    subtitle: 'কালেমা, দৈনন্দিন সুন্নাহ-আদব, নবীজির গল্প ও মজার কুইজ',
+    keywords: 'ছোটদের শিক্ষা কালেমা গল্প কুইজ আদব বাচ্চাদের kids islamic corner',
+    icon: <Award className="w-4 h-4" />,
   },
   {
     id: 'privacy',
@@ -728,6 +755,105 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           tab: 'marital',
           navOptions: {searchQuery: d.titleBn},
           icon: <HandHeart className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 6c. Ruqyah & Peace Guide
+    for (const rq of RUQYAH_ITEMS) {
+      if (
+        rq.titleBn.toLowerCase().includes(q) ||
+        rq.meaningBn.toLowerCase().includes(q) ||
+        rq.benefitBn.toLowerCase().includes(q) ||
+        rq.category.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `ruqyah-${rq.id}`,
+          group: 'duas',
+          badge: `রুকইয়াহ · ${rq.category}`,
+          title: rq.titleBn,
+          subtitle: rq.meaningBn.slice(0, 85) + (rq.meaningBn.length > 85 ? '...' : ''),
+          tab: 'ruqyah',
+          navOptions: {searchQuery: rq.titleBn},
+          icon: <HeartPulse className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 6d. Family Tarbiyah & Parents Rights
+    for (const fg of FAMILY_GUIDE_ITEMS) {
+      if (
+        fg.titleBn.toLowerCase().includes(q) ||
+        fg.summaryBn.toLowerCase().includes(q) ||
+        fg.actionPointsBn.some((pt) => pt.toLowerCase().includes(q))
+      ) {
+        items.push({
+          id: `family-g-${fg.id}`,
+          group: 'knowledge',
+          badge: `পারিবারিক গাইড · ${fg.category}`,
+          title: fg.titleBn,
+          subtitle: fg.summaryBn.slice(0, 85) + (fg.summaryBn.length > 85 ? '...' : ''),
+          tab: 'family',
+          navOptions: {searchQuery: fg.titleBn},
+          icon: <Users className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const fd of FAMILY_DUAS) {
+      if (
+        fd.titleBn.toLowerCase().includes(q) ||
+        fd.meaningBn.toLowerCase().includes(q) ||
+        fd.pronunciationBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `family-d-${fd.id}`,
+          group: 'duas',
+          badge: 'পারিবারিক দোয়া',
+          title: fd.titleBn,
+          subtitle: fd.meaningBn.slice(0, 85) + (fd.meaningBn.length > 85 ? '...' : ''),
+          tab: 'family',
+          navOptions: {searchQuery: fd.titleBn},
+          icon: <HandHeart className="w-4 h-4" />,
+        });
+      }
+    }
+
+    // 6e. Kids Islamic Corner
+    for (const kk of KIDS_KALIMAS) {
+      if (
+        kk.titleBn.toLowerCase().includes(q) ||
+        kk.meaningBn.toLowerCase().includes(q) ||
+        kk.kidLessonBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `kids-k-${kk.id}`,
+          group: 'knowledge',
+          badge: 'ছোটদের কালেমা',
+          title: kk.titleBn,
+          subtitle: kk.meaningBn.slice(0, 85) + (kk.meaningBn.length > 85 ? '...' : ''),
+          tab: 'kids',
+          navOptions: {searchQuery: kk.titleBn},
+          icon: <Award className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const ks of KIDS_STORIES) {
+      if (
+        ks.titleBn.toLowerCase().includes(q) ||
+        ks.moralBn.toLowerCase().includes(q) ||
+        ks.heroNameBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `kids-s-${ks.id}`,
+          group: 'knowledge',
+          badge: 'ছোটদের গল্প',
+          title: ks.titleBn,
+          subtitle: ks.moralBn.slice(0, 85) + (ks.moralBn.length > 85 ? '...' : ''),
+          tab: 'kids',
+          navOptions: {searchQuery: ks.titleBn},
+          icon: <Award className="w-4 h-4" />,
         });
       }
     }

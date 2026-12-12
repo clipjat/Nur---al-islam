@@ -3,12 +3,15 @@ import {
   BookOpen,
   BookmarkCheck,
   BookText,
+  Check,
+  Eye,
+  EyeOff,
   Loader2,
   Pause,
   Play,
   Share2,
 } from 'lucide-react';
-import {SurahVerse} from '../types/islamic';
+import {HifzRecallMode, SurahVerse} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
 import {TAFSIR_SOURCES, TafsirEntry, TafsirSourceId} from '../utils/quranTafsir';
 import {getTajweedRuleClass, TajweedSegment} from '../utils/tajweedParser';
@@ -31,6 +34,12 @@ interface QuranAyahCardProps {
   isTafsirLoading: boolean;
   tafsirError?: string;
   canShare: boolean;
+  hifzRecallMode?: HifzRecallMode;
+  hifzFirstWordHint?: boolean;
+  isRevealedForRecall?: boolean;
+  isMemorizedAyah?: boolean;
+  onToggleRevealAyah?: (ayahNum: number) => void;
+  onToggleMemorizedAyah?: (ayahNum: number) => void;
   onPlayAyah: (ayahNum: number) => void;
   onToggleTafsir: (ayahNum: number) => void;
   onChangeTafsirSource: (ayahNum: number, src: TafsirSourceId) => void;
@@ -58,6 +67,12 @@ export const QuranAyahCard: React.FC<QuranAyahCardProps> = React.memo(
     isTafsirLoading,
     tafsirError,
     canShare,
+    hifzRecallMode = 'off',
+    hifzFirstWordHint = true,
+    isRevealedForRecall = false,
+    isMemorizedAyah = false,
+    onToggleRevealAyah,
+    onToggleMemorizedAyah,
     onPlayAyah,
     onToggleTafsir,
     onChangeTafsirSource,
@@ -65,6 +80,21 @@ export const QuranAyahCard: React.FC<QuranAyahCardProps> = React.memo(
     onMarkStoppingPoint,
     onShareAyah,
   }) => {
+    const isRecallActive = hifzRecallMode !== 'off';
+    const hideArabic =
+      isRecallActive &&
+      (hifzRecallMode === 'hide-arabic' || hifzRecallMode === 'hide-both') &&
+      !isRevealedForRecall;
+    const hideMeaning =
+      isRecallActive &&
+      (hifzRecallMode === 'hide-meaning' || hifzRecallMode === 'hide-both') &&
+      !isRevealedForRecall;
+
+    const firstWordHint =
+      hideArabic && hifzFirstWordHint
+        ? verse.arabic.trim().split(/\s+/).slice(0, 2).join(' ')
+        : '';
+
     return (
       <article
         id={`quran-ayah-${verse.numberInSurah}`}
@@ -86,9 +116,49 @@ export const QuranAyahCard: React.FC<QuranAyahCardProps> = React.memo(
             <BookOpen className="w-3.5 h-3.5" />
             সূরা {surahNameBn} · আয়াত {toBengaliDigits(verse.numberInSurah)}
             {isInHifzRange ? ' · মুখস্থ অংশ' : ''}
+            {isRecallActive && isMemorizedAyah ? ' · মুখস্থ সম্পন্ন' : ''}
           </span>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {isRecallActive && onToggleRevealAyah && (
+              <button
+                type="button"
+                onClick={() => onToggleRevealAyah(verse.numberInSurah)}
+                className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  isRevealedForRecall
+                    ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                {isRevealedForRecall ? (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span>আবার ঢাকুন</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>দেখুন</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {isRecallActive && onToggleMemorizedAyah && (
+              <button
+                type="button"
+                onClick={() => onToggleMemorizedAyah(verse.numberInSurah)}
+                className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  isMemorizedAyah
+                    ? 'bg-emerald-700 border-emerald-700 text-white'
+                    : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{isMemorizedAyah ? 'মুখস্থ ✓' : 'মুখস্থ মার্ক'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onPlayAyah(verse.numberInSurah)}
@@ -149,32 +219,68 @@ export const QuranAyahCard: React.FC<QuranAyahCardProps> = React.memo(
           </div>
         </div>
 
-        <p
-          dir="rtl"
-          className={`${arabicFontClass} text-right text-stone-900 dark:text-stone-100 leading-[2.2]`}
-          style={{fontSize: `${fontSize}px`}}
-        >
-          {tajweedSegments
-            ? tajweedSegments.map((seg, sIdx) => {
-                const cls = getTajweedRuleClass(seg.rule);
-                return cls ? (
-                  <span key={sIdx} className={cls}>
-                    {seg.text}
-                  </span>
-                ) : (
-                  <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
-                );
-              })
-            : verse.arabic}
-        </p>
-        {showTransliteration && verse.transliteration && (
-          <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
-            {verse.transliteration}
+        {hideArabic ? (
+          <button
+            type="button"
+            onClick={() => onToggleRevealAyah?.(verse.numberInSurah)}
+            className="w-full rounded-xl border border-dashed border-amber-300 dark:border-amber-800/80 bg-amber-50/55 dark:bg-[#0F1815] p-4 flex flex-col items-center justify-center gap-2 text-center hover:border-emerald-600 transition-colors"
+          >
+            {firstWordHint && (
+              <p
+                dir="rtl"
+                className={`${arabicFontClass} text-stone-800 dark:text-stone-100 leading-relaxed`}
+                style={{fontSize: `${Math.max(20, fontSize - 2)}px`}}
+              >
+                {firstWordHint} ...
+              </p>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              <Eye className="w-4 h-4" />
+              <span>আরবি আয়াত মুখস্থ বলুন · ট্যাপ করে মিলিয়ে দেখুন</span>
+            </span>
+          </button>
+        ) : (
+          <p
+            dir="rtl"
+            className={`${arabicFontClass} text-right text-stone-900 dark:text-stone-100 leading-[2.2]`}
+            style={{fontSize: `${fontSize}px`}}
+          >
+            {tajweedSegments
+              ? tajweedSegments.map((seg, sIdx) => {
+                  const cls = getTajweedRuleClass(seg.rule);
+                  return cls ? (
+                    <span key={sIdx} className={cls}>
+                      {seg.text}
+                    </span>
+                  ) : (
+                    <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                  );
+                })
+              : verse.arabic}
           </p>
         )}
-        <p className="text-sm sm:text-base text-stone-700 dark:text-stone-300 leading-relaxed">
-          {verse.bengali}
-        </p>
+
+        {hideMeaning ? (
+          <button
+            type="button"
+            onClick={() => onToggleRevealAyah?.(verse.numberInSurah)}
+            className="w-full rounded-xl border border-dashed border-stone-300 dark:border-emerald-900/70 bg-stone-50/80 dark:bg-[#0F1815] px-4 py-3 flex items-center justify-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-300 hover:border-emerald-600 transition-colors"
+          >
+            <Eye className="w-4 h-4" />
+            <span>বাংলা অর্থ ও উচ্চারণ ঢাকা আছে · ট্যাপ করে দেখুন</span>
+          </button>
+        ) : (
+          <>
+            {showTransliteration && verse.transliteration && (
+              <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                {verse.transliteration}
+              </p>
+            )}
+            <p className="text-sm sm:text-base text-stone-700 dark:text-stone-300 leading-relaxed">
+              {verse.bengali}
+            </p>
+          </>
+        )}
 
         {isTafsirOpen && (
           <div className="mt-2 rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-[#0F1815] p-4 space-y-2.5">

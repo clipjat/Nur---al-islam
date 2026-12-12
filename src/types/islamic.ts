@@ -25,6 +25,9 @@ export type AppTab =
   | 'safar'
   | 'babynames'
   | 'marital'
+  | 'ruqyah'
+  | 'family'
+  | 'kids'
   | 'privacy';
 
 export type MazhabType = 'hanafi' | 'shafi';
@@ -99,6 +102,8 @@ export interface SurahInfo {
   featuredNote?: string;
   verses?: SurahVerse[];
 }
+
+export type HifzRecallMode = 'off' | 'hide-arabic' | 'hide-meaning' | 'hide-both';
 
 export interface DuaItem {
   id: string;
