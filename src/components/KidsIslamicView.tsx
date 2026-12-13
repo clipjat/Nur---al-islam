@@ -7,9 +7,7 @@ import {
   CheckCircle2,
   Droplets,
   Flame,
-  Heart,
   Loader2,
-  Medal,
   Pause,
   Play,
   RotateCcw,
@@ -55,15 +53,31 @@ import {
 import {
   KIDS_ACHIEVEMENT_EVENT,
   KidsAchievementMedal,
+  KidsAvatarKey,
+  KidsLevelRank,
+  KidsProfileLeaderboardEntry,
   KidsProgressState,
+  KidsQuizLeaderboardEntry,
+  KidsSpecialTitle,
+  clearKidsQuizLeaderboard,
   computeAchievementSummary,
   getTodayKey,
+  loadKidsProfileLeaderboard,
   loadKidsProgress,
+  loadKidsQuizLeaderboard,
   persistAndEvaluateKidsProgress,
+  recordKidsQuizLeaderboardEntry,
+  switchOrCreateKidProfile,
+  syncProfileToLeaderboard,
+  unlockAndEquipSpecialTitle,
+  upgradeChildLevel,
 } from '../utils/kidsAchievements';
 import {
+  KidAvatarIcon,
   KidsAchievementShowcase,
+  MedalIcon,
   MedalUnlockCelebrationBanner,
+  ShowcaseSection,
 } from './KidsAchievementShowcase';
 
 interface KidsIslamicViewProps {
@@ -104,12 +118,26 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   const [quizIndex, setQuizIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [quizScore, setQuizScore] = useState(0);
+  const [quizCurrentStreak, setQuizCurrentStreak] = useState(0);
+  const [quizMaxStreak, setQuizMaxStreak] = useState(0);
+  const [lastQuizMaxStreak, setLastQuizMaxStreak] = useState(0);
   const [quizFinished, setQuizFinished] = useState(false);
   const [lastQuizEarnedPoints, setLastQuizEarnedPoints] = useState(0);
 
-  // Celebration banner state for newly unlocked medals / daily chest
+  // Leaderboard & Achievement Showcase state
+  const [showcaseSection, setShowcaseSection] = useState<ShowcaseSection>('all');
+  const [profileBoard, setProfileBoard] = useState<KidsProfileLeaderboardEntry[]>(
+    loadKidsProfileLeaderboard
+  );
+  const [quizBoard, setQuizBoard] = useState<KidsQuizLeaderboardEntry[]>(
+    loadKidsQuizLeaderboard
+  );
+
+  // Celebration banner state for newly unlocked medals / level upgrade / title / daily chest
   const [unlockedToastMedals, setUnlockedToastMedals] = useState<KidsAchievementMedal[]>([]);
   const [dailyChestToast, setDailyChestToast] = useState(false);
+  const [upgradedLevelToast, setUpgradedLevelToast] = useState<KidsLevelRank | null>(null);
+  const [unlockedTitleToast, setUnlockedTitleToast] = useState<KidsSpecialTitle | null>(null);
 
   // Quran MP3 recitation state for kids' short Surahs
   const quranAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -183,12 +211,25 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
       ) {
         setSubTab('adab');
       } else if (
+        q.includes('লিডারবোর্ড') ||
+        q.includes('leaderboard')
+      ) {
+        setSubTab('achievements');
+        setShowcaseSection('leaderboard');
+      } else if (
+        q.includes('টাইটেল') ||
+        q.includes('লেভেল')
+      ) {
+        setSubTab('achievements');
+        setShowcaseSection('titles');
+      } else if (
         q.includes('মেডেল') ||
         q.includes('ব্যাজ') ||
         q.includes('পয়েন্ট') ||
         q.includes('অর্জন')
       ) {
         setSubTab('achievements');
+        setShowcaseSection('all');
       } else {
         setSubTab('kalima');
       }
@@ -196,8 +237,18 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   }, [initialSearchQuery]);
 
   useEffect(() => {
+    // Ensure current local profile appears on the leaderboard even on first visit
+    const current = loadKidsProgress();
+    const currentBoards = loadKidsProfileLeaderboard();
+    if (currentBoards.length === 0) {
+      syncProfileToLeaderboard(current, computeAchievementSummary(current));
+      setProfileBoard(loadKidsProfileLeaderboard());
+    }
+
     const syncFromStorage = () => {
       setProgress(loadKidsProgress());
+      setProfileBoard(loadKidsProfileLeaderboard());
+      setQuizBoard(loadKidsQuizLeaderboard());
     };
     window.addEventListener(KIDS_ACHIEVEMENT_EVENT, syncFromStorage);
     window.addEventListener('storage', syncFromStorage);
@@ -210,12 +261,65 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   const saveProgress = (next: KidsProgressState, markTodayActive = true) => {
     const result = persistAndEvaluateKidsProgress(next, {markTodayActive});
     setProgress(result.nextState);
+    setProfileBoard(loadKidsProfileLeaderboard());
     if (result.newlyUnlockedMedals.length > 0) {
       setUnlockedToastMedals(result.newlyUnlockedMedals);
     }
     if (result.dailyChestJustUnlocked) {
       setDailyChestToast(true);
     }
+    return result;
+  };
+
+  const handleUpgradeLevel = () => {
+    const res = upgradeChildLevel(progress);
+    if (!res.upgraded) return;
+    setProgress(res.nextState);
+    setProfileBoard(loadKidsProfileLeaderboard());
+    setUpgradedLevelToast(res.newLevel);
+  };
+
+  const handleUnlockOrEquipTitle = (titleId: string) => {
+    const res = unlockAndEquipSpecialTitle(progress, titleId);
+    setProgress(res.nextState);
+    setProfileBoard(loadKidsProfileLeaderboard());
+    if (res.unlockedNow) {
+      const unlockedItem = res.summary.specialTitles.find((t) => t.id === titleId) || null;
+      setUnlockedTitleToast(unlockedItem);
+    }
+  };
+
+  const handleUpdateKidIdentity = (name: string, avatar: KidsAvatarKey) => {
+    const previousProfileKey = (progress.playerName.trim() || 'সোনামণি')
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    const result = persistAndEvaluateKidsProgress(
+      {
+        ...progress,
+        playerName: name.trim() || 'সোনামণি',
+        playerAvatar: avatar,
+      },
+      {markTodayActive: false, previousProfileKey}
+    );
+    setProgress(result.nextState);
+    setProfileBoard(loadKidsProfileLeaderboard());
+  };
+
+  const handleSwitchOrAddKidProfile = (name: string, avatar: KidsAvatarKey) => {
+    const res = switchOrCreateKidProfile(progress, name, avatar);
+    setProgress(res.nextState);
+    setProfileBoard(loadKidsProfileLeaderboard());
+    setQuizIndex(0);
+    setSelectedOption(null);
+    setQuizScore(0);
+    setQuizCurrentStreak(0);
+    setQuizMaxStreak(0);
+    setQuizFinished(false);
+  };
+
+  const handleClearQuizBoard = () => {
+    clearKidsQuizLeaderboard();
+    setQuizBoard([]);
   };
 
   const stopQuranAudio = () => {
@@ -574,6 +678,8 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     setQuizIndex(0);
     setSelectedOption(null);
     setQuizScore(0);
+    setQuizCurrentStreak(0);
+    setQuizMaxStreak(0);
     setQuizFinished(false);
   };
 
@@ -582,6 +688,8 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     setQuizIndex(0);
     setSelectedOption(null);
     setQuizScore(0);
+    setQuizCurrentStreak(0);
+    setQuizMaxStreak(0);
     setQuizFinished(false);
   };
 
@@ -590,6 +698,13 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     setSelectedOption(optionIdx);
     if (optionIdx === currentQuestion.correctIndex) {
       setQuizScore((s) => s + 1);
+      setQuizCurrentStreak((prev) => {
+        const next = prev + 1;
+        setQuizMaxStreak((m) => Math.max(m, next));
+        return next;
+      });
+    } else {
+      setQuizCurrentStreak(0);
     }
   };
 
@@ -609,12 +724,13 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     const total = activeQuizQuestions.length;
     const accuracy = total > 0 ? Math.round((quizScore / total) * 100) : 0;
     const isHighRound = accuracy >= 80 && total >= 5;
-    const roundPts = quizScore * 10 + 15;
+    const roundPts = quizScore * 10 + quizMaxStreak * 2 + 15;
     setLastQuizEarnedPoints(roundPts);
+    setLastQuizMaxStreak(quizMaxStreak);
 
     const best = Math.max(progress.quizBestScore, quizScore);
     const earnedBonus = Math.max(progress.bonusQuizStars, quizScore);
-    saveProgress(
+    const saved = saveProgress(
       {
         ...progress,
         quizBestScore: best,
@@ -630,12 +746,26 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
       },
       true
     );
+
+    recordKidsQuizLeaderboardEntry({
+      state: saved.nextState,
+      summary: saved.summary,
+      topic: quizTopicFilter,
+      score: quizScore,
+      total,
+      maxStreak: quizMaxStreak,
+      pointsEarned: roundPts,
+    });
+    setQuizBoard(loadKidsQuizLeaderboard());
+    setProfileBoard(loadKidsProfileLeaderboard());
   };
 
   const handleResetQuiz = () => {
     setQuizIndex(0);
     setSelectedOption(null);
     setQuizScore(0);
+    setQuizCurrentStreak(0);
+    setQuizMaxStreak(0);
     setQuizFinished(false);
   };
 
@@ -658,18 +788,31 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('achievements')}
+            onClick={() => {
+              setSubTab('achievements');
+              setShowcaseSection(achievementSummary.canUpgradeLevel ? 'all' : 'leaderboard');
+            }}
             className="text-left rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-white/95 dark:bg-[#0F1815] px-4 py-3 flex items-center gap-3 shrink-0 hover:border-amber-500 transition-colors"
           >
             <div className="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
-              <Trophy className="w-5 h-5" />
+              <KidAvatarIcon avatarKey={progress.playerAvatar} className="w-5 h-5" />
             </div>
             <div className="space-y-0.5">
-              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                স্তর {toBengaliDigits(achievementSummary.level.levelNo)} ·{' '}
-                {achievementSummary.level.titleBn}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                  {progress.playerName} · স্তর {toBengaliDigits(achievementSummary.level.levelNo)}
+                </p>
+                {achievementSummary.canUpgradeLevel && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">
+                    আপগ্রেড প্রস্তুত
+                  </span>
+                )}
+              </div>
+              <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                <MedalIcon iconKey={achievementSummary.equippedTitle.icon} className="w-3.5 h-3.5" />
+                <span>{achievementSummary.equippedTitle.titleBn}</span>
               </p>
-              <p className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+              <p className="text-sm font-bold text-stone-900 dark:text-stone-100 tabular-nums">
                 {toBengaliDigits(achievementSummary.totalPoints)} পয়েন্ট ·{' '}
                 {toBengaliDigits(totalStars)}★
               </p>
@@ -799,11 +942,8 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                 : 'border-amber-300/80 dark:border-amber-800/70 bg-amber-50/75 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
             }`}
           >
-            <Medal className="w-4 h-4 shrink-0" />
-            <span>
-              অর্জন ও মেডেল ({toBengaliDigits(achievementSummary.unlockedMedalCount)}/
-              {toBengaliDigits(achievementSummary.medals.length)})
-            </span>
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span>লিডারবোর্ড ও লেভেল</span>
           </button>
         </div>
       </section>
@@ -811,9 +951,13 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
       <MedalUnlockCelebrationBanner
         medals={unlockedToastMedals}
         dailyChestUnlocked={dailyChestToast}
+        upgradedLevel={upgradedLevelToast}
+        unlockedTitle={unlockedTitleToast}
         onDismiss={() => {
           setUnlockedToastMedals([]);
           setDailyChestToast(false);
+          setUpgradedLevelToast(null);
+          setUnlockedTitleToast(null);
         }}
         onShareCard={onShareCard}
       />
@@ -1669,44 +1813,59 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
       {/* 6. Interactive Kids Quiz & Badge Progress Tab */}
       {subTab === 'quiz' && (
         <div className="space-y-4">
-          {/* Achievement Rank Banner */}
+          {/* Achievement Rank & Player Banner */}
           <section className="rounded-2xl border border-amber-200/80 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-2.5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center">
-                  <Heart className="w-5 h-5 fill-current" />
+                  <KidAvatarIcon avatarKey={progress.playerAvatar} className="w-5 h-5" />
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                    স্তর {toBengaliDigits(achievementSummary.level.levelNo)} · তোমার বর্তমান উপাধি
+                    {progress.playerName} · স্তর {toBengaliDigits(achievementSummary.level.levelNo)} ({achievementSummary.level.titleBn})
                   </p>
-                  <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
-                    {achievementSummary.level.titleBn}
+                  <h2 className="text-base font-bold text-stone-900 dark:text-stone-100 inline-flex items-center gap-1.5">
+                    <MedalIcon iconKey={achievementSummary.equippedTitle.icon} className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>{achievementSummary.equippedTitle.titleBn}</span>
                   </h2>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                   {toBengaliDigits(achievementSummary.totalPoints)} পয়েন্ট · {toBengaliDigits(totalStars)}★
                 </span>
+                {achievementSummary.canUpgradeLevel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubTab('achievements');
+                      setShowcaseSection('all');
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-700 text-white text-xs font-bold"
+                  >
+                    লেভেল আপগ্রেড!
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSubTab('achievements')}
+                  onClick={() => {
+                    setSubTab('achievements');
+                    setShowcaseSection('leaderboard');
+                  }}
                   className="min-h-[34px] px-3 py-1 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1"
                 >
-                  <Medal className="w-3.5 h-3.5" />
-                  <span>
-                    মেডেল ({toBengaliDigits(achievementSummary.unlockedMedalCount)}/
-                    {toBengaliDigits(achievementSummary.medals.length)})
-                  </span>
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>লিডারবোর্ড ও টাইটেল</span>
                 </button>
               </div>
             </div>
             <p className="text-xs text-stone-600 dark:text-stone-300">
-              {achievementSummary.level.nextTitleBn
-                ? `পরবর্তী স্তর “${achievementSummary.level.nextTitleBn}” পেতে আর ${toBengaliDigits(
+              {achievementSummary.nextUpgradeLevel
+                ? `পরবর্তী স্তর “${achievementSummary.nextUpgradeLevel.titleBn}” পেতে আর ${toBengaliDigits(
                     achievementSummary.pointsToNextLevel
-                  )} পয়েন্ট প্রয়োজন`
+                  )} পয়েন্ট (অথবা ${toBengaliDigits(achievementSummary.nextUpgradeLevel.reqStars)}★ ও ${toBengaliDigits(
+                    achievementSummary.nextUpgradeLevel.reqMedals
+                  )} মেডেল) প্রয়োজন`
                 : 'মাশাআল্লাহ! তুমি সর্বোচ্চ স্তর অর্জন করেছ'}
             </p>
             <div className="h-2 rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
@@ -1771,9 +1930,15 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                     {currentQuestion.topic} · প্রশ্ন {toBengaliDigits(quizIndex + 1)} /{' '}
                     {toBengaliDigits(activeQuizQuestions.length)}
                   </span>
-                  <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    স্কোর: {toBengaliDigits(quizScore)}
-                  </span>
+                  <div className="flex items-center gap-3 tabular-nums">
+                    <span className="text-orange-600 dark:text-orange-300 inline-flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5" />
+                      ধারা: {toBengaliDigits(quizCurrentStreak)}
+                    </span>
+                    <span className="text-emerald-700 dark:text-emerald-400">
+                      স্কোর: {toBengaliDigits(quizScore)}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="h-2 rounded-full bg-stone-100 dark:bg-emerald-950 overflow-hidden">
@@ -1859,11 +2024,12 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                     {toBengaliDigits(quizScore)}
                   </strong>{' '}
                   / {toBengaliDigits(activeQuizQuestions.length)} (সর্বোচ্চ:{' '}
-                  {toBengaliDigits(progress.quizBestScore)})
+                  {toBengaliDigits(progress.quizBestScore)} · সেরা ধারা:{' '}
+                  {toBengaliDigits(lastQuizMaxStreak)})
                 </p>
                 <p className="text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
                   এই রাউন্ডে অর্জিত: +{toBengaliDigits(lastQuizEarnedPoints)} পয়েন্ট · মোট তারা:{' '}
-                  {toBengaliDigits(totalStars)}★
+                  {toBengaliDigits(totalStars)}★ (লিডারবোর্ডে সংরক্ষিত)
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
@@ -1876,11 +2042,14 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSubTab('achievements')}
+                    onClick={() => {
+                      setSubTab('achievements');
+                      setShowcaseSection('leaderboard');
+                    }}
                     className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-sm font-semibold inline-flex items-center gap-1.5"
                   >
                     <Trophy className="w-4 h-4" />
-                    <span>মেডেল ও ব্যাজ দেখো</span>
+                    <span>লিডারবোর্ড ও লেভেল দেখো</span>
                   </button>
                 </div>
               </div>
@@ -1889,10 +2058,21 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
         </div>
       )}
 
-      {/* 7. Gamified Achievements, Daily Quests & Medals Tab */}
+      {/* 7. Gamified Achievements, Level Upgrade, Titles & Leaderboard Tab */}
       {subTab === 'achievements' && (
         <KidsAchievementShowcase
           summary={achievementSummary}
+          playerName={progress.playerName}
+          playerAvatar={progress.playerAvatar}
+          profileBoard={profileBoard}
+          quizBoard={quizBoard}
+          activeSection={showcaseSection}
+          onSectionChange={setShowcaseSection}
+          onUpgradeLevel={handleUpgradeLevel}
+          onUnlockOrEquipTitle={handleUnlockOrEquipTitle}
+          onUpdateIdentity={handleUpdateKidIdentity}
+          onSwitchOrAddProfile={handleSwitchOrAddKidProfile}
+          onClearQuizBoard={handleClearQuizBoard}
           onShareCard={onShareCard}
           onJumpToMission={(missionId) => {
             if (missionId === 'habits') setSubTab('adab');

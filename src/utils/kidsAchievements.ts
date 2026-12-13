@@ -3,7 +3,12 @@ import {toBengaliDigits} from './bengali';
 
 export const KIDS_PROGRESS_KEY = 'noor_kids_progress_v1';
 export const QAIDA_COMPLETED_KEY = 'noor_qaida_completed_lessons_v1';
+export const KIDS_LEADERBOARD_SESSIONS_KEY = 'noor_kids_quiz_leaderboard_v1';
+export const KIDS_PROFILES_BOARD_KEY = 'noor_kids_profiles_board_v1';
+export const KIDS_PROFILE_SNAPSHOTS_KEY = 'noor_kids_profile_snapshots_v1';
 export const KIDS_ACHIEVEMENT_EVENT = 'noor-kids-achievement-updated';
+
+export type KidsAvatarKey = 'star' | 'crescent' | 'book' | 'trophy' | 'sparkles' | 'shield';
 
 export interface KidsDailyActivitySnapshot {
   dateKey: string;
@@ -32,6 +37,12 @@ export interface KidsProgressState {
   dailyQuestBonusDates: string[];
   dailyActivity: KidsDailyActivitySnapshot;
   unlockedMedalTimestamps: Record<string, number>;
+  // Leaderboard, Level Upgrade & Special Titles/Badges fields
+  playerName: string;
+  playerAvatar: KidsAvatarKey;
+  upgradedLevelNo: number;
+  unlockedTitleIds: string[];
+  equippedTitleId: string;
 }
 
 export type MedalTier = 'bronze' | 'silver' | 'gold' | 'emerald';
@@ -76,9 +87,61 @@ export interface KidsLevelRank {
   levelNo: number;
   titleBn: string;
   subtitleBn: string;
+  badgeLabelBn: string;
   minPoints: number;
+  reqStars: number;
+  reqMedals: number;
   nextPoints: number | null;
   nextTitleBn: string | null;
+}
+
+export interface KidsSpecialTitle {
+  id: string;
+  titleBn: string;
+  badgeBn: string;
+  tier: MedalTier;
+  icon: MedalIconKey;
+  reqStars: number;
+  reqMedals: number;
+  descriptionBn: string;
+}
+
+export interface KidsSpecialTitleStatus extends KidsSpecialTitle {
+  unlocked: boolean;
+  canUnlockNow: boolean;
+  equipped: boolean;
+}
+
+export interface KidsQuizLeaderboardEntry {
+  id: string;
+  playerName: string;
+  playerAvatar: KidsAvatarKey;
+  equippedTitleBn: string;
+  levelNo: number;
+  topic: string;
+  score: number;
+  total: number;
+  accuracy: number;
+  maxStreak: number;
+  pointsEarned: number;
+  completedAt: number;
+}
+
+export interface KidsProfileLeaderboardEntry {
+  profileKey: string;
+  playerName: string;
+  playerAvatar: KidsAvatarKey;
+  levelNo: number;
+  levelTitleBn: string;
+  equippedTitleBn: string;
+  equippedBadgeBn: string;
+  totalPoints: number;
+  totalStars: number;
+  unlockedMedalCount: number;
+  currentStreak: number;
+  bestQuizScore: number;
+  quizzesCompleted: number;
+  updatedAt: number;
 }
 
 export interface KidsAchievementSummary {
@@ -89,7 +152,10 @@ export interface KidsAchievementSummary {
   qaidaCompletedCount: number;
   currentStreak: number;
   bestStreak: number;
-  level: KidsLevelRank;
+  level: KidsLevelRank; // Current upgraded (active) level
+  eligibleLevel: KidsLevelRank; // Highest level unlocked by points/stars/medals
+  nextUpgradeLevel: KidsLevelRank | null;
+  canUpgradeLevel: boolean;
   levelProgressPct: number;
   pointsToNextLevel: number;
   medals: KidsAchievementMedal[];
@@ -97,6 +163,8 @@ export interface KidsAchievementSummary {
   dailyMissions: KidsDailyMission[];
   dailyMissionsCompletedCount: number;
   dailyChestClaimedToday: boolean;
+  specialTitles: KidsSpecialTitleStatus[];
+  equippedTitle: KidsSpecialTitleStatus;
 }
 
 export const KIDS_LEVEL_RANKS: Omit<KidsLevelRank, 'nextPoints' | 'nextTitleBn'>[] = [
@@ -104,37 +172,138 @@ export const KIDS_LEVEL_RANKS: Omit<KidsLevelRank, 'nextPoints' | 'nextTitleBn'>
     levelNo: 1,
     titleBn: 'নবীন শিক্ষার্থী',
     subtitleBn: 'সুন্দর সূচনা · জ্ঞানের প্রথম ধাপ',
+    badgeLabelBn: 'উদীয়মান পথিক',
     minPoints: 0,
+    reqStars: 0,
+    reqMedals: 0,
   },
   {
     levelNo: 2,
     titleBn: 'সত্যবাদী বন্ধু',
     subtitleBn: 'সততা ও দৈনন্দিন সুন্নাহর সাথী',
-    minPoints: 100,
+    badgeLabelBn: 'আস-সাদিক ব্যাজ',
+    minPoints: 80,
+    reqStars: 8,
+    reqMedals: 1,
   },
   {
     levelNo: 3,
     titleBn: 'সুন্নাহ তারকা',
     subtitleBn: 'নিয়মিত আমল ও দোয়ার উজ্জ্বল তারা',
-    minPoints: 250,
+    badgeLabelBn: 'সুন্নাহ রত্ন ব্যাজ',
+    minPoints: 200,
+    reqStars: 18,
+    reqMedals: 3,
   },
   {
     levelNo: 4,
     titleBn: 'জ্ঞানের আলোকবর্তিকা',
     subtitleBn: 'কুরআন, হাদিস ও কুইজে পারদর্শী',
-    minPoints: 500,
+    badgeLabelBn: 'ইলম মশাল ব্যাজ',
+    minPoints: 420,
+    reqStars: 32,
+    reqMedals: 5,
   },
   {
     levelNo: 5,
     titleBn: 'নূরের মশাল',
     subtitleBn: 'আদর্শ চরিত্র ও নিয়মিত অধ্যবসায়ী',
-    minPoints: 850,
+    badgeLabelBn: 'গোল্ডেন হিলাল ব্যাজ',
+    minPoints: 720,
+    reqStars: 52,
+    reqMedals: 8,
   },
   {
     levelNo: 6,
     titleBn: 'নূর-ই-দ্বীন চ্যাম্পিয়ন',
     subtitleBn: 'সর্বোচ্চ সম্মাননা ও গৌরবময় অর্জন',
-    minPoints: 1300,
+    badgeLabelBn: 'গ্র্যান্ড ক্রাউন ব্যাজ',
+    minPoints: 1100,
+    reqStars: 75,
+    reqMedals: 10,
+  },
+];
+
+export const KIDS_SPECIAL_TITLES: KidsSpecialTitle[] = [
+  {
+    id: 'title-learner',
+    titleBn: 'আগামীর আলোর পথিক',
+    badgeBn: 'নবীন তারা',
+    tier: 'bronze',
+    icon: 'sparkles',
+    reqStars: 0,
+    reqMedals: 0,
+    descriptionBn: 'ইসলামি শিক্ষা শুরু করার প্রথম সম্মানসূচক টাইটেল।',
+  },
+  {
+    id: 'title-truthful',
+    titleBn: 'আস-সাদিক জুনিয়র',
+    badgeBn: 'সত্যবাদী',
+    tier: 'bronze',
+    icon: 'shield',
+    reqStars: 8,
+    reqMedals: 1,
+    descriptionBn: 'সত্য কথা বলা ও প্রথম দিকের পাঠ সম্পন্ন করার টাইটেল।',
+  },
+  {
+    id: 'title-sunnah-pearl',
+    titleBn: 'সুন্নাহ মুক্তা',
+    badgeBn: 'সুন্নাহ রত্ন',
+    tier: 'silver',
+    icon: 'sunnah',
+    reqStars: 16,
+    reqMedals: 2,
+    descriptionBn: 'প্রতিদিনের সুন্নাহ ও আদব পালনের উজ্জ্বল স্বীকৃতি।',
+  },
+  {
+    id: 'title-dua-keeper',
+    titleBn: 'দোয়া ও যিকিরের সাথী',
+    badgeBn: 'দোয়ার বন্ধু',
+    tier: 'silver',
+    icon: 'heart',
+    reqStars: 26,
+    reqMedals: 4,
+    descriptionBn: 'সকাল-সন্ধ্যা ও দৈনন্দিন মাসনূন দোয়া নিয়মিত চর্চার ব্যাজ।',
+  },
+  {
+    id: 'title-salah-hero',
+    titleBn: 'অজু ও সালাতের বীর',
+    badgeBn: 'নামাজী তারকা',
+    tier: 'gold',
+    icon: 'droplets',
+    reqStars: 38,
+    reqMedals: 5,
+    descriptionBn: 'শুদ্ধ অজু ও পাঁচ ওয়াক্ত নামাজ শিক্ষার গৌরবময় ব্যাজ।',
+  },
+  {
+    id: 'title-quran-lover',
+    titleBn: 'কুরআনের বাগানের পাখি',
+    badgeBn: 'সূরা হাফেয',
+    tier: 'gold',
+    icon: 'book',
+    reqStars: 52,
+    reqMedals: 7,
+    descriptionBn: 'ছোট সূরা ও নূরানি ক্বায়দা ভালোবাসার বিশেষ সম্মাননা।',
+  },
+  {
+    id: 'title-knowledge-crown',
+    titleBn: 'ইলম ও কুইজের মুকুট',
+    badgeBn: 'মেধাবী চ্যাম্প',
+    tier: 'emerald',
+    icon: 'trophy',
+    reqStars: 68,
+    reqMedals: 9,
+    descriptionBn: 'সীরাত, হাদিস ও ইসলামিক কুইজে অসাধারণ দক্ষতার টাইটেল।',
+  },
+  {
+    id: 'title-noor-legend',
+    titleBn: 'নূর-ই-দ্বীন মহাতারকা',
+    badgeBn: 'মহাসম্মাননা',
+    tier: 'emerald',
+    icon: 'crown',
+    reqStars: 85,
+    reqMedals: 11,
+    descriptionBn: 'অর্জন ও অধ্যবসায়ের সর্বোচ্চ রাজকীয় টাইটেল ও ব্যাজ।',
   },
 ];
 
@@ -167,7 +336,32 @@ export function loadQaidaCompletedCount(): number {
   }
 }
 
-function createEmptyProgress(today: string): KidsProgressState {
+function getDefaultKidName(): string {
+  try {
+    const quizPlayer = localStorage.getItem('noor_quiz_player_name_v1');
+    if (quizPlayer && quizPlayer.trim()) return quizPlayer.trim();
+    const prefsRaw = localStorage.getItem('noor_user_prefs');
+    if (prefsRaw) {
+      const parsed = JSON.parse(prefsRaw);
+      if (typeof parsed?.userName === 'string' && parsed.userName.trim()) {
+        return parsed.userName.trim();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return 'সোনামণি';
+}
+
+function normalizeProfileKey(name: string): string {
+  return (name.trim() || 'সোনামণি').toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function createEmptyProgress(
+  today: string = getTodayKey(),
+  customName?: string,
+  customAvatar: KidsAvatarKey = 'star'
+): KidsProgressState {
   return {
     dateKey: today,
     doneHabitsToday: {},
@@ -192,6 +386,75 @@ function createEmptyProgress(today: string): KidsProgressState {
       quizzesCount: 0,
     },
     unlockedMedalTimestamps: {},
+    playerName: customName?.trim() || getDefaultKidName(),
+    playerAvatar: customAvatar,
+    upgradedLevelNo: 1,
+    unlockedTitleIds: ['title-learner'],
+    equippedTitleId: 'title-learner',
+  };
+}
+
+function normalizeLoadedProgress(parsed: Partial<KidsProgressState>, today: string): KidsProgressState {
+  const isSameDay = parsed.dateKey === today;
+  const parsedDaily =
+    parsed.dailyActivity && parsed.dailyActivity.dateKey === today
+      ? {
+          dateKey: today,
+          lessonsCount: Number(parsed.dailyActivity.lessonsCount) || 0,
+          quizzesCount: Number(parsed.dailyActivity.quizzesCount) || 0,
+        }
+      : {dateKey: today, lessonsCount: 0, quizzesCount: 0};
+
+  const validAvatars: KidsAvatarKey[] = ['star', 'crescent', 'book', 'trophy', 'sparkles', 'shield'];
+  const avatar: KidsAvatarKey =
+    parsed.playerAvatar && validAvatars.includes(parsed.playerAvatar)
+      ? parsed.playerAvatar
+      : 'star';
+
+  const unlockedTitleIds = Array.isArray(parsed.unlockedTitleIds)
+    ? Array.from(new Set(['title-learner', ...parsed.unlockedTitleIds.filter((x): x is string => typeof x === 'string')]))
+    : ['title-learner'];
+
+  const equippedTitleId =
+    typeof parsed.equippedTitleId === 'string' && unlockedTitleIds.includes(parsed.equippedTitleId)
+      ? parsed.equippedTitleId
+      : 'title-learner';
+
+  return {
+    dateKey: today,
+    doneHabitsToday: isSameDay && parsed.doneHabitsToday ? parsed.doneHabitsToday : {},
+    quizBestScore: Number(parsed.quizBestScore) || 0,
+    bonusQuizStars: Number(parsed.bonusQuizStars) || 0,
+    storiesReadIds: Array.isArray(parsed.storiesReadIds) ? parsed.storiesReadIds : [],
+    memorizedSurahIds: Array.isArray(parsed.memorizedSurahIds) ? parsed.memorizedSurahIds : [],
+    memorizedDuaIds: Array.isArray(parsed.memorizedDuaIds) ? parsed.memorizedDuaIds : [],
+    practicedWuduIds: Array.isArray(parsed.practicedWuduIds) ? parsed.practicedWuduIds : [],
+    memorizedKalimaIds: Array.isArray(parsed.memorizedKalimaIds) ? parsed.memorizedKalimaIds : [],
+    kidsQuizRoundsCompleted: Number(parsed.kidsQuizRoundsCompleted) || 0,
+    kidsQuizTotalCorrect: Number(parsed.kidsQuizTotalCorrect) || 0,
+    kidsQuizHighRounds: Number(parsed.kidsQuizHighRounds) || 0,
+    mainQuizRoundsCompleted: Number(parsed.mainQuizRoundsCompleted) || 0,
+    mainQuizTotalCorrect: Number(parsed.mainQuizTotalCorrect) || 0,
+    mainQuizHighAccuracyRounds: Number(parsed.mainQuizHighAccuracyRounds) || 0,
+    activeDates: Array.isArray(parsed.activeDates)
+      ? Array.from(new Set(parsed.activeDates.filter((d): d is string => typeof d === 'string'))).sort()
+      : [],
+    dailyQuestBonusDates: Array.isArray(parsed.dailyQuestBonusDates)
+      ? Array.from(new Set(parsed.dailyQuestBonusDates.filter((d): d is string => typeof d === 'string')))
+      : [],
+    dailyActivity: parsedDaily,
+    unlockedMedalTimestamps:
+      parsed.unlockedMedalTimestamps && typeof parsed.unlockedMedalTimestamps === 'object'
+        ? parsed.unlockedMedalTimestamps
+        : {},
+    playerName:
+      typeof parsed.playerName === 'string' && parsed.playerName.trim()
+        ? parsed.playerName.trim()
+        : getDefaultKidName(),
+    playerAvatar: avatar,
+    upgradedLevelNo: Math.min(6, Math.max(1, Number(parsed.upgradedLevelNo) || 1)),
+    unlockedTitleIds,
+    equippedTitleId,
   };
 }
 
@@ -201,44 +464,7 @@ export function loadKidsProgress(): KidsProgressState {
     const raw = localStorage.getItem(KIDS_PROGRESS_KEY);
     if (!raw) return createEmptyProgress(today);
     const parsed = JSON.parse(raw) as Partial<KidsProgressState>;
-    const isSameDay = parsed.dateKey === today;
-    const parsedDaily =
-      parsed.dailyActivity && parsed.dailyActivity.dateKey === today
-        ? {
-            dateKey: today,
-            lessonsCount: Number(parsed.dailyActivity.lessonsCount) || 0,
-            quizzesCount: Number(parsed.dailyActivity.quizzesCount) || 0,
-          }
-        : {dateKey: today, lessonsCount: 0, quizzesCount: 0};
-
-    return {
-      dateKey: today,
-      doneHabitsToday: isSameDay && parsed.doneHabitsToday ? parsed.doneHabitsToday : {},
-      quizBestScore: Number(parsed.quizBestScore) || 0,
-      bonusQuizStars: Number(parsed.bonusQuizStars) || 0,
-      storiesReadIds: Array.isArray(parsed.storiesReadIds) ? parsed.storiesReadIds : [],
-      memorizedSurahIds: Array.isArray(parsed.memorizedSurahIds) ? parsed.memorizedSurahIds : [],
-      memorizedDuaIds: Array.isArray(parsed.memorizedDuaIds) ? parsed.memorizedDuaIds : [],
-      practicedWuduIds: Array.isArray(parsed.practicedWuduIds) ? parsed.practicedWuduIds : [],
-      memorizedKalimaIds: Array.isArray(parsed.memorizedKalimaIds) ? parsed.memorizedKalimaIds : [],
-      kidsQuizRoundsCompleted: Number(parsed.kidsQuizRoundsCompleted) || 0,
-      kidsQuizTotalCorrect: Number(parsed.kidsQuizTotalCorrect) || 0,
-      kidsQuizHighRounds: Number(parsed.kidsQuizHighRounds) || 0,
-      mainQuizRoundsCompleted: Number(parsed.mainQuizRoundsCompleted) || 0,
-      mainQuizTotalCorrect: Number(parsed.mainQuizTotalCorrect) || 0,
-      mainQuizHighAccuracyRounds: Number(parsed.mainQuizHighAccuracyRounds) || 0,
-      activeDates: Array.isArray(parsed.activeDates)
-        ? Array.from(new Set(parsed.activeDates.filter((d): d is string => typeof d === 'string'))).sort()
-        : [],
-      dailyQuestBonusDates: Array.isArray(parsed.dailyQuestBonusDates)
-        ? Array.from(new Set(parsed.dailyQuestBonusDates.filter((d): d is string => typeof d === 'string')))
-        : [],
-      dailyActivity: parsedDaily,
-      unlockedMedalTimestamps:
-        parsed.unlockedMedalTimestamps && typeof parsed.unlockedMedalTimestamps === 'object'
-          ? parsed.unlockedMedalTimestamps
-          : {},
-    };
+    return normalizeLoadedProgress(parsed, today);
   } catch {
     return createEmptyProgress(today);
   }
@@ -279,34 +505,27 @@ export function computeStreakStats(activeDates: string[]): {
   return {currentStreak, bestStreak: Math.max(bestStreak, currentStreak)};
 }
 
-function getLevelInfo(points: number): {
-  level: KidsLevelRank;
-  levelProgressPct: number;
-  pointsToNextLevel: number;
-} {
-  let idx = 0;
-  for (let i = KIDS_LEVEL_RANKS.length - 1; i >= 0; i -= 1) {
-    if (points >= KIDS_LEVEL_RANKS[i].minPoints) {
-      idx = i;
-      break;
+function buildLevelRankObject(levelNo: number): KidsLevelRank {
+  const clamped = Math.min(KIDS_LEVEL_RANKS.length, Math.max(1, levelNo));
+  const current = KIDS_LEVEL_RANKS[clamped - 1];
+  const next = KIDS_LEVEL_RANKS[clamped] || null;
+  return {
+    ...current,
+    nextPoints: next ? next.minPoints : null,
+    nextTitleBn: next ? next.titleBn : null,
+  };
+}
+
+function getEligibleLevelNo(points: number, stars: number, unlockedMedalCount: number): number {
+  let highest = 1;
+  for (const rank of KIDS_LEVEL_RANKS) {
+    const meetsPoints = points >= rank.minPoints;
+    const meetsStarsAndMedals = stars >= rank.reqStars && unlockedMedalCount >= rank.reqMedals;
+    if (meetsPoints || meetsStarsAndMedals) {
+      highest = rank.levelNo;
     }
   }
-  const current = KIDS_LEVEL_RANKS[idx];
-  const next = KIDS_LEVEL_RANKS[idx + 1] || null;
-  if (!next) {
-    return {
-      level: {...current, nextPoints: null, nextTitleBn: null},
-      levelProgressPct: 100,
-      pointsToNextLevel: 0,
-    };
-  }
-  const span = Math.max(1, next.minPoints - current.minPoints);
-  const pct = Math.min(100, Math.max(0, Math.round(((points - current.minPoints) / span) * 100)));
-  return {
-    level: {...current, nextPoints: next.minPoints, nextTitleBn: next.titleBn},
-    levelProgressPct: pct,
-    pointsToNextLevel: Math.max(0, next.minPoints - points),
-  };
+  return highest;
 }
 
 export function computeAchievementSummary(
@@ -356,7 +575,6 @@ export function computeAchievementSummary(
     progress.dailyQuestBonusDates.length * 2;
 
   const {currentStreak, bestStreak} = computeStreakStats(progress.activeDates);
-  const {level, levelProgressPct, pointsToNextLevel} = getLevelInfo(totalPoints);
 
   const todayLessonsCount =
     progress.dailyActivity.dateKey === today ? progress.dailyActivity.lessonsCount : 0;
@@ -556,6 +774,45 @@ export function computeAchievementSummary(
     };
   });
 
+  const unlockedMedalCount = medals.filter((m) => m.unlocked).length;
+
+  const eligibleLevelNo = getEligibleLevelNo(totalPoints, totalStars, unlockedMedalCount);
+  const activeLevelNo = Math.min(KIDS_LEVEL_RANKS.length, Math.max(1, progress.upgradedLevelNo || 1));
+  const level = buildLevelRankObject(activeLevelNo);
+  const eligibleLevel = buildLevelRankObject(Math.max(activeLevelNo, eligibleLevelNo));
+  const nextUpgradeLevel =
+    activeLevelNo < KIDS_LEVEL_RANKS.length ? buildLevelRankObject(activeLevelNo + 1) : null;
+  const canUpgradeLevel = eligibleLevelNo > activeLevelNo;
+
+  const nextRank = level.nextPoints ? KIDS_LEVEL_RANKS[activeLevelNo] : null;
+  const levelProgressPct = !nextRank
+    ? 100
+    : Math.min(
+        100,
+        Math.max(
+          0,
+          Math.round(
+            ((totalPoints - level.minPoints) / Math.max(1, nextRank.minPoints - level.minPoints)) *
+              100
+          )
+        )
+      );
+  const pointsToNextLevel = nextRank ? Math.max(0, nextRank.minPoints - totalPoints) : 0;
+
+  const specialTitles: KidsSpecialTitleStatus[] = KIDS_SPECIAL_TITLES.map((item) => {
+    const unlocked = progress.unlockedTitleIds.includes(item.id) || item.id === 'title-learner';
+    const meetsCriteria = totalStars >= item.reqStars && unlockedMedalCount >= item.reqMedals;
+    return {
+      ...item,
+      unlocked,
+      canUnlockNow: !unlocked && meetsCriteria,
+      equipped: progress.equippedTitleId === item.id,
+    };
+  });
+
+  const equippedTitle =
+    specialTitles.find((t) => t.equipped) || specialTitles[0];
+
   return {
     totalPoints,
     totalStars,
@@ -565,19 +822,176 @@ export function computeAchievementSummary(
     currentStreak,
     bestStreak,
     level,
+    eligibleLevel,
+    nextUpgradeLevel,
+    canUpgradeLevel,
     levelProgressPct,
     pointsToNextLevel,
     medals,
-    unlockedMedalCount: medals.filter((m) => m.unlocked).length,
+    unlockedMedalCount,
     dailyMissions,
     dailyMissionsCompletedCount,
     dailyChestClaimedToday,
+    specialTitles,
+    equippedTitle,
   };
+}
+
+// =========================================================
+// Leaderboard & Sibling Profile Storage Helpers
+// =========================================================
+
+export function loadKidsQuizLeaderboard(): KidsQuizLeaderboardEntry[] {
+  try {
+    const raw = localStorage.getItem(KIDS_LEADERBOARD_SESSIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is KidsQuizLeaderboardEntry =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.playerName === 'string' &&
+        typeof item.score === 'number' &&
+        typeof item.total === 'number'
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function clearKidsQuizLeaderboard(): void {
+  try {
+    localStorage.removeItem(KIDS_LEADERBOARD_SESSIONS_KEY);
+    window.dispatchEvent(new Event(KIDS_ACHIEVEMENT_EVENT));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadKidsProfileLeaderboard(): KidsProfileLeaderboardEntry[] {
+  try {
+    const raw = localStorage.getItem(KIDS_PROFILES_BOARD_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is KidsProfileLeaderboardEntry =>
+        Boolean(item) &&
+        typeof item.profileKey === 'string' &&
+        typeof item.playerName === 'string' &&
+        typeof item.totalPoints === 'number'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadProfileSnapshots(): Record<string, KidsProgressState> {
+  try {
+    const raw = localStorage.getItem(KIDS_PROFILE_SNAPSHOTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, KidsProgressState>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveProfileSnapshots(map: Record<string, KidsProgressState>): void {
+  try {
+    localStorage.setItem(KIDS_PROFILE_SNAPSHOTS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function syncProfileToLeaderboard(
+  state: KidsProgressState,
+  summary: KidsAchievementSummary,
+  previousProfileKey?: string
+): void {
+  const profileKey = normalizeProfileKey(state.playerName);
+  const cleanName = state.playerName.trim() || 'সোনামণি';
+
+  const entry: KidsProfileLeaderboardEntry = {
+    profileKey,
+    playerName: cleanName,
+    playerAvatar: state.playerAvatar,
+    levelNo: summary.level.levelNo,
+    levelTitleBn: summary.level.titleBn,
+    equippedTitleBn: summary.equippedTitle.titleBn,
+    equippedBadgeBn: summary.equippedTitle.badgeBn,
+    totalPoints: summary.totalPoints,
+    totalStars: summary.totalStars,
+    unlockedMedalCount: summary.unlockedMedalCount,
+    currentStreak: summary.currentStreak,
+    bestQuizScore: state.quizBestScore,
+    quizzesCompleted: state.kidsQuizRoundsCompleted + state.mainQuizRoundsCompleted,
+    updatedAt: Date.now(),
+  };
+
+  try {
+    const existing = loadKidsProfileLeaderboard();
+    const filtered = existing.filter(
+      (item) =>
+        item.profileKey !== profileKey &&
+        (!previousProfileKey || item.profileKey !== previousProfileKey)
+    );
+    const next = [entry, ...filtered].slice(0, 25);
+    localStorage.setItem(KIDS_PROFILES_BOARD_KEY, JSON.stringify(next));
+
+    const snapshots = loadProfileSnapshots();
+    if (previousProfileKey && previousProfileKey !== profileKey) {
+      delete snapshots[previousProfileKey];
+    }
+    snapshots[profileKey] = state;
+    saveProfileSnapshots(snapshots);
+  } catch {
+    // ignore
+  }
+}
+
+export function recordKidsQuizLeaderboardEntry(params: {
+  state: KidsProgressState;
+  summary: KidsAchievementSummary;
+  topic: string;
+  score: number;
+  total: number;
+  maxStreak: number;
+  pointsEarned: number;
+}): KidsQuizLeaderboardEntry {
+  const accuracy = params.total > 0 ? Math.round((params.score / params.total) * 100) : 0;
+  const entry: KidsQuizLeaderboardEntry = {
+    id: `kql-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    playerName: params.state.playerName.trim() || 'সোনামণি',
+    playerAvatar: params.state.playerAvatar,
+    equippedTitleBn: params.summary.equippedTitle.titleBn,
+    levelNo: params.summary.level.levelNo,
+    topic: params.topic,
+    score: params.score,
+    total: params.total,
+    accuracy,
+    maxStreak: params.maxStreak,
+    pointsEarned: params.pointsEarned,
+    completedAt: Date.now(),
+  };
+
+  try {
+    const existing = loadKidsQuizLeaderboard();
+    const next = [entry, ...existing].slice(0, 50);
+    localStorage.setItem(KIDS_LEADERBOARD_SESSIONS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event(KIDS_ACHIEVEMENT_EVENT));
+  } catch {
+    // ignore
+  }
+
+  return entry;
 }
 
 export function persistAndEvaluateKidsProgress(
   candidate: KidsProgressState,
-  options?: {markTodayActive?: boolean}
+  options?: {markTodayActive?: boolean; previousProfileKey?: string}
 ): {
   nextState: KidsProgressState;
   summary: KidsAchievementSummary;
@@ -637,12 +1051,101 @@ export function persistAndEvaluateKidsProgress(
 
   try {
     localStorage.setItem(KIDS_PROGRESS_KEY, JSON.stringify(next));
+    syncProfileToLeaderboard(next, summary, options?.previousProfileKey);
     window.dispatchEvent(new Event(KIDS_ACHIEVEMENT_EVENT));
   } catch {
     // ignore storage errors
   }
 
   return {nextState: next, summary, newlyUnlockedMedals, dailyChestJustUnlocked};
+}
+
+export function upgradeChildLevel(current: KidsProgressState): {
+  upgraded: boolean;
+  newLevel: KidsLevelRank | null;
+  nextState: KidsProgressState;
+  summary: KidsAchievementSummary;
+} {
+  const summary = computeAchievementSummary(current);
+  if (!summary.canUpgradeLevel) {
+    return {upgraded: false, newLevel: null, nextState: current, summary};
+  }
+  const targetLevelNo = summary.eligibleLevel.levelNo;
+  const updated: KidsProgressState = {
+    ...current,
+    upgradedLevelNo: targetLevelNo,
+  };
+  const result = persistAndEvaluateKidsProgress(updated, {markTodayActive: false});
+  return {
+    upgraded: true,
+    newLevel: result.summary.level,
+    nextState: result.nextState,
+    summary: result.summary,
+  };
+}
+
+export function unlockAndEquipSpecialTitle(
+  current: KidsProgressState,
+  titleId: string
+): {
+  unlockedNow: boolean;
+  nextState: KidsProgressState;
+  summary: KidsAchievementSummary;
+} {
+  const summary = computeAchievementSummary(current);
+  const target = summary.specialTitles.find((t) => t.id === titleId);
+  if (!target) {
+    return {unlockedNow: false, nextState: current, summary};
+  }
+
+  if (target.unlocked) {
+    const updated: KidsProgressState = {
+      ...current,
+      equippedTitleId: titleId,
+    };
+    const res = persistAndEvaluateKidsProgress(updated, {markTodayActive: false});
+    return {unlockedNow: false, nextState: res.nextState, summary: res.summary};
+  }
+
+  if (!target.canUnlockNow) {
+    return {unlockedNow: false, nextState: current, summary};
+  }
+
+  const updated: KidsProgressState = {
+    ...current,
+    unlockedTitleIds: Array.from(new Set([...current.unlockedTitleIds, titleId])),
+    equippedTitleId: titleId,
+  };
+  const res = persistAndEvaluateKidsProgress(updated, {markTodayActive: false});
+  return {unlockedNow: true, nextState: res.nextState, summary: res.summary};
+}
+
+export function switchOrCreateKidProfile(
+  current: KidsProgressState,
+  nextName: string,
+  nextAvatar: KidsAvatarKey = 'star'
+): {
+  nextState: KidsProgressState;
+  summary: KidsAchievementSummary;
+} {
+  const cleanName = nextName.trim() || 'সোনামণি';
+  const currentSummary = computeAchievementSummary(current);
+  syncProfileToLeaderboard(current, currentSummary);
+
+  const snapshots = loadProfileSnapshots();
+  const currentKey = normalizeProfileKey(current.playerName);
+  snapshots[currentKey] = current;
+
+  const targetKey = normalizeProfileKey(cleanName);
+  const existingTarget = snapshots[targetKey];
+  const today = getTodayKey();
+  const nextRaw: KidsProgressState = existingTarget
+    ? normalizeLoadedProgress({...existingTarget, playerName: cleanName}, today)
+    : createEmptyProgress(today, cleanName, nextAvatar);
+
+  saveProfileSnapshots(snapshots);
+  const res = persistAndEvaluateKidsProgress(nextRaw, {markTodayActive: false});
+  return {nextState: res.nextState, summary: res.summary};
 }
 
 export function recordMainQuizCompletion(params: {
