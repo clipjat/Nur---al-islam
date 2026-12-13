@@ -6,10 +6,15 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Play,
   RotateCcw,
+  Sparkles,
+  Square,
   Volume2,
 } from 'lucide-react';
 import {QaidaLetter} from '../data/nooraniQaidaData';
+import {QAIDA_STROKE_GUIDES} from '../data/qaidaStrokeGuides';
+import {toBengaliDigits} from '../utils/bengali';
 
 interface StrokePath {
   color: string;
@@ -50,16 +55,108 @@ export const QaidaTracingCanvas: React.FC<QaidaTracingCanvasProps> = ({
   const strokesRef = useRef<StrokePath[]>([]);
   const activeStrokeRef = useRef<StrokePath | null>(null);
   const isDrawingRef = useRef(false);
+  const hiddenPathRefs = useRef<(SVGPathElement | null)[]>([]);
+  const animFrameRef = useRef<number | null>(null);
 
   const [penColor, setPenColor] = useState(PEN_COLORS[0].hex);
   const [penWidth, setPenWidth] = useState(PEN_WIDTHS[1].px);
   const [showGuide, setShowGuide] = useState(true);
   const [strokeCount, setStrokeCount] = useState(0);
 
+  // Stroke-order animation state
+  const [isAnimatingGuide, setIsAnimatingGuide] = useState(false);
+  const [animStrokeIdx, setAnimStrokeIdx] = useState(0);
+  const [animStrokeProgress, setAnimStrokeProgress] = useState(1);
+  const [animPenPoint, setAnimPenPoint] = useState<{x: number; y: number} | null>(null);
+  const [animShowDotsCount, setAnimShowDotsCount] = useState<number>(99);
+
+  const strokeGuide = QAIDA_STROKE_GUIDES[selectedLetter.id] || {
+    strokes: ['M 50 20 L 50 80'],
+    hintBn: 'ডান থেকে বাঁ দিকে হাত ঘুরিয়ে হরফটি লিখুন।',
+  };
+
   const currentIdx = Math.max(
     0,
     letters.findIndex((l) => l.id === selectedLetter.id)
   );
+
+  const stopGuideAnimation = useCallback(() => {
+    if (animFrameRef.current !== null) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    setIsAnimatingGuide(false);
+    setAnimPenPoint(null);
+    setAnimStrokeIdx(strokeGuide.strokes.length);
+    setAnimStrokeProgress(1);
+    setAnimShowDotsCount(strokeGuide.dots?.length ?? 0);
+  }, [strokeGuide.dots?.length, strokeGuide.strokes.length]);
+
+  const startGuideAnimation = useCallback(() => {
+    if (animFrameRef.current !== null) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    const totalStrokes = strokeGuide.strokes.length;
+    const totalDots = strokeGuide.dots?.length ?? 0;
+    const strokeDurationMs = 1150;
+    const dotStepMs = 360;
+    const totalMs = totalStrokes * strokeDurationMs + totalDots * dotStepMs + 250;
+    const startTs = performance.now();
+
+    setIsAnimatingGuide(true);
+    setAnimStrokeIdx(0);
+    setAnimStrokeProgress(0);
+    setAnimShowDotsCount(0);
+
+    const tick = (now: number) => {
+      const elapsed = now - startTs;
+      const strokePhaseEnd = totalStrokes * strokeDurationMs;
+
+      if (elapsed < strokePhaseEnd) {
+        const idx = Math.min(totalStrokes - 1, Math.floor(elapsed / strokeDurationMs));
+        const localT = Math.min(1, (elapsed - idx * strokeDurationMs) / strokeDurationMs);
+        // Ease in-out
+        const eased = localT < 0.5 ? 2 * localT * localT : 1 - Math.pow(-2 * localT + 2, 2) / 2;
+
+        setAnimStrokeIdx(idx);
+        setAnimStrokeProgress(eased);
+        setAnimShowDotsCount(0);
+
+        const pathEl = hiddenPathRefs.current[idx];
+        if (pathEl && typeof pathEl.getTotalLength === 'function') {
+          try {
+            const len = pathEl.getTotalLength();
+            const pt = pathEl.getPointAtLength(len * eased);
+            setAnimPenPoint({x: pt.x, y: pt.y});
+          } catch {
+            setAnimPenPoint(null);
+          }
+        }
+      } else if (elapsed < totalMs) {
+        setAnimStrokeIdx(totalStrokes);
+        setAnimStrokeProgress(1);
+        setAnimPenPoint(null);
+        if (totalDots > 0) {
+          const dotElapsed = elapsed - strokePhaseEnd;
+          const shown = Math.min(totalDots, Math.floor(dotElapsed / dotStepMs) + 1);
+          setAnimShowDotsCount(shown);
+        }
+      } else {
+        setIsAnimatingGuide(false);
+        setAnimPenPoint(null);
+        setAnimStrokeIdx(totalStrokes);
+        setAnimStrokeProgress(1);
+        setAnimShowDotsCount(totalDots);
+        animFrameRef.current = null;
+        return;
+      }
+
+      animFrameRef.current = requestAnimationFrame(tick);
+    };
+
+    animFrameRef.current = requestAnimationFrame(tick);
+  }, [strokeGuide.dots?.length, strokeGuide.strokes.length]);
 
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -132,7 +229,17 @@ export const QaidaTracingCanvas: React.FC<QaidaTracingCanvasProps> = ({
 
   useEffect(() => {
     clearCanvas();
-  }, [selectedLetter.id, clearCanvas]);
+    const timer = window.setTimeout(() => {
+      startGuideAnimation();
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      if (animFrameRef.current !== null) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+    };
+  }, [selectedLetter.id, clearCanvas, startGuideAnimation]);
 
   useEffect(() => {
     redrawCanvas();
@@ -228,7 +335,7 @@ export const QaidaTracingCanvas: React.FC<QaidaTracingCanvasProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div className="lg:col-span-7 space-y-3">
           <div className="relative rounded-2xl border border-stone-200 dark:border-emerald-900/70 bg-[#FDFCF8] dark:bg-[#0C1411] overflow-hidden select-none">
-            {/* Subtle Calligraphy Guides */}
+            {/* Subtle Calligraphy Guides & Animated Stroke Demo */}
             <div className="pointer-events-none absolute inset-0">
               <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 border-t border-dashed border-stone-300/75 dark:border-emerald-900/60" />
               <div className="absolute inset-y-6 left-1/2 -translate-x-1/2 border-l border-dashed border-stone-300/65 dark:border-emerald-900/50" />
@@ -236,15 +343,106 @@ export const QaidaTracingCanvas: React.FC<QaidaTracingCanvasProps> = ({
                 <div className="absolute inset-0 flex items-center justify-center">
                   <span
                     dir="rtl"
-                    className="font-arabic text-[185px] sm:text-[220px] leading-none text-stone-300/65 dark:text-emerald-800/45 select-none"
+                    className="font-arabic text-[185px] sm:text-[220px] leading-none text-stone-300/60 dark:text-emerald-800/40 select-none"
                     style={{
-                      WebkitTextStroke: '1.5px rgba(16, 185, 129, 0.25)',
+                      WebkitTextStroke: '1.5px rgba(16, 185, 129, 0.24)',
                     }}
                   >
                     {selectedLetter.arabic}
                   </span>
                 </div>
               )}
+
+              {/* Animated SVG Stroke-Order Path Overlay */}
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="xMidYMid meet"
+                className="absolute inset-0 w-full h-full"
+                aria-hidden="true"
+              >
+                {strokeGuide.strokes.map((d, idx) => {
+                  const len = 300;
+                  const isCompleted = idx < animStrokeIdx;
+                  const isCurrent = isAnimatingGuide && idx === animStrokeIdx;
+                  const showPath = showGuide || isAnimatingGuide;
+                  if (!showPath) return null;
+
+                  return (
+                    <React.Fragment key={`${selectedLetter.id}-stroke-${idx}`}>
+                      {/* Hidden reference path for getPointAtLength */}
+                      <path
+                        ref={(el) => {
+                          hiddenPathRefs.current[idx] = el;
+                        }}
+                        d={d}
+                        fill="none"
+                        stroke="transparent"
+                      />
+                      {/* Animated stroke trail */}
+                      {(isAnimatingGuide || showGuide) && (
+                        <path
+                          d={d}
+                          fill="none"
+                          pathLength={len}
+                          stroke={isAnimatingGuide ? '#F59E0B' : 'rgba(16, 185, 129, 0.25)'}
+                          strokeWidth={isAnimatingGuide ? '3.4' : '2.2'}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeDasharray={isAnimatingGuide ? `${len}` : '3 3'}
+                          strokeDashoffset={
+                            isAnimatingGuide
+                              ? isCompleted
+                                ? 0
+                                : isCurrent
+                                  ? len * (1 - animStrokeProgress)
+                                  : len
+                              : 0
+                          }
+                          opacity={isAnimatingGuide ? (isCompleted ? 0.55 : isCurrent ? 0.95 : 0.14) : 0.6}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+
+                {/* Animated Nuqta Dots */}
+                {strokeGuide.dots?.map((dot, idx) => {
+                  const visible = !isAnimatingGuide || idx < animShowDotsCount;
+                  if (!visible && !showGuide) return null;
+                  return (
+                    <circle
+                      key={`${selectedLetter.id}-dot-${idx}`}
+                      cx={dot.x}
+                      cy={dot.y}
+                      r={isAnimatingGuide && idx < animShowDotsCount ? 3.2 : 2.3}
+                      className={
+                        isAnimatingGuide && idx < animShowDotsCount
+                          ? 'fill-amber-500 qaida-dot-pulse'
+                          : 'fill-emerald-500/35'
+                      }
+                    />
+                  );
+                })}
+
+                {/* Glowing Animated Pen Tip */}
+                {isAnimatingGuide && animPenPoint && (
+                  <g>
+                    <circle
+                      cx={animPenPoint.x}
+                      cy={animPenPoint.y}
+                      r="5.5"
+                      className="fill-amber-400/35"
+                    />
+                    <circle
+                      cx={animPenPoint.x}
+                      cy={animPenPoint.y}
+                      r="2.9"
+                      className="fill-amber-500 stroke-white"
+                      strokeWidth="1"
+                    />
+                  </g>
+                )}
+              </svg>
             </div>
 
             <canvas
@@ -258,16 +456,16 @@ export const QaidaTracingCanvas: React.FC<QaidaTracingCanvasProps> = ({
               aria-label={`${selectedLetter.nameBn} হরফ লেখার ক্যানভাস`}
             />
 
-            <div className="relative z-10 flex items-center justify-between gap-2 px-4 py-2 border-t border-stone-200/80 dark:border-emerald-950/70 bg-stone-50/90 dark:bg-[#111B17] text-[11px] text-stone-500 dark:text-stone-400">
-              <span>ডান থেকে বামে আঙুল বা কলম ঘুরিয়ে লিখুন</span>
-              <span className="tabular-nums">দাগ: {strokeCount}</span>
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-stone-200/80 dark:border-emerald-950/70 bg-stone-50/90 dark:bg-[#111B17] text-[11px] text-stone-500 dark:text-stone-400">
+              <span>ডান থেকে বামে সোনালী অ্যানিমেশন অনুসরণ করে হাত ঘোরান</span>
+              <span className="tabular-nums">দাগ: {toBengaliDigits(strokeCount)}</span>
             </div>
           </div>
         </div>
 
         {/* Right Control Deck */}
         <div className="lg:col-span-5 rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-stone-50/70 dark:bg-[#0F1815] p-4 sm:p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -297,6 +495,40 @@ export const QaidaTracingCanvas: React.FC<QaidaTracingCanvasProps> = ({
                 )}
                 <span>উচ্চারণ শুনুন</span>
               </button>
+            </div>
+
+            {/* Animated Stroke Demo Trigger + Direction Guide */}
+            <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/65 dark:bg-amber-950/25 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  লেখার কৌশল
+                </span>
+                <button
+                  type="button"
+                  onClick={() => (isAnimatingGuide ? stopGuideAnimation() : startGuideAnimation())}
+                  className={`min-h-[34px] px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                    isAnimatingGuide
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-amber-600 hover:bg-amber-700 text-white'
+                  }`}
+                >
+                  {isAnimatingGuide ? (
+                    <>
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>থামান</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>লেখার অ্যানিমেশন দেখুন</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="text-xs text-stone-700 dark:text-stone-200 leading-relaxed">
+                {strokeGuide.hintBn}
+              </p>
             </div>
 
             <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">

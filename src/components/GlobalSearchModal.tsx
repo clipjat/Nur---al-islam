@@ -36,7 +36,14 @@ import {ISLAMIC_BABY_NAMES} from '../data/babyNamesData';
 import {DAILY_DUAS, DAILY_HADITHS, ZIKR_PRESETS} from '../data/duasAndZikr';
 import {FAMILY_DUAS, FAMILY_GUIDE_ITEMS} from '../data/familyTarbiyahData';
 import {HADITH_COLLECTION} from '../data/islamicQuizAndHadith';
-import {KIDS_KALIMAS, KIDS_STORIES} from '../data/kidsIslamicData';
+import {
+  KIDS_ADAB_HABITS,
+  KIDS_DAILY_DUAS,
+  KIDS_ISLAM_BASICS,
+  KIDS_KALIMAS,
+  KIDS_SHORT_SURAHS,
+  KIDS_STORIES,
+} from '../data/kidsIslamicData';
 import {QURAN_SURAHS} from '../data/quranData';
 import {RUQYAH_ITEMS} from '../data/ruqyahData';
 import sahihHadithsRaw from '../data/sahihHadiths.json';
@@ -287,8 +294,8 @@ const APP_TOOLS_INDEX: {
   {
     id: 'kids',
     title: 'ছোটদের ইসলামি শিক্ষা (Kids Corner)',
-    subtitle: 'কালেমা, দৈনন্দিন সুন্নাহ-আদব, নবীজির গল্প ও মজার কুইজ',
-    keywords: 'ছোটদের শিক্ষা কালেমা গল্প কুইজ আদব বাচ্চাদের kids islamic corner',
+    subtitle: 'কালেমা, দৈনন্দিন সুন্নাহ-আদব, নবীজির গল্প, কুইজ ও স্টার-মেডেল অর্জন',
+    keywords: 'ছোটদের শিক্ষা কালেমা গল্প কুইজ আদব বাচ্চাদের মেডেল ব্যাজ পয়েন্ট স্টার অর্জন kids islamic corner',
     icon: <Award className="w-4 h-4" />,
   },
   {
@@ -854,6 +861,82 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           tab: 'kids',
           navOptions: {searchQuery: ks.titleBn},
           icon: <Award className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const kss of KIDS_SHORT_SURAHS) {
+      if (
+        kss.titleBn.toLowerCase().includes(q) ||
+        kss.meaningTitleBn.toLowerCase().includes(q) ||
+        kss.benefitBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `kids-surah-${kss.id}`,
+          group: 'knowledge',
+          badge: 'ছোটদের সূরা',
+          title: kss.titleBn,
+          subtitle: kss.benefitBn.slice(0, 85) + (kss.benefitBn.length > 85 ? '...' : ''),
+          tab: 'kids',
+          navOptions: {searchQuery: kss.titleBn},
+          icon: <BookOpen className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const kd of KIDS_DAILY_DUAS) {
+      if (
+        kd.titleBn.toLowerCase().includes(q) ||
+        kd.occasionBn.toLowerCase().includes(q) ||
+        kd.meaningBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `kids-dua-${kd.id}`,
+          group: 'duas',
+          badge: `ছোটদের দোয়া · ${kd.occasionBn}`,
+          title: kd.titleBn,
+          subtitle: kd.meaningBn.slice(0, 85) + (kd.meaningBn.length > 85 ? '...' : ''),
+          tab: 'kids',
+          navOptions: {searchQuery: kd.titleBn},
+          icon: <HandHeart className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const kb of KIDS_ISLAM_BASICS) {
+      if (
+        kb.titleBn.toLowerCase().includes(q) ||
+        kb.shortDescBn.toLowerCase().includes(q) ||
+        kb.keyFactBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `kids-basic-${kb.id}`,
+          group: 'knowledge',
+          badge: `ছোটদের শিক্ষা · ${kb.group}`,
+          title: kb.titleBn,
+          subtitle: kb.shortDescBn.slice(0, 85) + (kb.shortDescBn.length > 85 ? '...' : ''),
+          tab: 'kids',
+          navOptions: {searchQuery: kb.titleBn},
+          icon: <Sparkles className="w-4 h-4" />,
+        });
+      }
+    }
+
+    for (const ka of KIDS_ADAB_HABITS) {
+      if (
+        ka.titleBn.toLowerCase().includes(q) ||
+        ka.duaOrSunnahBn.toLowerCase().includes(q) ||
+        ka.explanationBn.toLowerCase().includes(q)
+      ) {
+        items.push({
+          id: `kids-adab-${ka.id}`,
+          group: 'knowledge',
+          badge: `ছোটদের সুন্নাহ ও আদব${ka.category ? ` · ${ka.category}` : ''}`,
+          title: ka.titleBn,
+          subtitle: ka.explanationBn.slice(0, 85) + (ka.explanationBn.length > 85 ? '...' : ''),
+          tab: 'kids',
+          navOptions: {searchQuery: ka.titleBn},
+          icon: <Sparkles className="w-4 h-4" />,
         });
       }
     }

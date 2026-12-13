@@ -9,6 +9,8 @@ import {
   PenTool,
   Play,
   RefreshCw,
+  Repeat,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
@@ -35,6 +37,7 @@ import {
   TASHDID_GHUNNAH_EXAMPLES,
   TakhtiWordItem,
 } from '../data/nooraniQaidaData';
+import {HARAKAT_PHONETICS_BN, QAIDA_STROKE_GUIDES} from '../data/qaidaStrokeGuides';
 import {toBengaliDigits} from '../utils/bengali';
 import {
   buildArabicTtsUrl,
@@ -52,6 +55,7 @@ import {
 } from '../utils/quranAudioBridge';
 import {MakhrajVisualDiagram} from './MakhrajVisualDiagram';
 import {QaidaTracingCanvas} from './QaidaTracingCanvas';
+import {syncQaidaAchievementMilestones} from '../utils/kidsAchievements';
 
 const QAIDA_COMPLETED_KEY = 'noor_qaida_completed_lessons_v1';
 
@@ -129,6 +133,17 @@ const ActiveAudioWaveBars: React.FC<{light?: boolean}> = ({light = false}) => (
 
 type QuizMode = 'letters' | 'similar' | 'tajweed';
 
+type SpeechSpeed = 0.75 | 0.9 | 1.0;
+type RepeatCount = 1 | 2 | 3;
+
+const MAKHRAJ_ZONE_SHORT_BN: Record<MakhrajZoneId, string> = {
+  jawf: 'মুখের শূন্যস্থান (আল-জাওফ)',
+  halq: 'কণ্ঠনালী / গলা (আল-হালক)',
+  lisan: 'জিহ্বা ও দাঁত (আল-লিসান)',
+  shafatan: 'দুই ঠোঁট (আশ-শাফাতান)',
+  khayshum: 'নাসিকামূল (আল-খাইশূম)',
+};
+
 export const NooraniQaidaView: React.FC = () => {
   const [activeLessonId, setActiveLessonId] = useState<QaidaLesson['id']>('mufradat');
   const [selectedLetter, setSelectedLetter] = useState<QaidaLetter>(QAIDA_LETTERS[0]);
@@ -140,7 +155,14 @@ export const NooraniQaidaView: React.FC = () => {
   const [completedLessons, setCompletedLessons] = useState<QaidaLesson['id'][]>(() =>
     loadCompletedLessons()
   );
-  const [slowMode, setSlowMode] = useState(true);
+  const [speechSpeed, setSpeechSpeed] = useState<SpeechSpeed>(0.9);
+  const [repeatPracticeCount, setRepeatPracticeCount] = useState<RepeatCount>(1);
+  const [repeatProgress, setRepeatProgress] = useState<{
+    key: string;
+    current: number;
+    total: number;
+  } | null>(null);
+  const [heroAnimSeq, setHeroAnimSeq] = useState(0);
   const [playingKey, setPlayingKey] = useState<string | null>(null);
   const [loadingAudioKey, setLoadingAudioKey] = useState<string | null>(null);
   const [audioStatusNote, setAudioStatusNote] = useState<string | null>(null);
@@ -191,6 +213,7 @@ export const NooraniQaidaView: React.FC = () => {
     playTokenRef.current += 1;
     activeFallbackMetaRef.current = null;
     setActiveSequenceTag(null);
+    setRepeatProgress(null);
     resolvePendingPlayback(false);
     stopWebBengaliSpeech();
     stopNativeTts();
@@ -216,11 +239,25 @@ export const NooraniQaidaView: React.FC = () => {
 
   useEffect(() => {
     if (activeLessonId === 'mufradat') {
-      QAIDA_LETTERS.slice(0, 6).forEach((l) => {
-        void prefetchArabicQaidaAudio(l.spokenArabic);
+      QAIDA_LETTERS.forEach((l, idx) => {
+        window.setTimeout(() => {
+          void prefetchArabicQaidaAudio(l.spokenArabic);
+        }, idx * 45);
+      });
+    } else if (activeLessonId === 'harakat') {
+      HARAKAT_FORMS.forEach((f) => {
+        void prefetchArabicQaidaAudio(`${selectedHarakatLetter.arabic}${f.mark}`);
+      });
+    } else if (activeLessonId === 'similar_letters') {
+      SIMILAR_LETTER_GROUPS[0]?.items.forEach((item) => {
+        void prefetchArabicQaidaAudio(item.spokenArabic);
+      });
+    } else if (activeLessonId === 'tanween') {
+      TANWEEN_EXAMPLES.slice(0, 5).forEach((item) => {
+        if (!item.ayahAudioUrl) void prefetchArabicQaidaAudio(item.spokenArabic);
       });
     }
-  }, [activeLessonId]);
+  }, [activeLessonId, selectedHarakatLetter.arabic]);
 
   const runQaidaSpeechFallback = useCallback(
     async (token: number) => {
@@ -281,17 +318,28 @@ export const NooraniQaidaView: React.FC = () => {
     [resolvePendingPlayback]
   );
 
-  const playArabicSound = useCallback(
+  const applyAudioRateAndPitch = (audio: HTMLAudioElement, rate: number) => {
+    try {
+      const pitchAudio = audio as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      pitchAudio.preservesPitch = true;
+      pitchAudio.mozPreservesPitch = true;
+      pitchAudio.webkitPreservesPitch = true;
+      audio.playbackRate = rate;
+    } catch {
+      // ignore
+    }
+  };
+
+  const playSingleArabicPass = useCallback(
     (
       key: string,
       spokenArabic: string,
-      directAudioUrl?: string,
-      fromSequence = false
+      directAudioUrl?: string
     ): Promise<boolean> => {
-      if (!fromSequence) {
-        sequenceRunIdRef.current += 1;
-        setActiveSequenceTag(null);
-      }
       resolvePendingPlayback(false);
 
       const audio = audioRef.current;
@@ -301,13 +349,7 @@ export const NooraniQaidaView: React.FC = () => {
       stopWebBengaliSpeech();
       stopNativeTts();
 
-      const targetRate = directAudioUrl
-        ? slowMode
-          ? 0.88
-          : 1.0
-        : slowMode
-          ? 0.9
-          : 1.0;
+      const targetRate = speechSpeed;
       desiredRateRef.current = targetRate;
       activeFallbackMetaRef.current = {
         type: 'ar',
@@ -318,11 +360,12 @@ export const NooraniQaidaView: React.FC = () => {
       setAudioStatusNote(null);
       setLoadingAudioKey(key);
       setPlayingKey(key);
+      setHeroAnimSeq((s) => s + 1);
 
       return new Promise<boolean>((resolve) => {
         playResolverRef.current = resolve;
 
-        if ((!directAudioUrl && hasNativeTtsSupport()) || !audio) {
+        if (!audio) {
           void runQaidaSpeechFallback(token);
           return;
         }
@@ -340,12 +383,14 @@ export const NooraniQaidaView: React.FC = () => {
           // ignore
         }
         audio.src = src;
+        applyAudioRateAndPitch(audio, targetRate);
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.then === 'function') {
           playPromise
             .then(() => {
               if (playTokenRef.current === token) {
                 setLoadingAudioKey(null);
+                applyAudioRateAndPitch(audio, targetRate);
               }
             })
             .catch((err) => {
@@ -357,7 +402,57 @@ export const NooraniQaidaView: React.FC = () => {
         }
       });
     },
-    [slowMode, runQaidaSpeechFallback, resolvePendingPlayback]
+    [speechSpeed, runQaidaSpeechFallback, resolvePendingPlayback]
+  );
+
+  const playArabicSound = useCallback(
+    async (
+      key: string,
+      spokenArabic: string,
+      directAudioUrl?: string,
+      fromSequence = false
+    ): Promise<boolean> => {
+      if (fromSequence) {
+        return playSingleArabicPass(key, spokenArabic, directAudioUrl);
+      }
+
+      sequenceRunIdRef.current += 1;
+      const runId = sequenceRunIdRef.current;
+      setActiveSequenceTag(null);
+      setRepeatProgress(null);
+
+      if (repeatPracticeCount === 1) {
+        return playSingleArabicPass(key, spokenArabic, directAudioUrl);
+      }
+
+      let allOk = true;
+      for (let rep = 1; rep <= repeatPracticeCount; rep += 1) {
+        if (sequenceRunIdRef.current !== runId) {
+          allOk = false;
+          break;
+        }
+        setRepeatProgress({key, current: rep, total: repeatPracticeCount});
+        const ok = await playSingleArabicPass(key, spokenArabic, directAudioUrl);
+        if (!ok || sequenceRunIdRef.current !== runId) {
+          allOk = ok;
+          break;
+        }
+        if (rep < repeatPracticeCount) {
+          const cont = await new Promise<boolean>((res) => {
+            window.setTimeout(() => res(sequenceRunIdRef.current === runId), 420);
+          });
+          if (!cont) {
+            allOk = false;
+            break;
+          }
+        }
+      }
+      if (sequenceRunIdRef.current === runId) {
+        setRepeatProgress(null);
+      }
+      return allOk;
+    },
+    [playSingleArabicPass, repeatPracticeCount]
   );
 
   const playBengaliTip = useCallback(
@@ -535,6 +630,9 @@ export const NooraniQaidaView: React.FC = () => {
       } catch {
         // ignore storage errors
       }
+      window.setTimeout(() => {
+        syncQaidaAchievementMilestones();
+      }, 0);
       return next;
     });
   };
@@ -705,16 +803,45 @@ export const NooraniQaidaView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* 3-tier Speech Speed Control */}
+            <div className="inline-flex items-center p-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815]">
+              {(
+                [
+                  {val: 0.75 as SpeechSpeed, label: '০.৭৫x ধীরে'},
+                  {val: 0.9 as SpeechSpeed, label: '০.৯০x সহজ'},
+                  {val: 1.0 as SpeechSpeed, label: '১.০x স্বাভাবিক'},
+                ] as const
+              ).map((sp) => (
+                <button
+                  key={sp.val}
+                  type="button"
+                  onClick={() => setSpeechSpeed(sp.val)}
+                  className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                    speechSpeed === sp.val
+                      ? 'bg-emerald-700 text-white shadow-sm'
+                      : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
+                  }`}
+                >
+                  {sp.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Repeat Practice Selector (1x / 2x / 3x) */}
             <button
               type="button"
-              onClick={() => setSlowMode((s) => !s)}
-              className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
-                slowMode
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                  : 'border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+              onClick={() =>
+                setRepeatPracticeCount((c) => (c === 1 ? 2 : c === 2 ? 3 : 1))
+              }
+              title="শোনা ও বলো পুনরাবৃত্তি মোড"
+              className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap tabular-nums ${
+                repeatPracticeCount > 1
+                  ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                  : 'border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#0F1815] text-stone-700 dark:text-stone-300'
               }`}
             >
-              গতি: {slowMode ? 'ধীরে (শেখার জন্য)' : 'স্বাভাবিক'}
+              <Repeat className="w-3.5 h-3.5" />
+              <span>পুনরাবৃত্তি: {toBengaliDigits(repeatPracticeCount)}x</span>
             </button>
 
             {playingKey && (
@@ -811,12 +938,12 @@ export const NooraniQaidaView: React.FC = () => {
           </button>
         </div>
 
-        {/* LESSON 1: 29 Letters with Highlighting Auto-Read */}
+        {/* LESSON 1: 29 Letters with Highlighting Auto-Read & Live Makhraj Spotlight */}
         {activeLessonId === 'mufradat' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                ডান থেকে বামে সাজানো ২৯টি হরফ · পড়ার সময় সোনালী আলো ও শব্দ-তরঙ্গে হাইলাইট হবে
+                ডান থেকে বামে সাজানো ২৯টি হরফ · ট্যাপ করলে সোনালী আলো, অ্যানিমেশন ও শব্দ-তরঙ্গে উচ্চারণ হবে
               </p>
               <button
                 type="button"
@@ -841,11 +968,43 @@ export const NooraniQaidaView: React.FC = () => {
               </button>
             </div>
 
+            {activeSequenceTag === 'mufradat-all' && (
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-emerald-950/35 px-4 py-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-emerald-800 dark:text-emerald-200 tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ActiveAudioWaveBars />
+                    <span>চলমান পাঠ: {selectedLetter.nameBn} ({selectedLetter.arabic})</span>
+                  </span>
+                  <span>
+                    {toBengaliDigits(
+                      Math.max(
+                        1,
+                        QAIDA_LETTERS.findIndex((l) => l.id === selectedLetter.id) + 1
+                      )
+                    )}{' '}
+                    / {toBengaliDigits(QAIDA_LETTERS.length)}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-emerald-200/70 dark:bg-emerald-950 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
+                    style={{
+                      width: `${Math.round(
+                        ((QAIDA_LETTERS.findIndex((l) => l.id === selectedLetter.id) + 1) /
+                          QAIDA_LETTERS.length) *
+                          100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* RTL 29-letter grid */}
               <div className="lg:col-span-7">
                 <div dir="rtl" className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
-                  {QAIDA_LETTERS.map((letter) => {
+                  {QAIDA_LETTERS.map((letter, idx) => {
                     const isSelected = selectedLetter.id === letter.id;
                     const isPlayingThis = playingKey === `letter-${letter.id}`;
                     return (
@@ -859,7 +1018,8 @@ export const NooraniQaidaView: React.FC = () => {
                           setSelectedLetter(letter);
                           void playArabicSound(`letter-${letter.id}`, letter.spokenArabic);
                         }}
-                        className={`min-h-[80px] rounded-2xl border p-2 flex flex-col items-center justify-center gap-1 transition-colors ${
+                        style={{animationDelay: `${Math.min(idx * 16, 380)}ms`}}
+                        className={`qaida-letter-enter noor-tactile-press min-h-[80px] rounded-2xl border p-2 flex flex-col items-center justify-center gap-1 transition-colors ${
                           isPlayingThis
                             ? 'qaida-active-card bg-emerald-700 border-amber-400 text-white shadow-md'
                             : isSelected
@@ -868,7 +1028,14 @@ export const NooraniQaidaView: React.FC = () => {
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
-                          <span className="font-arabic text-3xl leading-none">{letter.arabic}</span>
+                          <span
+                            key={isPlayingThis ? `pop-${letter.id}-${heroAnimSeq}` : letter.id}
+                            className={`font-arabic text-3xl leading-none ${
+                              isPlayingThis ? 'qaida-hero-bounce' : ''
+                            }`}
+                          >
+                            {letter.arabic}
+                          </span>
                           {isPlayingThis && <ActiveAudioWaveBars light />}
                         </div>
                         <span
@@ -898,8 +1065,11 @@ export const NooraniQaidaView: React.FC = () => {
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-4">
                     <div
-                      className={`w-16 h-16 rounded-2xl bg-emerald-700 text-white flex items-center justify-center font-arabic text-4xl shrink-0 ${
-                        playingKey === `letter-${selectedLetter.id}` ? 'qaida-active-card' : ''
+                      key={`${selectedLetter.id}-${heroAnimSeq}`}
+                      className={`w-16 h-16 rounded-2xl bg-emerald-700 text-white flex items-center justify-center font-arabic text-4xl shrink-0 shadow-sm ${
+                        playingKey === `letter-${selectedLetter.id}`
+                          ? 'qaida-active-card qaida-hero-bounce'
+                          : 'qaida-hero-bounce'
                       }`}
                     >
                       {selectedLetter.arabic}
@@ -908,6 +1078,11 @@ export const NooraniQaidaView: React.FC = () => {
                       <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                         <span>নির্বাচিত হরফ</span>
                         {playingKey === `letter-${selectedLetter.id}` && <ActiveAudioWaveBars />}
+                        {repeatProgress?.key === `letter-${selectedLetter.id}` && (
+                          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                            ({toBengaliDigits(repeatProgress.current)}/{toBengaliDigits(repeatProgress.total)})
+                          </span>
+                        )}
                       </p>
                       <h3 className="text-xl font-bold text-stone-900 dark:text-stone-50">
                         {selectedLetter.nameBn}
@@ -923,7 +1098,7 @@ export const NooraniQaidaView: React.FC = () => {
                     onClick={() =>
                       void playArabicSound(`letter-${selectedLetter.id}`, selectedLetter.spokenArabic)
                     }
-                    className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+                    className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 text-xs font-semibold transition-colors shrink-0"
                   >
                     {loadingAudioKey === `letter-${selectedLetter.id}` ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -931,6 +1106,32 @@ export const NooraniQaidaView: React.FC = () => {
                       <Volume2 className="w-4 h-4" />
                     )}
                     <span>শুনুন</span>
+                  </button>
+                </div>
+
+                {/* Live Makhraj Zone & Nuqta Articulation Strip */}
+                <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-white/85 dark:bg-[#121C19] p-3 flex items-center justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      মাখরাজ অঞ্চল · {MAKHRAJ_ZONE_SHORT_BN[selectedLetter.makhrajZone]}
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {(QAIDA_STROKE_GUIDES[selectedLetter.id]?.dots?.length ?? 0) > 0
+                        ? `নুকতা (বিন্দু): ${toBengaliDigits(
+                            QAIDA_STROKE_GUIDES[selectedLetter.id]?.dots?.length ?? 0
+                          )}টি`
+                        : 'নুকতা ছাড়া হরফ'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveZoneId(selectedLetter.makhrajZone);
+                      handleSwitchLesson('makhraj_map');
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/75 dark:bg-emerald-950/50 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0"
+                  >
+                    মুখের ছবি দেখুন
                   </button>
                 </div>
 
@@ -954,7 +1155,7 @@ export const NooraniQaidaView: React.FC = () => {
                   </div>
 
                   {selectedLetter.sampleWordAr && (
-                    <div className="flex items-center justify-between gap-2 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                       <div>
                         <p className="text-[11px] text-stone-500 dark:text-stone-400">
                           কুরআনের উদাহরণ
@@ -966,23 +1167,48 @@ export const NooraniQaidaView: React.FC = () => {
                           {selectedLetter.sampleWordBn}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void playArabicSound(
-                            `sample-${selectedLetter.id}`,
-                            selectedLetter.sampleWordAr!
-                          )
-                        }
-                        className={`min-h-[38px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                          playingKey === `sample-${selectedLetter.id}`
-                            ? 'qaida-active-card bg-emerald-700 border-amber-400 text-white'
-                            : 'border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-emerald-700 dark:text-emerald-300'
-                        }`}
-                      >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        <span>শব্দ শুনুন</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void startAutoSequence(`combo-${selectedLetter.id}`, [
+                              {
+                                key: `letter-${selectedLetter.id}`,
+                                spokenArabic: selectedLetter.spokenArabic,
+                              },
+                              {
+                                key: `sample-${selectedLetter.id}`,
+                                spokenArabic: selectedLetter.sampleWordAr!,
+                              },
+                            ])
+                          }
+                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+                            activeSequenceTag === `combo-${selectedLetter.id}`
+                              ? 'bg-rose-600 border-rose-600 text-white'
+                              : 'border-amber-300 dark:border-amber-800 bg-amber-50/75 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>একসাথে</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void playArabicSound(
+                              `sample-${selectedLetter.id}`,
+                              selectedLetter.sampleWordAr!
+                            )
+                          }
+                          className={`min-h-[38px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                            playingKey === `sample-${selectedLetter.id}`
+                              ? 'qaida-active-card bg-emerald-700 border-amber-400 text-white'
+                              : 'border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>শব্দ</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1010,7 +1236,7 @@ export const NooraniQaidaView: React.FC = () => {
                       className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/50 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:border-emerald-600"
                     >
                       <PenTool className="w-4 h-4" />
-                      <span>এই হরফ লিখুন</span>
+                      <span>অ্যানিমেশনসহ লিখুন</span>
                     </button>
                   </div>
                 </div>
@@ -1136,7 +1362,7 @@ export const NooraniQaidaView: React.FC = () => {
                           onClick={() => void playArabicSound(fullKey, word.spokenArabic)}
                           className={`min-h-[54px] px-4 rounded-xl border font-arabic text-3xl transition-colors ${
                             isFullPlaying
-                              ? 'qaida-active-card bg-emerald-700 border-amber-400 text-white'
+                              ? 'qaida-active-card qaida-word-merge bg-emerald-700 border-amber-400 text-white'
                               : 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                           }`}
                         >
@@ -1375,12 +1601,15 @@ export const NooraniQaidaView: React.FC = () => {
                 const combined = `${selectedHarakatLetter.arabic}${form.mark}`;
                 const key = `harakat-${selectedHarakatLetter.id}-${form.id}`;
                 const isActive = playingKey === key;
+                const phoneticBn =
+                  HARAKAT_PHONETICS_BN[selectedHarakatLetter.id]?.[form.id] ||
+                  `${selectedHarakatLetter.nameBn}`;
                 return (
                   <button
                     key={form.id}
                     type="button"
                     onClick={() => void playArabicSound(key, combined)}
-                    className={`rounded-2xl border p-5 text-left transition-colors space-y-3 ${
+                    className={`noor-tactile-press rounded-2xl border p-5 text-left transition-colors space-y-3 ${
                       isActive
                         ? 'qaida-active-card border-amber-500 bg-emerald-50/85 dark:bg-emerald-950/60 shadow-md'
                         : 'border-stone-200/90 dark:border-emerald-950/70 bg-stone-50/60 dark:bg-[#0F1815] hover:border-emerald-600/50'
@@ -1397,17 +1626,23 @@ export const NooraniQaidaView: React.FC = () => {
                       )}
                     </div>
                     <p
+                      key={`${combined}-${isActive ? heroAnimSeq : 'idle'}`}
                       dir="rtl"
-                      className="font-arabic text-5xl text-center py-2 text-stone-900 dark:text-stone-50"
+                      className={`qaida-harakat-animate font-arabic text-5xl text-center py-2 text-stone-900 dark:text-stone-50 ${
+                        isActive ? 'qaida-hero-bounce text-emerald-800 dark:text-amber-300' : ''
+                      }`}
                     >
                       {combined}
                     </p>
-                    <div className="space-y-0.5 text-center">
-                      <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                    <div className="space-y-1 text-center">
+                      <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                        উচ্চারণ: {phoneticBn}
+                      </p>
+                      <p className="text-xs font-semibold text-stone-700 dark:text-stone-200">
                         {selectedHarakatLetter.nameBn} + {form.nameBn}
                       </p>
                       <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                        {form.soundSuffixBn} · {form.vowelExampleBn}
+                        {form.vowelExampleBn}
                       </p>
                     </div>
                   </button>
@@ -1498,7 +1733,7 @@ export const NooraniQaidaView: React.FC = () => {
                       }
                       className={`min-h-[52px] px-4 rounded-xl border font-arabic text-3xl transition-colors inline-flex items-center gap-2 ${
                         isFullActive
-                          ? 'qaida-active-card bg-emerald-700 border-amber-400 text-white'
+                          ? 'qaida-active-card qaida-word-merge bg-emerald-700 border-amber-400 text-white'
                           : 'bg-white dark:bg-[#121C19] border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                       }`}
                     >
@@ -1519,7 +1754,7 @@ export const NooraniQaidaView: React.FC = () => {
                           onClick={() => void playArabicSound(stepKey, st.spokenArabic)}
                           className={`min-h-[54px] px-3.5 py-2 rounded-xl border text-center transition-colors ${
                             isStepActive
-                              ? 'qaida-active-card bg-emerald-700 border-amber-400 text-white'
+                              ? 'qaida-active-card qaida-hero-bounce bg-emerald-700 border-amber-400 text-white'
                               : 'bg-white dark:bg-[#121C19] border-stone-200 dark:border-emerald-900/70 text-stone-900 dark:text-stone-100 hover:border-emerald-600/50'
                           }`}
                         >
@@ -1930,21 +2165,13 @@ export const NooraniQaidaView: React.FC = () => {
         onLoadedMetadata={() => {
           const audio = audioRef.current;
           if (audio) {
-            try {
-              audio.playbackRate = desiredRateRef.current;
-            } catch {
-              // ignore
-            }
+            applyAudioRateAndPitch(audio, desiredRateRef.current);
           }
         }}
         onPlaying={() => {
           const audio = audioRef.current;
           if (audio) {
-            try {
-              audio.playbackRate = desiredRateRef.current;
-            } catch {
-              // ignore
-            }
+            applyAudioRateAndPitch(audio, desiredRateRef.current);
           }
           if (playTokenRef.current === activeAudioTokenRef.current) {
             setLoadingAudioKey(null);

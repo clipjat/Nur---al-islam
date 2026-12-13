@@ -49,6 +49,14 @@ import {
   stopNativeTts,
   stopWebBengaliSpeech,
 } from '../utils/quranAudioBridge';
+import {
+  KIDS_ACHIEVEMENT_EVENT,
+  KidsAchievementMedal,
+  computeAchievementSummary,
+  loadKidsProgress,
+  recordMainQuizCompletion,
+} from '../utils/kidsAchievements';
+import {MedalUnlockCelebrationBanner} from './KidsAchievementShowcase';
 
 const HIGH_SCORE_KEY = 'noor_quiz_highscore_v2';
 const BEST_STREAK_KEY = 'noor_quiz_best_streak_v1';
@@ -253,6 +261,13 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
   const [lastSavedEntryId, setLastSavedEntryId] = useState<string | null>(null);
   const [confirmClearBoard, setConfirmClearBoard] = useState(false);
 
+  // Synced achievement summary & medal unlock banner
+  const [achievementSummary, setAchievementSummary] = useState(() =>
+    computeAchievementSummary(loadKidsProgress())
+  );
+  const [unlockedToastMedals, setUnlockedToastMedals] = useState<KidsAchievementMedal[]>([]);
+  const [dailyChestToast, setDailyChestToast] = useState(false);
+
   const [highScorePct, setHighScorePct] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
@@ -320,6 +335,18 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
       setHadithQuery(initialHadithQuery);
     }
   }, [initialSubTab, initialQuizCategory, initialHadithQuery]);
+
+  useEffect(() => {
+    const syncAchievements = () => {
+      setAchievementSummary(computeAchievementSummary(loadKidsProgress()));
+    };
+    window.addEventListener(KIDS_ACHIEVEMENT_EVENT, syncAchievements);
+    window.addEventListener('storage', syncAchievements);
+    return () => {
+      window.removeEventListener(KIDS_ACHIEVEMENT_EVENT, syncAchievements);
+      window.removeEventListener('storage', syncAchievements);
+    };
+  }, []);
 
   const currentQuestion = deck[currentIdx] || deck[0];
 
@@ -460,6 +487,20 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
         return next;
       });
       setLastSavedEntryId(entryId);
+
+      // Sync with shared points, stars, streak & medal system
+      const achResult = recordMainQuizCompletion({
+        score,
+        total,
+        accuracy: pct,
+      });
+      setAchievementSummary(achResult.summary);
+      if (achResult.newlyUnlockedMedals.length > 0) {
+        setUnlockedToastMedals(achResult.newlyUnlockedMedals);
+      }
+      if (achResult.dailyChestJustUnlocked) {
+        setDailyChestToast(true);
+      }
     }
   };
 
@@ -820,6 +861,46 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
 
       {subTab === 'quiz' ? (
         <div className="space-y-4">
+          <MedalUnlockCelebrationBanner
+            medals={unlockedToastMedals}
+            dailyChestUnlocked={dailyChestToast}
+            onDismiss={() => {
+              setUnlockedToastMedals([]);
+              setDailyChestToast(false);
+            }}
+            onShareCard={onShareCard}
+          />
+
+          {/* Synced Achievement & Medal Progress Strip */}
+          <div className="rounded-2xl border border-amber-200/80 dark:border-emerald-900/70 bg-gradient-to-r from-amber-50/75 via-white to-emerald-50/65 dark:from-[#1B1A12] dark:via-[#121C19] dark:to-[#10201A] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  স্তর {toBengaliDigits(achievementSummary.level.levelNo)} ·{' '}
+                  {achievementSummary.level.titleBn}
+                </p>
+                <p className="text-xs font-medium text-stone-600 dark:text-stone-300">
+                  এই কুইজ খেললেও শিক্ষা ও মেডেল অর্জন পয়েন্ট যুক্ত হয়
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold tabular-nums">
+              <span className="text-emerald-700 dark:text-emerald-300">
+                {toBengaliDigits(achievementSummary.totalPoints)} পয়েন্ট
+              </span>
+              <span className="text-amber-600 dark:text-amber-300">
+                {toBengaliDigits(achievementSummary.totalStars)}★
+              </span>
+              <span className="text-stone-800 dark:text-stone-200">
+                মেডেল: {toBengaliDigits(achievementSummary.unlockedMedalCount)}/
+                {toBengaliDigits(achievementSummary.medals.length)}
+              </span>
+            </div>
+          </div>
+
           {/* Category, Player Name & Round Mode Filter Bar */}
           <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
