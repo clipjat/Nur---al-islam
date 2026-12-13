@@ -79,6 +79,7 @@ import {
   MedalUnlockCelebrationBanner,
   ShowcaseSection,
 } from './KidsAchievementShowcase';
+import {KidsDailyReminderCard} from './KidsDailyReminderCard';
 
 interface KidsIslamicViewProps {
   initialSearchQuery?: string;
@@ -157,8 +158,19 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
   useEffect(() => {
     if (initialSearchQuery) {
-      setSearchQuery(initialSearchQuery);
-      const q = initialSearchQuery.toLowerCase();
+      const exactRouteKeywords = new Set([
+        'কুইজ',
+        'লিডারবোর্ড',
+        'leaderboard',
+        'টাইটেল',
+        'লেভেল',
+        'অর্জন',
+        'মেডেল',
+        'আদব',
+      ]);
+      const trimmed = initialSearchQuery.trim();
+      setSearchQuery(exactRouteKeywords.has(trimmed.toLowerCase()) ? '' : initialSearchQuery);
+      const q = trimmed.toLowerCase();
       if (q.includes('সূরা') || q.includes('ফাতিহা') || q.includes('ইখলাস') || q.includes('কাউসার')) {
         setSubTab('surahdua');
         setSurahDuaSection('surah');
@@ -2055,31 +2067,45 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
               </div>
             )}
           </section>
+
+          {/* Daily Quiz & Challenge Push Notification Controls */}
+          <KidsDailyReminderCard
+            onOpenAdab={() => setSubTab('adab')}
+            showDailyQuickChallenge={false}
+          />
         </div>
       )}
 
       {/* 7. Gamified Achievements, Level Upgrade, Titles & Leaderboard Tab */}
       {subTab === 'achievements' && (
-        <KidsAchievementShowcase
-          summary={achievementSummary}
-          playerName={progress.playerName}
-          playerAvatar={progress.playerAvatar}
-          profileBoard={profileBoard}
-          quizBoard={quizBoard}
-          activeSection={showcaseSection}
-          onSectionChange={setShowcaseSection}
-          onUpgradeLevel={handleUpgradeLevel}
-          onUnlockOrEquipTitle={handleUnlockOrEquipTitle}
-          onUpdateIdentity={handleUpdateKidIdentity}
-          onSwitchOrAddProfile={handleSwitchOrAddKidProfile}
-          onClearQuizBoard={handleClearQuizBoard}
-          onShareCard={onShareCard}
-          onJumpToMission={(missionId) => {
-            if (missionId === 'habits') setSubTab('adab');
-            else if (missionId === 'learning') setSubTab('stories');
-            else setSubTab('quiz');
-          }}
-        />
+        <div className="space-y-5">
+          <KidsDailyReminderCard
+            onOpenQuiz={() => setSubTab('quiz')}
+            onOpenAdab={() => setSubTab('adab')}
+            showDailyQuickChallenge={true}
+          />
+
+          <KidsAchievementShowcase
+            summary={achievementSummary}
+            playerName={progress.playerName}
+            playerAvatar={progress.playerAvatar}
+            profileBoard={profileBoard}
+            quizBoard={quizBoard}
+            activeSection={showcaseSection}
+            onSectionChange={setShowcaseSection}
+            onUpgradeLevel={handleUpgradeLevel}
+            onUnlockOrEquipTitle={handleUnlockOrEquipTitle}
+            onUpdateIdentity={handleUpdateKidIdentity}
+            onSwitchOrAddProfile={handleSwitchOrAddKidProfile}
+            onClearQuizBoard={handleClearQuizBoard}
+            onShareCard={onShareCard}
+            onJumpToMission={(missionId) => {
+              if (missionId === 'habits') setSubTab('adab');
+              else if (missionId === 'learning') setSubTab('stories');
+              else setSubTab('quiz');
+            }}
+          />
+        </div>
       )}
     </div>
   );

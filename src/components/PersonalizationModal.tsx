@@ -19,6 +19,7 @@ import {
   CalculationMethodKey,
   CustomAlarmSound,
   DashboardWidgetsConfig,
+  KidsDailyReminderConfig,
   MazhabType,
   PrayerAlarmConfig,
   SmartNotificationConfig,
@@ -27,6 +28,11 @@ import {
 import {downloadNoorBackupFile, restoreNoorBackupJson} from '../utils/backupRestore';
 import {toBengaliDigits} from '../utils/bengali';
 import {requestDailyReminderPermission} from '../utils/dailyAmalReminder';
+import {
+  KIDS_REMINDER_UPDATED_EVENT,
+  loadKidsDailyReminderConfig,
+  saveKidsDailyReminderConfig,
+} from '../utils/kidsDailyReminder';
 import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from '../utils/prayerAlarm';
 import {CALCULATION_METHODS, PRESET_CITIES} from '../utils/prayerTimes';
 import {
@@ -80,6 +86,9 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const [smartConfig, setSmartConfig] = useState<SmartNotificationConfig>(() =>
     loadSmartNotificationConfig()
   );
+  const [kidsReminderConfig, setKidsReminderConfig] = useState<KidsDailyReminderConfig>(() =>
+    loadKidsDailyReminderConfig()
+  );
   const [smartNotice, setSmartNotice] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const tapCountRef = useRef(0);
@@ -87,9 +96,32 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
 
   useEffect(() => {
     const syncSmart = () => setSmartConfig(loadSmartNotificationConfig());
+    const syncKids = () => setKidsReminderConfig(loadKidsDailyReminderConfig());
     window.addEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
-    return () => window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
+    window.addEventListener(KIDS_REMINDER_UPDATED_EVENT, syncKids);
+    return () => {
+      window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
+      window.removeEventListener(KIDS_REMINDER_UPDATED_EVENT, syncKids);
+    };
   }, []);
+
+  const updateKidsReminderConfig = async (
+    next: KidsDailyReminderConfig,
+    needsPermissionPrompt = false
+  ) => {
+    setSmartNotice(null);
+    if (needsPermissionPrompt) {
+      const perm = await requestDailyReminderPermission();
+      if (perm !== 'granted') {
+        setSmartNotice(
+          'ছোটদের রিমাইন্ডার চালু রাখতে ফোনের বা ব্রাউজারের নোটিফিকেশন অনুমতি দিন।'
+        );
+        return;
+      }
+    }
+    setKidsReminderConfig(next);
+    saveKidsDailyReminderConfig(next);
+  };
 
   const updateSmartConfig = async (
     next: SmartNotificationConfig,
@@ -748,6 +780,58 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                       className="w-4 h-4 accent-emerald-700 shrink-0"
                     />
                   </label>
+                </div>
+
+                {/* Kids Daily Islamic Quiz & Challenge Push Notification */}
+                <div className="p-3 rounded-xl bg-white dark:bg-[#121C19] border border-amber-200/90 dark:border-amber-900/50 space-y-2">
+                  <label className="flex items-start justify-between gap-3 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-semibold text-stone-800 dark:text-stone-100">
+                        ছোটদের দৈনিক কুইজ ও চ্যালেঞ্জ রিমাইন্ডার
+                      </span>
+                      <span className="block text-[11px] text-stone-500 dark:text-stone-400">
+                        শিশুদের জন্য প্রতিদিন ১টি নতুন ইসলামি কুইজ ও চ্যালেঞ্জের পুশ নোটিফিকেশন পাঠাবে।
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={kidsReminderConfig.enabled}
+                      onChange={(e) =>
+                        void updateKidsReminderConfig(
+                          {
+                            ...kidsReminderConfig,
+                            enabled: e.target.checked,
+                          },
+                          e.target.checked
+                        )
+                      }
+                      className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                    />
+                  </label>
+                  {kidsReminderConfig.enabled && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-100 dark:border-emerald-950/50">
+                      <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                        দৈনিক রিমাইন্ডার সময়
+                      </span>
+                      <input
+                        type="time"
+                        value={`${String(kidsReminderConfig.hour).padStart(2, '0')}:${String(
+                          kidsReminderConfig.minute
+                        ).padStart(2, '0')}`}
+                        onChange={(e) => {
+                          const [hh, mm] = e.target.value.split(':').map(Number);
+                          if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
+                            void updateKidsReminderConfig({
+                              ...kidsReminderConfig,
+                              hour: hh,
+                              minute: mm,
+                            });
+                          }
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs tabular-nums"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

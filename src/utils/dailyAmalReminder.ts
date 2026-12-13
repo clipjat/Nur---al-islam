@@ -646,10 +646,11 @@ const ALLOWED_TAP_TABS = new Set<AppTab>([
   'adhkar',
   'dashboard',
   'prayers',
+  'kids',
 ]);
 
 export async function registerNativeNotificationTapListener(
-  onNavigate: (tab: AppTab, surahId?: number) => void
+  onNavigate: (tab: AppTab, surahId?: number, kidsQuery?: string) => void
 ): Promise<() => void> {
   const native = getCapacitorLocalNotifications();
   if (!native?.addListener) return () => {};
@@ -659,7 +660,8 @@ export async function registerNativeNotificationTapListener(
       const rawTab = typeof extra?.targetTab === 'string' ? (extra.targetTab as AppTab) : 'duas';
       const targetTab = ALLOWED_TAP_TABS.has(rawTab) ? rawTab : 'duas';
       const surahId = typeof extra?.surahId === 'number' ? extra.surahId : undefined;
-      onNavigate(targetTab, surahId);
+      const kidsQuery = typeof extra?.kidsQuery === 'string' ? extra.kidsQuery : undefined;
+      onNavigate(targetTab, surahId, kidsQuery);
     });
     return () => {
       void handle.remove();

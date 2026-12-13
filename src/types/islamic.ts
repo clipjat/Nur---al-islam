@@ -194,6 +194,16 @@ export interface DailyAmalReminderConfig {
   type: DailyAmalReminderType;
 }
 
+export type KidsReminderFocus = 'mixed' | 'quiz' | 'challenge' | 'sunnah';
+
+export interface KidsDailyReminderConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  focus: KidsReminderFocus;
+  skipIfCompletedToday: boolean;
+}
+
 export type BuiltinAlarmSound = 'azan-chime' | 'gentle-bell' | 'silent';
 export type AlarmSoundType = BuiltinAlarmSound | `custom:${string}`;
 

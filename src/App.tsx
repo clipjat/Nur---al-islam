@@ -195,6 +195,14 @@ import {
   syncSmartSupplementalSchedules,
   tryMergeDailyAmalIntoPrayerAlert,
 } from './utils/smartNotifications';
+import {KIDS_ACHIEVEMENT_EVENT} from './utils/kidsAchievements';
+import {
+  KIDS_NOTIFICATION_NAV_EVENT,
+  cancelTodayKidsReminderIfCompleted,
+  checkAndTriggerWebKidsReminder,
+  loadKidsDailyReminderConfig,
+  syncNativeKidsDailySchedule,
+} from './utils/kidsDailyReminder';
 import {
   buildPrayerWidgetPayload,
   loadStatusBarPrayerEnabled,
@@ -849,6 +857,8 @@ export default function App() {
         ...smartContext,
         jumuahConfig: jumuahCfg,
       });
+      const kidsCfg = loadKidsDailyReminderConfig();
+      void syncNativeKidsDailySchedule(kidsCfg, currentCity.timeZone, smartContext);
     };
 
     syncAllNativeSchedules();
@@ -856,14 +866,27 @@ export default function App() {
     const onTasbihUpdated = () => {
       void cancelTodayNightCheckInIfRecorded(new Date(), currentCity.timeZone);
     };
+    const onKidsAchievementUpdated = () => {
+      void cancelTodayKidsReminderIfCompleted();
+    };
+    const onKidsWebNotifClick = (e: Event) => {
+      const detail = (e as CustomEvent<{kidsQuery?: string}>).detail;
+      tabHistoryRef.current = [];
+      setTabInitialSearchQuery(detail?.kidsQuery || 'কুইজ');
+      setActiveTab('kids');
+      setHasEnteredApp(true);
+    };
 
     window.addEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
     window.addEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
+    window.addEventListener(KIDS_ACHIEVEMENT_EVENT, onKidsAchievementUpdated);
+    window.addEventListener(KIDS_NOTIFICATION_NAV_EVENT, onKidsWebNotifClick);
 
     let cleanupTap: (() => void) | undefined;
-    void registerNativeNotificationTapListener((tab, surahId) => {
+    void registerNativeNotificationTapListener((tab, surahId, kidsQuery) => {
       tabHistoryRef.current = [];
       if (surahId) setQuranInitialSurah(surahId);
+      if (kidsQuery) setTabInitialSearchQuery(kidsQuery);
       setActiveTab(tab);
       setHasEnteredApp(true);
     }).then((fn) => {
@@ -872,6 +895,8 @@ export default function App() {
     return () => {
       window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
       window.removeEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
+      window.removeEventListener(KIDS_ACHIEVEMENT_EVENT, onKidsAchievementUpdated);
+      window.removeEventListener(KIDS_NOTIFICATION_NAV_EVENT, onKidsWebNotifClick);
       cleanupTap?.();
     };
   }, [
@@ -914,6 +939,10 @@ export default function App() {
       alarmConfig: prefs.alarmConfig,
       ramadanAlarmConfig: prefs.ramadanAlarmConfig,
     });
+    const kidsCfg = loadKidsDailyReminderConfig();
+    if (kidsCfg.enabled) {
+      void checkAndTriggerWebKidsReminder(kidsCfg, now, currentCity.timeZone, smartContext);
+    }
   }, [
     now,
     currentCity,
