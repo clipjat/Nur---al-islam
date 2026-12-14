@@ -1929,9 +1929,9 @@ export default function App() {
             </Suspense>
           )}
 
-          {activeTab !== 'dashboard' &&
-            activeTab !== 'marital' &&
-            activeTab !== 'privacy' && <AdBanner variant="inline" />}
+          {activeTab !== 'dashboard' && activeTab !== 'marital' && (
+            <AdBanner variant="inline" />
+          )}
 
           {adsConfig.enabled &&
             adsConfig.placements.showBottomBanner &&

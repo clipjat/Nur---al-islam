@@ -171,8 +171,8 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
   const [showDashboardInlineBanner, setShowDashboardInlineBanner] = useState(true);
   const [showSidebarBanner, setShowSidebarBanner] = useState(true);
   const [showInterstitial, setShowInterstitial] = useState(true);
-  const [interstitialEveryTabSwitches, setInterstitialEveryTabSwitches] = useState(4);
-  const [interstitialCooldownSeconds, setInterstitialCooldownSeconds] = useState(75);
+  const [interstitialEveryTabSwitches, setInterstitialEveryTabSwitches] = useState(2);
+  const [interstitialCooldownSeconds, setInterstitialCooldownSeconds] = useState(30);
 
   // Custom fallback creative (only shown when enableWebFallbackCreative is enabled & AdSense is unset)
   const [fallbackSponsorName, setFallbackSponsorName] = useState('');

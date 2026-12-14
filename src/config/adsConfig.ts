@@ -129,17 +129,15 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
   primaryNetwork: 'admob',
   enableWebFallbackCreative: false,
 
-  adMob: {
-    appId: HAS_PROD_ADMOB ? PRODUCTION_ADMOB_IDS.appId : GOOGLE_ADMOB_TEST_IDS.appId,
-    bannerUnitId:
-      PRODUCTION_ADMOB_IDS.bannerUnitId || GOOGLE_ADMOB_TEST_IDS.bannerUnitId,
-    interstitialUnitId:
-      PRODUCTION_ADMOB_IDS.interstitialUnitId || GOOGLE_ADMOB_TEST_IDS.interstitialUnitId,
-    appOpenUnitId:
-      PRODUCTION_ADMOB_IDS.appOpenUnitId || GOOGLE_ADMOB_TEST_IDS.appOpenUnitId,
-    rewardedUnitId:
-      PRODUCTION_ADMOB_IDS.rewardedUnitId || GOOGLE_ADMOB_TEST_IDS.rewardedUnitId,
-  },
+  adMob: HAS_PROD_ADMOB
+    ? {
+        appId: PRODUCTION_ADMOB_IDS.appId,
+        bannerUnitId: PRODUCTION_ADMOB_IDS.bannerUnitId,
+        interstitialUnitId: PRODUCTION_ADMOB_IDS.interstitialUnitId,
+        appOpenUnitId: PRODUCTION_ADMOB_IDS.appOpenUnitId,
+        rewardedUnitId: PRODUCTION_ADMOB_IDS.rewardedUnitId,
+      }
+    : {...GOOGLE_ADMOB_TEST_IDS},
 
   adSense: {
     clientId: (import.meta.env.VITE_ADSENSE_CLIENT_ID || '').trim(),
@@ -361,16 +359,16 @@ export function getEffectiveAdsConfig(): PublisherAdsConfig {
   const mergedAdMob = useTestIds
     ? {...GOOGLE_ADMOB_TEST_IDS}
     : {
-        appId: overrides.adMob?.appId || PUBLISHER_ADS_CONFIG.adMob.appId,
+        appId: overrides.adMob?.appId || PRODUCTION_ADMOB_IDS.appId,
         bannerUnitId:
-          overrides.adMob?.bannerUnitId || PUBLISHER_ADS_CONFIG.adMob.bannerUnitId,
+          overrides.adMob?.bannerUnitId || PRODUCTION_ADMOB_IDS.bannerUnitId,
         interstitialUnitId:
           overrides.adMob?.interstitialUnitId ||
-          PUBLISHER_ADS_CONFIG.adMob.interstitialUnitId,
+          PRODUCTION_ADMOB_IDS.interstitialUnitId,
         appOpenUnitId:
-          overrides.adMob?.appOpenUnitId || PUBLISHER_ADS_CONFIG.adMob.appOpenUnitId,
+          overrides.adMob?.appOpenUnitId || PRODUCTION_ADMOB_IDS.appOpenUnitId,
         rewardedUnitId:
-          overrides.adMob?.rewardedUnitId || PUBLISHER_ADS_CONFIG.adMob.rewardedUnitId,
+          overrides.adMob?.rewardedUnitId || PRODUCTION_ADMOB_IDS.rewardedUnitId,
       };
 
   const enableWebFallbackCreative =
