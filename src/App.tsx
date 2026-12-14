@@ -212,6 +212,7 @@ import {
 import {
   exitApplicationCleanly,
   isNativeCapacitorRuntime,
+  registerNativeAppStateListener,
   registerNativeBackButtonListener,
 } from './utils/appBackHandler';
 import {PRESET_CITIES, calculatePrayerSchedule} from './utils/prayerTimes';
@@ -224,9 +225,10 @@ import {
   initializePublisherAds,
   isAdFreeRewardActive,
   isNativeBannerActive,
+  isNativeFullscreenAdActiveOrRecent,
   mountNativeBannerIfSupported,
-  prepareNativeAppOpenAd,
   recordTabSwitchForAds,
+  recoverPendingNativeAds,
   setNativeBannerSuppressedForModal,
   subscribeToAdsConfig,
   syncAdminAdOverridesFromServer,
@@ -529,54 +531,88 @@ export default function App() {
     };
   }, []);
 
-  // Initialize publisher-controlled AdMob / AdSense lifecycle & App Open Ad
+  // Initialize publisher-controlled AdMob / AdSense lifecycle & App Open Ad immediately at launch
   useEffect(() => {
     let active = true;
-    const initAds = async () => {
-      await syncAdminAdOverridesFromServer();
-      const latest = getActiveAdsConfig();
+    let cleanupNativeAppState: (() => void) | null = null;
+
+    const latest = getActiveAdsConfig();
+    setAdsConfig(latest);
+    if (latest.enabled) {
+      void initializePublisherAds();
+    }
+    void syncAdminAdOverridesFromServer().then(() => {
       if (!active) return;
-      setAdsConfig(latest);
-      if (!latest.enabled) return;
+      setAdsConfig(getActiveAdsConfig());
+    });
 
-      await initializePublisherAds();
-
-      if (latest.placements.appOpenOnColdStart) {
-        void prepareNativeAppOpenAd();
+    const markBackgrounded = () => {
+      if (isNativeFullscreenAdActiveOrRecent()) {
+        backgroundHiddenAtRef.current = null;
+        return;
+      }
+      if (backgroundHiddenAtRef.current === null) {
+        backgroundHiddenAtRef.current = Date.now();
       }
     };
 
-    void initAds();
+    const handleForegroundReturn = () => {
+      if (isNativeFullscreenAdActiveOrRecent()) {
+        backgroundHiddenAtRef.current = null;
+        return;
+      }
+      if (backgroundHiddenAtRef.current === null) return;
+      const awayMs = Date.now() - backgroundHiddenAtRef.current;
+      backgroundHiddenAtRef.current = null;
+      if (!hasEnteredAppRef.current) return;
+      void recoverPendingNativeAds();
+      const currentConfig = getActiveAdsConfig();
+      if (awayMs >= currentConfig.placements.appOpenOnResumeSeconds * 1000) {
+        void triggerAppOpenAd(() => setAppOpenAdOpen(true));
+      }
+    };
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        backgroundHiddenAtRef.current = Date.now();
+        markBackgrounded();
         return;
       }
-      if (backgroundHiddenAtRef.current !== null) {
-        const awayMs = Date.now() - backgroundHiddenAtRef.current;
-        backgroundHiddenAtRef.current = null;
-        if (!hasEnteredAppRef.current) return;
-        const currentConfig = getActiveAdsConfig();
-        if (awayMs >= currentConfig.placements.appOpenOnResumeSeconds * 1000) {
-          void triggerAppOpenAd(() => setAppOpenAdOpen(true));
-        }
-      }
+      handleForegroundReturn();
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    void registerNativeAppStateListener((isActive) => {
+      if (!active) return;
+      if (!isActive) {
+        markBackgrounded();
+      } else {
+        handleForegroundReturn();
+      }
+    }).then((unsub) => {
+      if (active) {
+        cleanupNativeAppState = unsub;
+      } else {
+        unsub();
+      }
+    });
+
     return () => {
       active = false;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (cleanupNativeAppState) cleanupNativeAppState();
     };
   }, []);
 
-  // Mount native bottom banner only after the user enters the main app
+  // Ensure native bottom banner is marked active / mounted once the user enters the main app
   useEffect(() => {
     if (!hasEnteredApp) return;
     let active = true;
     const config = getActiveAdsConfig();
     if (!config.enabled || !config.placements.showBottomBanner) return;
+    if (isNativeBannerActive()) {
+      setNativeBannerTakenOver(true);
+      return;
+    }
     void mountNativeBannerIfSupported().then((takenOver) => {
       if (active) setNativeBannerTakenOver(takenOver);
     });
@@ -586,6 +622,7 @@ export default function App() {
   }, [hasEnteredApp]);
 
   const overlayActive =
+    !hasEnteredApp ||
     mobileMenuOpen ||
     interstitialOpen ||
     appOpenAdOpen ||

@@ -3,10 +3,14 @@ interface CapacitorPluginListenerHandle {
 }
 
 interface CapacitorAppPlugin {
-  addListener?: (
+  addListener?: ((
     eventName: 'backButton',
     listenerFunc: (event: {canGoBack?: boolean}) => void
-  ) => Promise<CapacitorPluginListenerHandle>;
+  ) => Promise<CapacitorPluginListenerHandle>) &
+    ((
+      eventName: 'appStateChange',
+      listenerFunc: (state: {isActive: boolean}) => void
+    ) => Promise<CapacitorPluginListenerHandle>);
   exitApp?: () => Promise<void> | void;
 }
 
@@ -54,6 +58,25 @@ export async function registerNativeBackButtonListener(
   try {
     const handle = await appPlugin.addListener('backButton', () => {
       onBackPressed();
+    });
+    return () => {
+      void handle.remove();
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export async function registerNativeAppStateListener(
+  onAppStateChange: (isActive: boolean) => void
+): Promise<() => void> {
+  if (!isNativeCapacitorRuntime()) return () => {};
+  const appPlugin = getCapacitorAppPlugin();
+  if (!appPlugin?.addListener) return () => {};
+
+  try {
+    const handle = await appPlugin.addListener('appStateChange', (state) => {
+      onAppStateChange(Boolean(state?.isActive));
     });
     return () => {
       void handle.remove();

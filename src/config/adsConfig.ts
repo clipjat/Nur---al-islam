@@ -163,8 +163,8 @@ export const PUBLISHER_ADS_CONFIG: PublisherAdsConfig = {
   placements: {
     showAppOpenAd: true,
     appOpenOnColdStart: true,
-    appOpenOnResumeSeconds: 45,
-    appOpenCooldownMinutes: 5,
+    appOpenOnResumeSeconds: 15,
+    appOpenCooldownMinutes: 2,
     appOpenCloseDelaySeconds: 3,
 
     showBottomBanner: true,
