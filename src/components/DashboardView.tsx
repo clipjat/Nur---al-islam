@@ -83,7 +83,7 @@ import {
   loadHijriDayOffset,
   toBengaliDigits,
 } from '../utils/bengali';
-import {evaluateLiveMakruhStatus} from '../utils/prayerTimes';
+import {evaluateLiveMakruhStatus, getRamadanStatusSummary} from '../utils/prayerTimes';
 import {IslamicCornerFiligree} from './IslamicCornerFiligree';
 import {AdBanner} from './AdBanner';
 import {AdFreeSupportCard} from './AdFreeSupportCard';
@@ -497,6 +497,11 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   const makruhStatus = React.useMemo(
     () => evaluateLiveMakruhStatus(schedule, now),
     [schedule, now]
+  );
+  const ramadanStatus = React.useMemo(
+    () => getRamadanStatusSummary(now, city.timeZone, hijriOffset),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todayDateKey, city.timeZone, hijriOffset]
   );
 
   const amalRingRadius = 20;
@@ -1046,6 +1051,48 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           </div>
         </section>
       )}
+
+      {/* Live Ramadan Status Banner */}
+      <button
+        type="button"
+        onClick={() => onNavigate('ramadan')}
+        className="noor-dash-card noor-tactile-press w-full text-left rounded-2xl border border-amber-200/75 dark:border-amber-900/50 bg-gradient-to-r from-[#FFFBEB] via-[#FEF9E7] to-[#F4F9F5] dark:from-[#1B1910] dark:via-[#171A14] dark:to-[#101C18] shadow-[0_2px_12px_-4px_rgba(180,120,20,0.08)] hover:border-amber-400/70 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+        style={{animationDelay: '85ms'}}
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <span className="w-10 h-10 rounded-xl bg-amber-500/15 dark:bg-amber-500/20 border border-amber-400/30 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+            <Moon className="w-5 h-5" />
+          </span>
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+              {ramadanStatus.isCurrentlyRamadan
+                ? `পবিত্র রমজানুল মুবারক চলছে · আজ ${toBengaliDigits(
+                    ramadanStatus.currentRamadanDay || 1
+                  )} রমজান (${toBengaliDigits(ramadanStatus.hijriYear)} হিজরি)`
+                : `আসন্ন পবিত্র রমজান (${toBengaliDigits(
+                    ramadanStatus.hijriYear
+                  )} হিজরি) · আর বাকি ${toBengaliDigits(ramadanStatus.daysUntilRamadan)} দিন`}
+            </p>
+            <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-300 tabular-nums">
+              {ramadanStatus.isCurrentlyRamadan
+                ? `আজকের সাহরী শেষ: ${formatShortTimeBn(
+                    schedule.sehriEnd,
+                    use24Hour,
+                    city.timeZone
+                  )} · ইফতার: ${formatShortTimeBn(schedule.iftar, use24Hour, city.timeZone)}`
+                : `সম্ভাব্য শুরু: ${ramadanStatus.expectedStartDateLabelBn} · আজ সাহরী শেষ ${formatShortTimeBn(
+                    schedule.sehriEnd,
+                    use24Hour,
+                    city.timeZone
+                  )} ও ইফতার ${formatShortTimeBn(schedule.iftar, use24Hour, city.timeZone)}`}
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 shrink-0 self-end sm:self-center">
+          <span>রমজান সূচি দেখুন</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </span>
+      </button>
 
       {/* Gentle Weekly Amal Ring & Streak Encouragement Strip */}
       <section

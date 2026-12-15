@@ -187,6 +187,7 @@ import {
   isNativeNotificationPluginAvailable,
   loadDailyReminderConfig,
   registerNativeNotificationTapListener,
+  requestDailyReminderPermission,
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
 import {
@@ -391,6 +392,7 @@ export default function App() {
     message: string;
   } | null>(null);
   const triggeredAlarmsRef = useRef<Set<string>>(new Set());
+  const nativeAlarmPermGrantedRef = useRef<boolean>(false);
   const tabSwitchCountRef = useRef<number>(0);
   const backgroundHiddenAtRef = useRef<number | null>(null);
 
@@ -826,7 +828,11 @@ export default function App() {
               : `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন।`;
 
             const isNativePlatform = isNativeNotificationPluginAvailable();
-            if (!isNativePlatform || !state.alarmConfig.browserNotifications || soundType.startsWith('custom:')) {
+            if (
+              !isNativePlatform ||
+              !nativeAlarmPermGrantedRef.current ||
+              soundType.startsWith('custom:')
+            ) {
               void playPrayerAlarmSound(soundType);
             }
             setActiveAlarmBanner({title, message});
@@ -871,7 +877,11 @@ export default function App() {
                 : `${state.cityNameBn} — ইফতারের জন্য প্রস্তুত হোন ও দোয়া পড়ুন।`;
 
             const isNativePlatform = isNativeNotificationPluginAvailable();
-            if (!isNativePlatform || !state.ramadanAlarmConfig.browserNotifications || cfg.soundType.startsWith('custom:')) {
+            if (
+              !isNativePlatform ||
+              !nativeAlarmPermGrantedRef.current ||
+              cfg.soundType.startsWith('custom:')
+            ) {
               void playPrayerAlarmSound(cfg.soundType);
             }
             setActiveAlarmBanner({title, message});
@@ -907,6 +917,8 @@ export default function App() {
         use24Hour: prefs.use24Hour,
         alarmConfig: prefs.alarmConfig,
         ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+      }).then((res) => {
+        nativeAlarmPermGrantedRef.current = res.supported && res.permissionGranted;
       });
       const cfg = loadDailyReminderConfig();
       if (cfg.enabled) {
@@ -1060,17 +1072,26 @@ export default function App() {
     await unlockAlarmAudio();
     const title = 'টেস্ট নামাজের এলার্ম';
     const message = `${currentCity.nameBn} · এলার্ম সিস্টেম সঠিকভাবে কাজ করছে`;
-    void playPrayerAlarmSound(prefs.alarmConfig.soundType);
+    const soundType = prefs.alarmConfig.soundType;
     setActiveAlarmBanner({title, message});
     if (isNativeNotificationPluginAvailable()) {
-      void sendTestNativePrayerAlarmNotification({
+      const nativeSound = soundType.startsWith('custom:')
+        ? ('silent' as const)
+        : soundType;
+      const sent = await sendTestNativePrayerAlarmNotification({
         title,
         body: message,
-        soundType: 'silent',
+        soundType: nativeSound,
         targetTab: 'prayers',
       });
-    } else if (prefs.alarmConfig.browserNotifications) {
-      showBrowserPrayerNotification(title, message);
+      if (!sent || soundType.startsWith('custom:')) {
+        void playPrayerAlarmSound(soundType);
+      }
+    } else {
+      void playPrayerAlarmSound(soundType);
+      if (prefs.alarmConfig.browserNotifications) {
+        showBrowserPrayerNotification(title, message);
+      }
     }
   }, [currentCity.nameBn, prefs.alarmConfig.soundType, prefs.alarmConfig.browserNotifications]);
 
@@ -1084,17 +1105,25 @@ export default function App() {
         event === 'sehri'
           ? `${currentCity.nameBn} · সাহরীর স্বতন্ত্র এলার্ম সঠিকভাবে কাজ করছে`
           : `${currentCity.nameBn} · ইফতারের স্বতন্ত্র এলার্ম সঠিকভাবে কাজ করছে`;
-      void playPrayerAlarmSound(cfg.soundType);
       setActiveAlarmBanner({title, message});
       if (isNativeNotificationPluginAvailable()) {
-        void sendTestNativePrayerAlarmNotification({
+        const nativeSound = cfg.soundType.startsWith('custom:')
+          ? ('silent' as const)
+          : cfg.soundType;
+        const sent = await sendTestNativePrayerAlarmNotification({
           title,
           body: message,
-          soundType: 'silent',
+          soundType: nativeSound,
           targetTab: 'ramadan',
         });
-      } else if (prefs.ramadanAlarmConfig.browserNotifications) {
-        showBrowserPrayerNotification(title, message);
+        if (!sent || cfg.soundType.startsWith('custom:')) {
+          void playPrayerAlarmSound(cfg.soundType);
+        }
+      } else {
+        void playPrayerAlarmSound(cfg.soundType);
+        if (prefs.ramadanAlarmConfig.browserNotifications) {
+          showBrowserPrayerNotification(title, message);
+        }
       }
     },
     [currentCity.nameBn, prefs.ramadanAlarmConfig]
@@ -2084,15 +2113,30 @@ export default function App() {
         isDark={prefs.isDark}
         onToggleDark={() => setPrefs((p) => ({...p, isDark: !p.isDark}))}
         alarmEnabled={prefs.alarmConfig.enabled}
-        onToggleAlarm={() =>
+        onToggleAlarm={() => {
+          const nextEnabled = !prefs.alarmConfig.enabled;
+          if (nextEnabled) {
+            void requestDailyReminderPermission().then((perm) => {
+              if (perm === 'granted') {
+                setPrefs((curr) => ({
+                  ...curr,
+                  alarmConfig: {
+                    ...curr.alarmConfig,
+                    enabled: true,
+                    browserNotifications: true,
+                  },
+                }));
+              }
+            });
+          }
           setPrefs((p) => ({
             ...p,
             alarmConfig: {
               ...p.alarmConfig,
-              enabled: !p.alarmConfig.enabled,
+              enabled: nextEnabled,
             },
-          }))
-        }
+          }));
+        }}
       />
 
       <GlobalSearchModal

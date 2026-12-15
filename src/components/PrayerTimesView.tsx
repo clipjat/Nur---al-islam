@@ -120,6 +120,12 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
 
   const ensureNativeAlarmPermissionOnEnable = async () => {
     const perm = await getReminderPermissionStatus();
+    if (perm === 'granted') {
+      onUpdateAlarmConfig((prev) =>
+        prev.browserNotifications ? prev : {...prev, browserNotifications: true}
+      );
+      return;
+    }
     if (perm === 'prompt') {
       const nextPerm = await requestDailyReminderPermission();
       if (nextPerm === 'granted') {
@@ -131,7 +137,7 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
         );
       } else {
         setAlarmPermNotice(
-          'অ্যাপ বন্ধ থাকলে নামাজের এলার্ম ও আজান শুনতে নোটিফিকেশন অনুমতি দিন।'
+          'অ্যাপ বন্ধ থাকলেও নামাজের এলার্ম ও আজান শুনতে নোটিফিকেশন অনুমতি দিন।'
         );
       }
     } else if (perm === 'denied') {
@@ -726,13 +732,16 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        if (!isPrayerOn) {
+                          void ensureNativeAlarmPermissionOnEnable();
+                        }
                         onUpdateAlarmConfig((prev) => ({
                           ...prev,
                           enabled: true,
                           prayers: {...prev.prayers, [key]: !isPrayerOn},
-                        }))
-                      }
+                        }));
+                      }}
                       className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                         isPrayerOn
                           ? 'bg-emerald-700 text-white'

@@ -5,6 +5,7 @@ import {
   FileText,
   Globe,
   Lock,
+  Mail,
   MapPin,
   ShieldCheck,
   SlidersHorizontal,
@@ -182,6 +183,36 @@ export const PrivacyAndTermsView: React.FC = () => {
               </li>
             </ul>
           </section>
+
+          <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-3">
+            <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              <Mail className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span>৫. যোগাযোগ ও সহায়তা (Contact &amp; Support)</span>
+            </h2>
+            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              এই গোপনীয়তা নীতিমালা, Google Play Data Safety, বিজ্ঞাপন প্রাইভেসি কিংবা অ্যাপের যেকোনো তথ্য বা পরামর্শের জন্য ডেভেলপারের সাথে সরাসরি ইমেইলে যোগাযোগ করুন:
+            </p>
+            <div className="rounded-xl bg-stone-50 dark:bg-[#0E1714] border border-stone-200/70 dark:border-emerald-950/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  ডেভেলপার সাপোর্ট ও প্রাইভেসি যোগাযোগ
+                </p>
+                <a
+                  href="mailto:salimdis41@gmail.com"
+                  className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-400 hover:underline break-all"
+                >
+                  salimdis41@gmail.com
+                </a>
+              </div>
+              <a
+                href="mailto:salimdis41@gmail.com"
+                className="min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors shrink-0"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>ইমেইল পাঠান</span>
+              </a>
+            </div>
+          </section>
         </div>
       ) : (
         <div className="space-y-4">
@@ -226,6 +257,16 @@ export const PrivacyAndTermsView: React.FC = () => {
               </li>
               <li>
                 <strong>শর্তাবলি হালনাগাদ:</strong> অ্যাপের মানোন্নয়ন ও স্টোরের নীতিমালা অনুযায়ী ব্যবহারের শর্তাবলি যেকোনো সময় পরিবর্তন বা পরিমার্জন করার অধিকার কর্তৃপক্ষ সংরক্ষণ করে।
+              </li>
+              <li>
+                <strong>সাপোর্ট ও যোগাযোগ:</strong> ব্যবহার সংক্রান্ত কোনো অভিযোগ, পরামর্শ বা অনুবাদের ত্রুটি জানাতে ইমেইল করুন:{' '}
+                <a
+                  href="mailto:salimdis41@gmail.com"
+                  className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                >
+                  salimdis41@gmail.com
+                </a>
+                ।
               </li>
             </ul>
           </section>

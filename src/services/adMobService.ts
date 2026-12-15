@@ -1655,6 +1655,7 @@ export async function recoverPendingNativeAds(): Promise<void> {
   if (!initialized) {
     await initializePublisherAds();
   }
+  if (!consentDiagnostics.canRequestAds) return;
 
   const capAdMob = getCapacitorAdMob();
   const tasks: Array<Promise<unknown>> = [];
@@ -1750,7 +1751,8 @@ export async function prepareNativeAppOpenAd(): Promise<boolean> {
     !config.enabled ||
     !config.placements.showAppOpenAd ||
     !config.adMob.appOpenUnitId ||
-    isAdFreeRewardActive()
+    isAdFreeRewardActive() ||
+    (consentDiagnostics.checked && !consentDiagnostics.canRequestAds)
   ) {
     return false;
   }
@@ -1920,6 +1922,9 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
   bannerMountInFlight = (async () => {
     if (!initialized) {
       await initializePublisherAds();
+    }
+    if (!consentDiagnostics.canRequestAds) {
+      return false;
     }
 
     const capAdMob = getCapacitorAdMob();
@@ -2143,6 +2148,12 @@ export async function testNativeAppOpenNow(): Promise<{ok: boolean; message: str
     if (!initialized) {
       await initializePublisherAds();
     }
+    if (!consentDiagnostics.canRequestAds) {
+      return {
+        ok: false,
+        message: 'Google UMP Consent সম্মতি না থাকায় App Open বিজ্ঞাপন স্থগিত আছে। গোপনীয়তা পাতা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
+      };
+    }
     const ready = await loadAppOpenDeduped(config.adMob.appOpenUnitId);
     if (!ready) {
       return {
@@ -2194,6 +2205,12 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
   try {
     if (!initialized) {
       await initializePublisherAds();
+    }
+    if (!consentDiagnostics.canRequestAds) {
+      return {
+        ok: false,
+        message: 'Google UMP Consent সম্মতি না থাকায় Interstitial বিজ্ঞাপন স্থগিত আছে। গোপনীয়তা পাতা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
+      };
     }
     if (!interstitialPrepared && capAdMob.prepareInterstitial) {
       await capAdMob.prepareInterstitial({
@@ -2259,6 +2276,12 @@ export async function triggerRewardedAd(
     if (!initialized) {
       await initializePublisherAds();
     }
+    if (!consentDiagnostics.canRequestAds) {
+      return {
+        ok: false,
+        message: 'বিজ্ঞাপন প্রাইভেসি সম্মতি (UMP Consent) না থাকায় রিওয়ার্ডেড ভিডিও দেখানো যাচ্ছে না। গোপনীয়তা নীতিমালা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
+      };
+    }
     if (!rewardedPrepared) {
       await capAdMob.prepareRewardVideoAd({
         adId: config.adMob.rewardedUnitId,
@@ -2310,6 +2333,12 @@ export async function testNativeRewardedNow(): Promise<{ok: boolean; message: st
     if (!initialized) {
       await initializePublisherAds();
     }
+    if (!consentDiagnostics.canRequestAds) {
+      return {
+        ok: false,
+        message: 'Google UMP Consent সম্মতি না থাকায় Rewarded ভিডিও স্থগিত আছে। গোপনীয়তা পাতা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
+      };
+    }
     if (!rewardedPrepared) {
       await capAdMob.prepareRewardVideoAd({
         adId: config.adMob.rewardedUnitId,
@@ -2349,6 +2378,12 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
 
   const capAdMob = getCapacitorAdMob();
   if (capAdMob?.showInterstitial && config.adMob.interstitialUnitId) {
+    if (!initialized) {
+      await initializePublisherAds();
+    }
+    if (!consentDiagnostics.canRequestAds) {
+      return;
+    }
     recordAdEvent('interstitial', 'request', {source: 'native'});
     try {
       if (!interstitialPrepared && capAdMob.prepareInterstitial) {
@@ -2388,6 +2423,12 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
 
   const androidBridge = getAndroidBridge();
   if (androidBridge?.showInterstitial) {
+    if (!initialized) {
+      await initializePublisherAds();
+    }
+    if (!consentDiagnostics.canRequestAds) {
+      return;
+    }
     recordAdEvent('interstitial', 'request', {source: 'native'});
     try {
       const handled = androidBridge.showInterstitial(config.adMob.interstitialUnitId);

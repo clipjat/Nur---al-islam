@@ -144,6 +144,12 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
 
   const ensureAlarmPermissionOnEnable = async () => {
     const perm = await getReminderPermissionStatus();
+    if (perm === 'granted') {
+      onUpdateRamadanAlarmConfig((prev) =>
+        prev.browserNotifications ? prev : {...prev, browserNotifications: true}
+      );
+      return;
+    }
     if (perm === 'prompt') {
       const nextPerm = await requestDailyReminderPermission();
       if (nextPerm === 'granted') {
@@ -225,6 +231,22 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
             <p className="text-sm text-emerald-100/85 leading-relaxed">
               প্রতিদিনের সাহরী ও ইফতারের নির্ভুল সময়সূচী, স্বতন্ত্র সাহরী-ইফতার এলার্ম, রোজা রাখার চেকলিস্ট এবং রহমত, মাগফিরাত ও নাজাতের আমল।
             </p>
+            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-2 text-xs font-semibold text-amber-100 tabular-nums">
+              <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              {ramadanSchedule.isCurrentlyRamadan ? (
+                <span>
+                  পবিত্র রমজান চলছে · আজ{' '}
+                  {toBengaliDigits(ramadanSchedule.currentRamadanDay || 1)} রমজান (
+                  {toBengaliDigits(ramadanSchedule.hijriYear)} হিজরি)
+                </span>
+              ) : (
+                <span>
+                  আসন্ন রমজান ({toBengaliDigits(ramadanSchedule.hijriYear)} হিজরি) · আর বাকি{' '}
+                  {toBengaliDigits(ramadanSchedule.daysUntilRamadan)} দিন (সম্ভাব্য শুরু:{' '}
+                  {ramadanSchedule.ramadanStartDateLabelBn})
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 shrink-0">

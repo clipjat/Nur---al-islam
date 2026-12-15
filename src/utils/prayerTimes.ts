@@ -335,22 +335,36 @@ export interface RamadanScheduleResult {
   hijriYear: number;
   isCurrentlyRamadan: boolean;
   currentRamadanDay: number | null;
+  daysUntilRamadan: number;
+  ramadanStartDateLabelBn: string;
   rows: RamadanDayRow[];
 }
 
-export function generateDynamicRamadanSchedule(
-  city: CityLocation,
-  mazhab: MazhabType,
-  methodKey: CalculationMethodKey,
-  use24Hour = false,
-  now: Date = new Date(),
-  hijriDayOffset = 0
-): RamadanScheduleResult {
-  const coords = new Coordinates(city.lat, city.lng);
-  const params = getAdhanParams(methodKey, mazhab);
-  const tz = city.timeZone;
+export interface RamadanStatusSummary {
+  hijriYear: number;
+  isCurrentlyRamadan: boolean;
+  currentRamadanDay: number | null;
+  daysUntilRamadan: number;
+  expectedStartDateLabelBn: string;
+}
 
-  const todayParts = getDatePartsInTimeZone(now, tz);
+function resolveRamadanWindow(
+  now: Date,
+  timeZone?: string,
+  hijriDayOffset = 0
+): {
+  todayParts: ReturnType<typeof getDatePartsInTimeZone>;
+  todayKey: string;
+  todayUtcNoonMs: number;
+  todayHijri: ReturnType<typeof getHijriDateBn>;
+  ramadanStartUtcMs: number;
+  hijriYear: number;
+  isCurrentlyRamadan: boolean;
+  currentRamadanDay: number | null;
+  daysUntilRamadan: number;
+  ramadanStartDateLabelBn: string;
+} {
+  const todayParts = getDatePartsInTimeZone(now, timeZone);
   const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(
     todayParts.day
   ).padStart(2, '0')}`;
@@ -394,6 +408,71 @@ export function generateDynamicRamadanSchedule(
 
   const startHijri = getHijriDateBn(new Date(ramadanStartUtcMs), 'UTC', hijriDayOffset);
   const hijriYear = startHijri.year;
+  const startUtc = new Date(ramadanStartUtcMs);
+  const startYear = startUtc.getUTCFullYear();
+  const startMonth = startUtc.getUTCMonth() + 1;
+  const startDay = startUtc.getUTCDate();
+  const ramadanStartDateLabelBn = `${toBengaliDigits(startDay)} ${
+    BN_SHORT_MONTHS[startMonth - 1] || ''
+  } ${toBengaliDigits(startYear)}`;
+
+  const isCurrentlyRamadan = todayHijri.monthIndex === 8;
+  const diffDays = Math.round((ramadanStartUtcMs - todayUtcNoonMs) / 86400000);
+  const currentRamadanDay = isCurrentlyRamadan
+    ? Math.min(30, Math.max(1, Math.round((todayUtcNoonMs - ramadanStartUtcMs) / 86400000) + 1))
+    : null;
+  const daysUntilRamadan = isCurrentlyRamadan ? 0 : Math.max(1, diffDays);
+
+  return {
+    todayParts,
+    todayKey,
+    todayUtcNoonMs,
+    todayHijri,
+    ramadanStartUtcMs,
+    hijriYear,
+    isCurrentlyRamadan,
+    currentRamadanDay,
+    daysUntilRamadan,
+    ramadanStartDateLabelBn,
+  };
+}
+
+export function getRamadanStatusSummary(
+  now: Date = new Date(),
+  timeZone?: string,
+  hijriDayOffset = 0
+): RamadanStatusSummary {
+  const info = resolveRamadanWindow(now, timeZone, hijriDayOffset);
+  return {
+    hijriYear: info.hijriYear,
+    isCurrentlyRamadan: info.isCurrentlyRamadan,
+    currentRamadanDay: info.currentRamadanDay,
+    daysUntilRamadan: info.daysUntilRamadan,
+    expectedStartDateLabelBn: info.ramadanStartDateLabelBn,
+  };
+}
+
+export function generateDynamicRamadanSchedule(
+  city: CityLocation,
+  mazhab: MazhabType,
+  methodKey: CalculationMethodKey,
+  use24Hour = false,
+  now: Date = new Date(),
+  hijriDayOffset = 0
+): RamadanScheduleResult {
+  const coords = new Coordinates(city.lat, city.lng);
+  const params = getAdhanParams(methodKey, mazhab);
+  const tz = city.timeZone;
+
+  const {
+    todayKey,
+    todayHijri,
+    ramadanStartUtcMs,
+    hijriYear,
+    daysUntilRamadan,
+    ramadanStartDateLabelBn,
+  } = resolveRamadanWindow(now, tz, hijriDayOffset);
+
   const rows: RamadanDayRow[] = [];
   let currentRamadanDay: number | null = null;
 
@@ -433,6 +512,8 @@ export function generateDynamicRamadanSchedule(
     hijriYear,
     isCurrentlyRamadan: todayHijri.monthIndex === 8 || currentRamadanDay !== null,
     currentRamadanDay,
+    daysUntilRamadan,
+    ramadanStartDateLabelBn,
     rows,
   };
 }
