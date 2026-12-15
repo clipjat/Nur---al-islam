@@ -133,6 +133,10 @@ interface WaqtHeroTheme {
   orbFill: string;
   orbHalo: string;
   barFill: string;
+  barGradientClass: string;
+  countdownAuraClass: string;
+  tipCoreClass: string;
+  tipRingClass: string;
   activeSlotClass: string;
   moodLabelBn: string;
 }
@@ -147,6 +151,10 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
         orbFill: '#FDE68A',
         orbHalo: 'rgba(253, 230, 138, 0.36)',
         barFill: 'bg-amber-300',
+        barGradientClass: 'bg-gradient-to-r from-sky-300 via-amber-200 to-amber-400',
+        countdownAuraClass: 'bg-amber-300/20',
+        tipCoreClass: 'bg-amber-100 shadow-[0_0_12px_rgba(253,230,138,0.95)]',
+        tipRingClass: 'bg-amber-300/65',
         activeSlotClass: 'bg-amber-400/20 border-amber-300/70 text-white',
         moodLabelBn: 'ভোরের স্নিগ্ধ নীলাভ-সোনালি আভা',
       };
@@ -158,6 +166,10 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
         orbFill: '#FDE68A',
         orbHalo: 'rgba(253, 230, 138, 0.34)',
         barFill: 'bg-emerald-300',
+        barGradientClass: 'bg-gradient-to-r from-teal-300 via-emerald-300 to-amber-200',
+        countdownAuraClass: 'bg-emerald-300/20',
+        tipCoreClass: 'bg-emerald-100 shadow-[0_0_12px_rgba(110,231,183,0.95)]',
+        tipRingClass: 'bg-emerald-300/65',
         activeSlotClass: 'bg-emerald-400/25 border-emerald-200/70 text-white',
         moodLabelBn: 'প্রভাতের প্রশান্ত আলো',
       };
@@ -169,6 +181,10 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
         orbFill: '#FBBF24',
         orbHalo: 'rgba(251, 191, 36, 0.3)',
         barFill: 'bg-emerald-400',
+        barGradientClass: 'bg-gradient-to-r from-emerald-400 via-teal-200 to-amber-300',
+        countdownAuraClass: 'bg-emerald-400/20',
+        tipCoreClass: 'bg-amber-100 shadow-[0_0_12px_rgba(110,231,183,0.95)]',
+        tipRingClass: 'bg-emerald-300/65',
         activeSlotClass: 'bg-emerald-500/25 border-emerald-300/70 text-white',
         moodLabelBn: 'পান্না সবুজ ওয়াক্ত',
       };
@@ -180,6 +196,10 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
         orbFill: '#FDE047',
         orbHalo: 'rgba(253, 224, 71, 0.32)',
         barFill: 'bg-amber-400',
+        barGradientClass: 'bg-gradient-to-r from-emerald-300 via-amber-300 to-yellow-200',
+        countdownAuraClass: 'bg-amber-300/20',
+        tipCoreClass: 'bg-amber-100 shadow-[0_0_12px_rgba(253,224,71,0.95)]',
+        tipRingClass: 'bg-amber-300/65',
         activeSlotClass: 'bg-amber-400/20 border-amber-300/70 text-white',
         moodLabelBn: 'বিকেলের স্নিগ্ধ পান্না-সোনালি আভা',
       };
@@ -191,6 +211,10 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
         orbFill: '#FDBA74',
         orbHalo: 'rgba(253, 186, 116, 0.36)',
         barFill: 'bg-amber-400',
+        barGradientClass: 'bg-gradient-to-r from-amber-300 via-orange-300 to-rose-300',
+        countdownAuraClass: 'bg-orange-400/22',
+        tipCoreClass: 'bg-amber-100 shadow-[0_0_12px_rgba(253,186,116,0.95)]',
+        tipRingClass: 'bg-orange-300/65',
         activeSlotClass: 'bg-amber-500/25 border-amber-300/70 text-white',
         moodLabelBn: 'গোধূলি অ্যাম্বার আভা',
       };
@@ -204,6 +228,10 @@ function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): 
         orbFill: '#E0E7FF',
         orbHalo: 'rgba(165, 180, 252, 0.32)',
         barFill: 'bg-indigo-300',
+        barGradientClass: 'bg-gradient-to-r from-indigo-300 via-sky-200 to-teal-300',
+        countdownAuraClass: 'bg-indigo-300/22',
+        tipCoreClass: 'bg-sky-100 shadow-[0_0_12px_rgba(165,180,252,0.95)]',
+        tipRingClass: 'bg-indigo-300/65',
         activeSlotClass: 'bg-indigo-400/25 border-indigo-300/65 text-white',
         moodLabelBn: 'গভীর রাতের প্রশান্ত ইন্ডিগো',
       };
@@ -451,6 +479,9 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   const markerX = 160 + 120 * Math.cos(arcAngle);
   const markerY = 126 - 98 * Math.sin(arcAngle);
   const waqtTheme = getWaqtHeroTheme(schedule.currentPrayerId);
+  const waqtProgressPct = Math.min(100, Math.max(0, Math.round(schedule.arcProgress * 100)));
+  const minutesToNextPrayer = Math.max(0, (schedule.nextPrayerTime.getTime() - nowMs) / 60000);
+  const isNearNextPrayer = minutesToNextPrayer <= 12;
   const makruhStatus = React.useMemo(
     () => evaluateLiveMakruhStatus(schedule, now),
     [schedule, now]
@@ -713,12 +744,31 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                   </button>
                 </div>
 
-                <div>
-                  <p className="text-xs text-emerald-100/80 mb-1">
+                <div className="relative">
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute -inset-x-3 -bottom-2 top-3 rounded-full blur-2xl noor-countdown-aura ${
+                      isNearNextPrayer ? 'bg-amber-400/28' : waqtTheme.countdownAuraClass
+                    }`}
+                  />
+                  <p className="relative z-10 text-xs text-emerald-100/85 mb-1">
                     {schedule.nextPrayerNameBn} ওয়াক্ত শুরু হতে বাকি
+                    {isNearNextPrayer && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span className="text-amber-200 font-semibold">আসন্ন ওয়াক্ত</span>
+                      </>
+                    )}
                   </p>
-                  <p className="text-2xl sm:text-4xl font-bold tracking-tight text-white font-mono-nums tabular-nums">
-                    <LiveCountdownText targetTimeMs={schedule.nextPrayerTime.getTime()} />
+                  <p className="relative z-10 text-2xl sm:text-4xl font-bold tracking-tight text-white font-mono-nums tabular-nums">
+                    <LiveCountdownText
+                      targetTimeMs={schedule.nextPrayerTime.getTime()}
+                      className={
+                        isNearNextPrayer
+                          ? 'noor-countdown-pulse-urgent text-amber-100'
+                          : 'noor-countdown-pulse'
+                      }
+                    />
                   </p>
                 </div>
 
@@ -771,13 +821,47 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                   </p>
                 )}
 
-                {/* Progress Bar */}
+                {/* Animated Waqt Progress Bar */}
                 <div className="space-y-2 max-w-xl">
-                  <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${waqtTheme.barFill} transition-all duration-300`}
-                      style={{width: `${Math.round(schedule.arcProgress * 100)}%`}}
-                    />
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-100/80 tabular-nums">
+                    <span>ওয়াক্তের অগ্রগতি · {schedule.currentPrayerNameBn}</span>
+                    <span className="font-semibold text-white/95">
+                      {toBengaliDigits(waqtProgressPct)}% অতিবাহিত
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="বর্তমান ওয়াক্তের অগ্রগতি"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={waqtProgressPct}
+                    className="relative h-2.5 w-full rounded-full bg-black/25 border border-white/10 overflow-visible"
+                  >
+                    <div className="h-full w-full rounded-full overflow-hidden">
+                      <div
+                        className={`relative h-full rounded-full ${waqtTheme.barGradientClass} noor-waqt-bar-gradient transition-all duration-500 overflow-hidden`}
+                        style={{width: `${waqtProgressPct}%`}}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/75 to-transparent noor-waqt-bar-sweep"
+                        />
+                      </div>
+                    </div>
+                    {waqtProgressPct > 2 && waqtProgressPct < 99 && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 -translate-y-1/2 transition-all duration-500"
+                        style={{left: `${waqtProgressPct}%`}}
+                      >
+                        <span
+                          className={`absolute left-1/2 top-1/2 w-5 h-5 rounded-full ${waqtTheme.tipRingClass} noor-waqt-tip-pulse`}
+                        />
+                        <span
+                          className={`relative block -translate-x-1/2 w-3 h-3 rounded-full ${waqtTheme.tipCoreClass}`}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100/85 tabular-nums">
                     <span className="inline-flex items-center gap-1.5">

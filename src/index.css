@@ -316,6 +316,99 @@
   animation: noorStarTwinkle 3.8s ease-in-out infinite;
 }
 
+@keyframes noorCountdownPulse {
+  0%, 100% {
+    opacity: 0.94;
+    transform: scale(1);
+    text-shadow: 0 2px 14px rgba(253, 230, 138, 0.22);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.018);
+    text-shadow: 0 2px 24px rgba(253, 230, 138, 0.48);
+  }
+}
+
+@keyframes noorCountdownAura {
+  0%, 100% {
+    opacity: 0.34;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes noorWaqtGradientFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes noorWaqtBarSweep {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  80% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(260%);
+    opacity: 0;
+  }
+}
+
+@keyframes noorWaqtTipPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  50% {
+    opacity: 0.16;
+    transform: translate(-50%, -50%) scale(1.85);
+  }
+}
+
+.noor-countdown-pulse {
+  display: inline-block;
+  transform-origin: left center;
+  animation: noorCountdownPulse 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.noor-countdown-pulse-urgent {
+  display: inline-block;
+  transform-origin: left center;
+  animation: noorCountdownPulse 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.noor-countdown-aura {
+  animation: noorCountdownAura 3.2s ease-in-out infinite;
+}
+
+.noor-waqt-bar-gradient {
+  background-size: 220% 100%;
+  animation: noorWaqtGradientFlow 5.5s ease-in-out infinite;
+}
+
+.noor-waqt-bar-sweep {
+  animation: noorWaqtBarSweep 2.8s cubic-bezier(0.25, 0.8, 0.25, 1) infinite;
+}
+
+.noor-waqt-tip-pulse {
+  animation: noorWaqtTipPulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 .noor-tactile-press {
   transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, background-color 180ms ease;
 }
