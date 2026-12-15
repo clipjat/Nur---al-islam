@@ -166,7 +166,13 @@ import {
   listCustomAlarmSounds,
   saveCustomAlarmSound,
 } from './utils/alarmAudioStore';
-import {formatShortGregorianBn, getDatePartsInTimeZone, toBengaliDigits} from './utils/bengali';
+import {
+  HIJRI_OFFSET_UPDATED_EVENT,
+  formatShortGregorianBn,
+  getDatePartsInTimeZone,
+  loadHijriDayOffset,
+  toBengaliDigits,
+} from './utils/bengali';
 import {reverseGeocodeArea} from './utils/locationSearch';
 import {
   FARD_PRAYER_NAMES_BN,
@@ -178,10 +184,15 @@ import {
 } from './utils/prayerAlarm';
 import {
   checkAndTriggerWebDailyReminder,
+  isNativeNotificationPluginAvailable,
   loadDailyReminderConfig,
   registerNativeNotificationTapListener,
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
+import {
+  sendTestNativePrayerAlarmNotification,
+  syncNativePrayerAndRamadanAlarms,
+} from './utils/prayerNotifications';
 import {
   checkAndTriggerWebJumuahReminder,
   loadJumuahReminderConfig,
@@ -250,6 +261,7 @@ const DEFAULT_PREFS: UserPreferences = {
   use24Hour: false,
   widgets: {
     showPrayerArc: true,
+    showMiniCalendar: true,
     showSpecialAmal: true,
     showDuaOfTheDay: true,
     showAdFreeSupport: true,
@@ -813,10 +825,13 @@ export default function App() {
               ? `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন। ${mergedDailyNote}`
               : `${state.cityNameBn} — নামাজের জন্য প্রস্তুত হোন।`;
 
-            void playPrayerAlarmSound(soundType);
+            const isNativePlatform = isNativeNotificationPluginAvailable();
+            if (!isNativePlatform || !state.alarmConfig.browserNotifications || soundType.startsWith('custom:')) {
+              void playPrayerAlarmSound(soundType);
+            }
             setActiveAlarmBanner({title, message});
 
-            if (state.alarmConfig.browserNotifications) {
+            if (state.alarmConfig.browserNotifications && !isNativePlatform) {
               showBrowserPrayerNotification(title, message);
             }
           }
@@ -855,10 +870,13 @@ export default function App() {
                 ? `${state.cityNameBn} — সাহরী সম্পন্ন করে রোজার নিয়ত করুন।`
                 : `${state.cityNameBn} — ইফতারের জন্য প্রস্তুত হোন ও দোয়া পড়ুন।`;
 
-            void playPrayerAlarmSound(cfg.soundType);
+            const isNativePlatform = isNativeNotificationPluginAvailable();
+            if (!isNativePlatform || !state.ramadanAlarmConfig.browserNotifications || cfg.soundType.startsWith('custom:')) {
+              void playPrayerAlarmSound(cfg.soundType);
+            }
             setActiveAlarmBanner({title, message});
 
-            if (state.ramadanAlarmConfig.browserNotifications) {
+            if (state.ramadanAlarmConfig.browserNotifications && !isNativePlatform) {
               showBrowserPrayerNotification(title, message);
             }
           }
@@ -882,6 +900,14 @@ export default function App() {
         alarmConfig: prefs.alarmConfig,
         ramadanAlarmConfig: prefs.ramadanAlarmConfig,
       };
+      void syncNativePrayerAndRamadanAlarms({
+        city: currentCity,
+        mazhab: prefs.mazhab,
+        method: prefs.method,
+        use24Hour: prefs.use24Hour,
+        alarmConfig: prefs.alarmConfig,
+        ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+      });
       const cfg = loadDailyReminderConfig();
       if (cfg.enabled) {
         void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone, smartContext);
@@ -992,7 +1018,18 @@ export default function App() {
   ]);
 
   // Keep Android Home-Screen Widget & Status Bar Prayer Time synchronized
-  const widgetSyncMinuteKey = `${currentCity.id}-${prefs.mazhab}-${prefs.method}-${prefs.use24Hour}-${statusBarPrayerEnabled}-${schedule.currentPrayerId}-${schedule.nextPrayerTime.getTime()}`;
+  const [hijriOffsetVersion, setHijriOffsetVersion] = useState(() => loadHijriDayOffset());
+  useEffect(() => {
+    const onHijriChanged = () => setHijriOffsetVersion(loadHijriDayOffset());
+    window.addEventListener(HIJRI_OFFSET_UPDATED_EVENT, onHijriChanged);
+    window.addEventListener('storage', onHijriChanged);
+    return () => {
+      window.removeEventListener(HIJRI_OFFSET_UPDATED_EVENT, onHijriChanged);
+      window.removeEventListener('storage', onHijriChanged);
+    };
+  }, []);
+
+  const widgetSyncMinuteKey = `${currentCity.id}-${prefs.mazhab}-${prefs.method}-${prefs.use24Hour}-${statusBarPrayerEnabled}-${schedule.currentPrayerId}-${schedule.nextPrayerTime.getTime()}-${hijriOffsetVersion}`;
   useEffect(() => {
     const payload = buildPrayerWidgetPayload(
       currentCity,
@@ -1025,7 +1062,14 @@ export default function App() {
     const message = `${currentCity.nameBn} · এলার্ম সিস্টেম সঠিকভাবে কাজ করছে`;
     void playPrayerAlarmSound(prefs.alarmConfig.soundType);
     setActiveAlarmBanner({title, message});
-    if (prefs.alarmConfig.browserNotifications) {
+    if (isNativeNotificationPluginAvailable()) {
+      void sendTestNativePrayerAlarmNotification({
+        title,
+        body: message,
+        soundType: 'silent',
+        targetTab: 'prayers',
+      });
+    } else if (prefs.alarmConfig.browserNotifications) {
       showBrowserPrayerNotification(title, message);
     }
   }, [currentCity.nameBn, prefs.alarmConfig.soundType, prefs.alarmConfig.browserNotifications]);
@@ -1042,7 +1086,14 @@ export default function App() {
           : `${currentCity.nameBn} · ইফতারের স্বতন্ত্র এলার্ম সঠিকভাবে কাজ করছে`;
       void playPrayerAlarmSound(cfg.soundType);
       setActiveAlarmBanner({title, message});
-      if (prefs.ramadanAlarmConfig.browserNotifications) {
+      if (isNativeNotificationPluginAvailable()) {
+        void sendTestNativePrayerAlarmNotification({
+          title,
+          body: message,
+          soundType: 'silent',
+          targetTab: 'ramadan',
+        });
+      } else if (prefs.ramadanAlarmConfig.browserNotifications) {
         showBrowserPrayerNotification(title, message);
       }
     },
@@ -1161,6 +1212,9 @@ export default function App() {
     }
     window.dispatchEvent(new Event(TASBIH_HISTORY_EVENT));
     window.dispatchEvent(new Event(QURAN_RESUME_EVENT));
+    window.dispatchEvent(
+      new CustomEvent(HIJRI_OFFSET_UPDATED_EVENT, {detail: loadHijriDayOffset()})
+    );
     window.dispatchEvent(new Event('storage'));
   }, []);
 

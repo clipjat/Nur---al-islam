@@ -1,7 +1,12 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowRight, Loader2} from 'lucide-react';
 import {CityLocation, ComputedPrayerSchedule} from '../types/islamic';
-import {formatShortTimeBn, getHijriDateBn} from '../utils/bengali';
+import {
+  HIJRI_OFFSET_UPDATED_EVENT,
+  formatShortTimeBn,
+  getHijriDateBn,
+  loadHijriDayOffset,
+} from '../utils/bengali';
 
 interface AppLaunchSplashProps {
   city: CityLocation;
@@ -18,9 +23,21 @@ export const AppLaunchSplash: React.FC<AppLaunchSplashProps> = React.memo(
     const [isAssetsReady, setIsAssetsReady] = useState(false);
     const [isEntering, setIsEntering] = useState(false);
 
+    const [hijriOffset, setHijriOffset] = useState<number>(() => loadHijriDayOffset());
+
     const onEnterRef = useRef(onEnter);
     onEnterRef.current = onEnter;
     const enteredRef = useRef(false);
+
+    useEffect(() => {
+      const syncOffset = () => setHijriOffset(loadHijriDayOffset());
+      window.addEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+      window.addEventListener('storage', syncOffset);
+      return () => {
+        window.removeEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+        window.removeEventListener('storage', syncOffset);
+      };
+    }, []);
 
     // Explicit minimum loading time + fonts/document readiness check to prevent white flash
     useEffect(() => {
@@ -68,8 +85,8 @@ export const AppLaunchSplash: React.FC<AppLaunchSplashProps> = React.memo(
     };
 
     const hijriFormatted = useMemo(
-      () => getHijriDateBn(new Date(), city.timeZone).formatted,
-      [city.timeZone]
+      () => getHijriDateBn(new Date(), city.timeZone, hijriOffset).formatted,
+      [city.timeZone, hijriOffset]
     );
     const nextPrayerTimeMs = schedule.nextPrayerTime.getTime();
     const nextTimeStr = useMemo(

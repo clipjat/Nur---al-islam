@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Calendar,
   CalendarDays,
@@ -10,10 +10,13 @@ import {
 } from 'lucide-react';
 import {CityLocation} from '../types/islamic';
 import {
+  HIJRI_OFFSET_UPDATED_EVENT,
   formatGregorianDateBn,
   getBengaliCalendarDate,
   getDatePartsInTimeZone,
   getHijriDateBn,
+  loadHijriDayOffset,
+  saveHijriDayOffset,
   toBengaliDigits,
 } from '../utils/bengali';
 
@@ -121,8 +124,27 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
   const [converterDateStr, setConverterDateStr] = useState(() =>
     formatDateInputValue(todayParts.year, todayParts.month, todayParts.day)
   );
+  const [hijriOffset, setHijriOffset] = useState<number>(() => loadHijriDayOffset());
 
-  const todayHijri = useMemo(() => getHijriDateBn(now, city.timeZone), [now, city.timeZone]);
+  useEffect(() => {
+    const syncOffset = () => setHijriOffset(loadHijriDayOffset());
+    window.addEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+    window.addEventListener('storage', syncOffset);
+    return () => {
+      window.removeEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+      window.removeEventListener('storage', syncOffset);
+    };
+  }, []);
+
+  const adjustHijriOffset = (delta: number) => {
+    const next = saveHijriDayOffset(hijriOffset + delta);
+    setHijriOffset(next);
+  };
+
+  const todayHijri = useMemo(
+    () => getHijriDateBn(now, city.timeZone, hijriOffset),
+    [now, city.timeZone, hijriOffset]
+  );
   const todayBangla = useMemo(() => getBengaliCalendarDate(now, city.timeZone), [now, city.timeZone]);
 
   const monthCells = useMemo(() => {
@@ -149,7 +171,7 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
     for (let d = 1; d <= daysInMonth; d += 1) {
       const dateObj = new Date(Date.UTC(viewYear, viewMonth - 1, d, 12, 0, 0));
       const weekday = dateObj.getUTCDay();
-      const hijri = getHijriDateBn(dateObj, 'UTC');
+      const hijri = getHijriDateBn(dateObj, 'UTC', hijriOffset);
       const bangla = getBengaliCalendarDate(dateObj, 'UTC');
       const specialEvent = ISLAMIC_EVENTS.find(
         (evt) => evt.monthIndex === hijri.monthIndex && evt.day === hijri.day
@@ -175,7 +197,7 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
     }
 
     return cells;
-  }, [viewYear, viewMonth, todayParts.year, todayParts.month, todayParts.day]);
+  }, [viewYear, viewMonth, todayParts.year, todayParts.month, todayParts.day, hijriOffset]);
 
   const monthHijriSpan = useMemo(() => {
     const dayCells = monthCells.filter((c): c is NonNullable<typeof c> => c !== null);
@@ -209,7 +231,7 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
 
     for (let offset = 0; offset <= 360; offset += 1) {
       const targetDate = new Date(baseUtc + offset * 86400000);
-      const hijri = getHijriDateBn(targetDate, 'UTC');
+      const hijri = getHijriDateBn(targetDate, 'UTC', hijriOffset);
       const match = ISLAMIC_EVENTS.find(
         (evt) => evt.monthIndex === hijri.monthIndex && evt.day === hijri.day
       );
@@ -229,7 +251,7 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
     }
 
     return items;
-  }, [todayParts.year, todayParts.month, todayParts.day]);
+  }, [todayParts.year, todayParts.month, todayParts.day, hijriOffset]);
 
   const convertedDateInfo = useMemo(() => {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(converterDateStr);
@@ -241,10 +263,10 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
     if (Number.isNaN(target.getTime())) return null;
     return {
       gregorian: formatGregorianDateBn(target, 'UTC'),
-      hijri: getHijriDateBn(target, 'UTC'),
+      hijri: getHijriDateBn(target, 'UTC', hijriOffset),
       bangla: getBengaliCalendarDate(target, 'UTC'),
     };
-  }, [converterDateStr]);
+  }, [converterDateStr, hijriOffset]);
 
   const goPrevMonth = () => {
     if (viewMonth === 1) {
@@ -289,14 +311,42 @@ export const IslamicCalendarView: React.FC<IslamicCalendarViewProps> = ({now, ci
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={goToday}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-          >
-            <Calendar className="w-4 h-4" />
-            <span>আজকের তারিখে ফিরুন</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] p-1">
+              <button
+                type="button"
+                onClick={() => adjustHijriOffset(-1)}
+                disabled={hijriOffset <= -2}
+                className="min-h-[34px] px-2.5 rounded-lg text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-white dark:hover:bg-[#121C19] disabled:opacity-40"
+                title="হিজরি তারিখ ১ দিন কমান"
+              >
+                -১ দিন
+              </button>
+              <span className="px-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                {hijriOffset === 0
+                  ? 'হিজরি সঠিক'
+                  : `${hijriOffset > 0 ? '+' : ''}${toBengaliDigits(hijriOffset)} দিন`}
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustHijriOffset(1)}
+                disabled={hijriOffset >= 2}
+                className="min-h-[34px] px-2.5 rounded-lg text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-white dark:hover:bg-[#121C19] disabled:opacity-40"
+                title="হিজরি তারিখ ১ দিন বাড়ান"
+              >
+                +১ দিন
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={goToday}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>আজকের তারিখে ফিরুন</span>
+            </button>
+          </div>
         </div>
       </section>
 

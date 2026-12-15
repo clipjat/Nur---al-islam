@@ -646,6 +646,7 @@ const ALLOWED_TAP_TABS = new Set<AppTab>([
   'adhkar',
   'dashboard',
   'prayers',
+  'ramadan',
   'kids',
 ]);
 

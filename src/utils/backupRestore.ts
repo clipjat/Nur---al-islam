@@ -36,6 +36,8 @@ export const BACKUP_LOCAL_STORAGE_KEYS = [
   'noor_kids_quiz_leaderboard_v1',
   'noor_kids_profiles_board_v1',
   'noor_kids_profile_snapshots_v1',
+  'noor_hijri_day_offset_v1',
+  'noor_dua_of_the_day_v1',
 ] as const;
 
 export interface NoorBackupPayload {

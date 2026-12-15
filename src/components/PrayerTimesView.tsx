@@ -43,7 +43,15 @@ import {
   evaluateLiveMakruhStatus,
   getNextSevenDaysSchedule,
 } from '../utils/prayerTimes';
-import {getDateKeyForTimeZone} from '../utils/dailyAmalReminder';
+import {
+  getDateKeyForTimeZone,
+  getReminderPermissionStatus,
+  requestDailyReminderPermission,
+} from '../utils/dailyAmalReminder';
+import {
+  isNativePrayerAlarmSupported,
+  togglePrayerOrRamadanNotificationsWithPermission,
+} from '../utils/prayerNotifications';
 import {LiveCountdownText} from './LiveCountdownText';
 
 interface PrayerTimesViewProps {
@@ -99,6 +107,7 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [widgetNotice, setWidgetNotice] = useState<string | null>(null);
+  const [alarmPermNotice, setAlarmPermNotice] = useState<string | null>(null);
   const [isPinningWidget, setIsPinningWidget] = useState(false);
   const todayDateKey = getDateKeyForTimeZone(now, city.timeZone);
   const nextSevenDays = useMemo(
@@ -107,6 +116,30 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
     [city, todayDateKey, mazhab, method]
   );
   const isNativeAndroid = isNativePrayerWidgetSupported();
+  const isNativeAlarm = isNativePrayerAlarmSupported();
+
+  const ensureNativeAlarmPermissionOnEnable = async () => {
+    const perm = await getReminderPermissionStatus();
+    if (perm === 'prompt') {
+      const nextPerm = await requestDailyReminderPermission();
+      if (nextPerm === 'granted') {
+        onUpdateAlarmConfig((prev) => ({...prev, browserNotifications: true}));
+        setAlarmPermNotice(
+          isNativeAlarm
+            ? '৫ ওয়াক্ত নামাজের ব্যাকগ্রাউন্ড এলার্ম শিডিউল হয়েছে (অ্যাপ বন্ধ থাকলেও বাজবে)।'
+            : 'নোটিফিকেশন অনুমতি চালু হয়েছে।'
+        );
+      } else {
+        setAlarmPermNotice(
+          'অ্যাপ বন্ধ থাকলে নামাজের এলার্ম ও আজান শুনতে নোটিফিকেশন অনুমতি দিন।'
+        );
+      }
+    } else if (perm === 'denied') {
+      setAlarmPermNotice(
+        'নোটিফিকেশন অনুমতি বন্ধ আছে — অ্যাপ বন্ধ থাকলে এলার্ম পেতে ফোনের সেটিংস থেকে অনুমতি দিন।'
+      );
+    }
+  };
 
   const handleToggleStatusBar = async () => {
     const nextVal = !statusBarPrayerEnabled;
@@ -269,7 +302,10 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
                     {isFardPrayer && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          if (!alarmConfig.prayers[fardKey]) {
+                            void ensureNativeAlarmPermissionOnEnable();
+                          }
                           onUpdateAlarmConfig((prev) => ({
                             ...prev,
                             enabled: true,
@@ -277,8 +313,8 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
                               ...prev.prayers,
                               [fardKey]: !prev.prayers[fardKey],
                             },
-                          }))
-                        }
+                          }));
+                        }}
                         className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
                           alarmOn
                             ? isActive
@@ -450,9 +486,13 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
             </button>
             <button
               type="button"
-              onClick={() =>
-                onUpdateAlarmConfig((prev) => ({...prev, enabled: !prev.enabled}))
-              }
+              onClick={() => {
+                const nextEnabled = !alarmConfig.enabled;
+                if (nextEnabled) {
+                  void ensureNativeAlarmPermissionOnEnable();
+                }
+                onUpdateAlarmConfig((prev) => ({...prev, enabled: nextEnabled}));
+              }}
               className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors ${
                 alarmConfig.enabled
                   ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
@@ -463,6 +503,13 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
             </button>
           </div>
         </div>
+
+        {(alarmPermNotice || (isNativeAlarm && alarmConfig.enabled)) && (
+          <p className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900/60 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+            {alarmPermNotice ||
+              'অ্যান্ড্রয়েড অ্যাপে নামাজের এলার্ম আগামী ৭ দিনের জন্য শিডিউল থাকে — অ্যাপ সম্পূর্ণ বন্ধ থাকলেও নির্ধারিত সময়ে আজান/এলার্ম নোটিফিকেশন বাজবে।'}
+          </p>
+        )}
 
         {/* Global Default Alarm Controls */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -515,20 +562,30 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
 
           <div>
             <label className="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1.5">
-              ব্রাউজার নোটিফিকেশন
+              সিস্টেম / ব্রাউজার নোটিফিকেশন
             </label>
             <button
               type="button"
               onClick={async () => {
-                if (typeof window !== 'undefined' && 'Notification' in window) {
-                  if (Notification.permission === 'default') {
-                    await Notification.requestPermission();
-                  }
-                  onUpdateAlarmConfig((prev) => ({
-                    ...prev,
-                    browserNotifications:
-                      Notification.permission === 'granted' ? !prev.browserNotifications : false,
-                  }));
+                setAlarmPermNotice(null);
+                const {permission, nextEnabled} =
+                  await togglePrayerOrRamadanNotificationsWithPermission(
+                    alarmConfig.browserNotifications
+                  );
+                onUpdateAlarmConfig((prev) => ({
+                  ...prev,
+                  browserNotifications: nextEnabled,
+                }));
+                if (!nextEnabled && permission !== 'granted' && !alarmConfig.browserNotifications) {
+                  setAlarmPermNotice(
+                    permission === 'unsupported'
+                      ? 'এই ব্রাউজারে সিস্টেম নোটিফিকেশন সমর্থিত নয়।'
+                      : 'নোটিফিকেশন অনুমতি দেওয়া হয়নি — ফোনের/ব্রাউজারের সেটিংস থেকে চালু করুন।'
+                  );
+                } else if (nextEnabled && isNativeAlarm) {
+                  setAlarmPermNotice(
+                    'অ্যান্ড্রয়েড ব্যাকগ্রাউন্ড নামাজ এলার্ম ও নোটিফিকেশন সক্রিয় হয়েছে!'
+                  );
                 }
               }}
               className={`w-full min-h-[42px] rounded-xl border px-3 text-xs font-medium transition-colors ${
@@ -538,8 +595,8 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
               }`}
             >
               {alarmConfig.browserNotifications
-                ? 'ব্রাউজার নোটিফিকেশন চালু'
-                : 'ব্রাউজার নোটিফিকেশন চালু করুন'}
+                ? 'এলার্ম নোটিফিকেশন চালু'
+                : 'এলার্ম নোটিফিকেশন চালু করুন'}
             </button>
           </div>
         </div>

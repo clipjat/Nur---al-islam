@@ -175,6 +175,7 @@ export interface TasbihDayLog {
 
 export interface DashboardWidgetsConfig {
   showPrayerArc: boolean;
+  showMiniCalendar?: boolean;
   showSpecialAmal: boolean;
   showDuaOfTheDay: boolean;
   showAdFreeSupport: boolean;

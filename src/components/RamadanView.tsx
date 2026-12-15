@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Bell,
   BellOff,
@@ -21,8 +21,23 @@ import {
   RamadanEventAlarmSetting,
   RamadanEventKey,
 } from '../types/islamic';
-import {formatShortTimeBn, toBengaliDigits} from '../utils/bengali';
-import {generateRamadanSchedule} from '../utils/prayerTimes';
+import {
+  HIJRI_OFFSET_UPDATED_EVENT,
+  formatShortTimeBn,
+  getDatePartsInTimeZone,
+  loadHijriDayOffset,
+  saveHijriDayOffset,
+  toBengaliDigits,
+} from '../utils/bengali';
+import {
+  getReminderPermissionStatus,
+  requestDailyReminderPermission,
+} from '../utils/dailyAmalReminder';
+import {
+  isNativePrayerAlarmSupported,
+  togglePrayerOrRamadanNotificationsWithPermission,
+} from '../utils/prayerNotifications';
+import {generateDynamicRamadanSchedule} from '../utils/prayerTimes';
 import {LiveCountdownText} from './LiveCountdownText';
 
 interface RamadanViewProps {
@@ -56,7 +71,7 @@ const LEAD_MINUTES_OPTIONS: {
 ];
 
 export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
-  now: _now,
+  now,
   city,
   mazhab,
   method,
@@ -70,6 +85,8 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
   onTestRamadanAlarm,
 }) => {
   const [ashraFilter, setAshraFilter] = useState<'সব' | 'রহমত' | 'মাগফিরাত' | 'নাজাত'>('সব');
+  const [notifNotice, setNotifNotice] = useState<string | null>(null);
+  const [hijriOffset, setHijriOffset] = useState<number>(() => loadHijriDayOffset());
   const [fastedDays, setFastedDays] = useState<number[]>(() => {
     try {
       const saved = localStorage.getItem('noor_ramadan_fasts');
@@ -79,10 +96,34 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
     }
   });
 
-  const rows = useMemo(
-    () => generateRamadanSchedule(city, mazhab, method, use24Hour),
-    [city, mazhab, method, use24Hour]
+  useEffect(() => {
+    const syncOffset = () => setHijriOffset(loadHijriDayOffset());
+    window.addEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+    window.addEventListener('storage', syncOffset);
+    return () => {
+      window.removeEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+      window.removeEventListener('storage', syncOffset);
+    };
+  }, []);
+
+  const todayParts = getDatePartsInTimeZone(now, city.timeZone);
+  const todayDateKey = `${todayParts.year}-${todayParts.month}-${todayParts.day}`;
+  const isNativeAlarm = isNativePrayerAlarmSupported();
+
+  const ramadanSchedule = useMemo(
+    () =>
+      generateDynamicRamadanSchedule(
+        city,
+        mazhab,
+        method,
+        use24Hour,
+        now,
+        hijriOffset
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [city, mazhab, method, use24Hour, todayDateKey, hijriOffset]
   );
+  const rows = ramadanSchedule.rows;
   const filteredRows =
     ashraFilter === 'সব' ? rows : rows.filter((r) => r.ashra === ashraFilter);
 
@@ -101,10 +142,36 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
     todaySchedule.iftar.getTime() - ramadanAlarmConfig.iftar.minutesBefore * 60000
   );
 
+  const ensureAlarmPermissionOnEnable = async () => {
+    const perm = await getReminderPermissionStatus();
+    if (perm === 'prompt') {
+      const nextPerm = await requestDailyReminderPermission();
+      if (nextPerm === 'granted') {
+        onUpdateRamadanAlarmConfig((prev) => ({...prev, browserNotifications: true}));
+        setNotifNotice(
+          isNativeAlarm
+            ? 'সাহরী ও ইফতারের ব্যাকগ্রাউন্ড এলার্ম শিডিউল করা হয়েছে (অ্যাপ বন্ধ থাকলেও বাজবে)।'
+            : 'নোটিফিকেশন অনুমতি সক্রিয় হয়েছে।'
+        );
+      } else {
+        setNotifNotice(
+          'অ্যাপ বন্ধ থাকলেও সাহরী-ইফতারের এলার্ম পেতে ফোনের/ব্রাউজারের নোটিফিকেশন অনুমতি দিন।'
+        );
+      }
+    } else if (perm === 'denied') {
+      setNotifNotice(
+        'নোটিফিকেশন অনুমতি বন্ধ আছে — অ্যাপ বন্ধ থাকলে এলার্ম পেতে সিস্টেম সেটিংস থেকে অনুমতি দিন।'
+      );
+    }
+  };
+
   const updateEventSetting = (
     key: RamadanEventKey,
     patch: Partial<RamadanEventAlarmSetting>
   ) => {
+    if (patch.enabled === true) {
+      void ensureAlarmPermissionOnEnable();
+    }
     onUpdateRamadanAlarmConfig((prev) => ({
       ...prev,
       enabled: patch.enabled === true ? true : prev.enabled,
@@ -116,15 +183,23 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
   };
 
   const handleToggleBrowserNotifications = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission === 'default') {
-      await Notification.requestPermission();
-    }
+    setNotifNotice(null);
+    const {permission, nextEnabled} = await togglePrayerOrRamadanNotificationsWithPermission(
+      ramadanAlarmConfig.browserNotifications
+    );
     onUpdateRamadanAlarmConfig((prev) => ({
       ...prev,
-      browserNotifications:
-        Notification.permission === 'granted' ? !prev.browserNotifications : false,
+      browserNotifications: nextEnabled,
     }));
+    if (!nextEnabled && permission !== 'granted' && !ramadanAlarmConfig.browserNotifications) {
+      setNotifNotice(
+        permission === 'unsupported'
+          ? 'এই ব্রাউজারে সিস্টেম নোটিফিকেশন সমর্থিত নয়।'
+          : 'নোটিফিকেশন অনুমতি দেওয়া হয়নি; সিস্টেম সেটিংস থেকে চালু করুন।'
+      );
+    } else if (nextEnabled && isNativeAlarm) {
+      setNotifNotice('সাহরী ও ইফতারের ব্যাকগ্রাউন্ড এলার্ম নোটিফিকেশন সক্রিয় হয়েছে।');
+    }
   };
 
   return (
@@ -256,9 +331,11 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
 
             <button
               type="button"
-              onClick={() =>
-                onUpdateRamadanAlarmConfig((prev) => ({...prev, enabled: !prev.enabled}))
-              }
+              onClick={() => {
+                const nextVal = !ramadanAlarmConfig.enabled;
+                if (nextVal) void ensureAlarmPermissionOnEnable();
+                onUpdateRamadanAlarmConfig((prev) => ({...prev, enabled: nextVal}));
+              }}
               className={`min-h-[38px] px-4 rounded-xl text-xs font-semibold transition-colors ${
                 ramadanAlarmConfig.enabled
                   ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
@@ -269,6 +346,13 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
             </button>
           </div>
         </div>
+
+        {(notifNotice || (isNativeAlarm && ramadanAlarmConfig.enabled)) && (
+          <p className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900/60 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+            {notifNotice ||
+              'অ্যান্ড্রয়েড অ্যাপে সাহরী ও ইফতারের এলার্ম স্বয়ংক্রিয়ভাবে শিডিউল করা থাকে — অ্যাপ বন্ধ থাকলেও সময়মতো এলার্ম ও নোটিফিকেশন পৌঁছাবে।'}
+          </p>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Sehri Independent Alarm Card */}
@@ -480,27 +564,50 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
         <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-emerald-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
-              ৩০ দিনের পূর্ণাঙ্গ ক্যালেন্ডার (১৪৪৮ হিজরি)
+              ৩০ দিনের পূর্ণাঙ্গ ক্যালেন্ডার ({toBengaliDigits(ramadanSchedule.hijriYear)} হিজরি)
             </h2>
             <p className="text-xs text-stone-500 dark:text-stone-400 tabular-nums mt-0.5">
-              সম্পন্ন রোজা: {toBengaliDigits(fastedDays.length)} / ৩০
+              সম্পন্ন রোজা: {toBengaliDigits(fastedDays.length)} / ৩০ · চাঁদ দেখা সমন্বয়:{' '}
+              {hijriOffset === 0
+                ? 'সঠিক'
+                : `${hijriOffset > 0 ? '+' : ''}${toBengaliDigits(hijriOffset)} দিন`}
             </p>
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815]">
-            {(['সব', 'রহমত', 'মাগফিরাত', 'নাজাত'] as const).map((tab) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815]">
               <button
-                key={tab}
                 type="button"
-                onClick={() => setAshraFilter(tab)}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                  ashraFilter === tab
-                    ? 'bg-white dark:bg-emerald-700 text-stone-900 dark:text-white shadow-sm'
-                    : 'text-stone-600 dark:text-stone-400'
-                }`}
+                onClick={() => setHijriOffset(saveHijriDayOffset(hijriOffset - 1))}
+                disabled={hijriOffset <= -2}
+                className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-white dark:hover:bg-[#121C19] disabled:opacity-40"
               >
-                {tab === 'সব' ? '৩০ দিন' : `${tab} (১০ দিন)`}
+                -১ দিন
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setHijriOffset(saveHijriDayOffset(hijriOffset + 1))}
+                disabled={hijriOffset >= 2}
+                className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-white dark:hover:bg-[#121C19] disabled:opacity-40"
+              >
+                +১ দিন
+              </button>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815]">
+              {(['সব', 'রহমত', 'মাগফিরাত', 'নাজাত'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setAshraFilter(tab)}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                    ashraFilter === tab
+                      ? 'bg-white dark:bg-emerald-700 text-stone-900 dark:text-white shadow-sm'
+                      : 'text-stone-600 dark:text-stone-400'
+                  }`}
+                >
+                  {tab === 'সব' ? '৩০ দিন' : `${tab} (১০ দিন)`}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -524,13 +631,15 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
                   <tr
                     key={row.ramadanDay}
                     className={
-                      isFasted
-                        ? 'bg-emerald-50/50 dark:bg-emerald-950/30'
-                        : 'hover:bg-stone-50/60 dark:hover:bg-emerald-950/20'
+                      row.isToday
+                        ? 'bg-amber-50/75 dark:bg-amber-950/30 font-medium'
+                        : isFasted
+                          ? 'bg-emerald-50/50 dark:bg-emerald-950/30'
+                          : 'hover:bg-stone-50/60 dark:hover:bg-emerald-950/20'
                     }
                   >
                     <td className="py-3 px-4 font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
-                      {toBengaliDigits(row.ramadanDay)} রমজান
+                      {toBengaliDigits(row.ramadanDay)} রমজান{row.isToday ? ' · আজ' : ''}
                     </td>
                     <td className="py-3 px-4 text-xs text-stone-600 dark:text-stone-400 whitespace-nowrap">
                       {row.ashra}

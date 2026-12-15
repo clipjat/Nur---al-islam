@@ -40,7 +40,14 @@ import {
   loadSmartNotificationConfig,
   saveSmartNotificationConfig,
 } from '../utils/smartNotifications';
-import {setNativeBannerSuppressedForModal} from '../services/adMobService';
+import {
+  ADS_ANALYTICS_UPDATED_EVENT,
+  AdConsentDiagnostics,
+  getAdConsentDiagnostics,
+  isNativeAdMobAvailable,
+  openAdPrivacyOptionsForm,
+  setNativeBannerSuppressedForModal,
+} from '../services/adMobService';
 import {AdminAdSettings} from './AdminAdSettings';
 
 interface PersonalizationModalProps {
@@ -57,6 +64,7 @@ interface PersonalizationModalProps {
 
 const WIDGET_LABELS: {key: keyof DashboardWidgetsConfig; label: string}[] = [
   {key: 'showPrayerArc', label: 'নামাজের সময় ও লাইভ কাউন্টডাউন কার্ড'},
+  {key: 'showMiniCalendar', label: 'হিজরি ও বাংলা মিনি ক্যালেন্ডার উইজেট'},
   {key: 'showSpecialAmal', label: 'জুমুআ / সূরা কাহফ বিশেষ আমল কার্ড'},
   {key: 'showDuaOfTheDay', label: 'আজকের দোয়া ও দৈনিক আমল নোটিফিকেশন'},
   {key: 'showAdFreeSupport', label: 'অ্যাড-ফ্রি রিডিং ও অ্যাপ সাপোর্ট'},
@@ -90,6 +98,10 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
     loadKidsDailyReminderConfig()
   );
   const [smartNotice, setSmartNotice] = useState<string | null>(null);
+  const [consentDiag, setConsentDiag] = useState<AdConsentDiagnostics>(() =>
+    getAdConsentDiagnostics()
+  );
+  const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const tapCountRef = useRef(0);
   const lastTapAtRef = useRef(0);
@@ -97,11 +109,14 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   useEffect(() => {
     const syncSmart = () => setSmartConfig(loadSmartNotificationConfig());
     const syncKids = () => setKidsReminderConfig(loadKidsDailyReminderConfig());
+    const syncConsent = () => setConsentDiag(getAdConsentDiagnostics());
     window.addEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
     window.addEventListener(KIDS_REMINDER_UPDATED_EVENT, syncKids);
+    window.addEventListener(ADS_ANALYTICS_UPDATED_EVENT, syncConsent);
     return () => {
       window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, syncSmart);
       window.removeEventListener(KIDS_REMINDER_UPDATED_EVENT, syncKids);
+      window.removeEventListener(ADS_ANALYTICS_UPDATED_EVENT, syncConsent);
     };
   }, []);
 
@@ -925,24 +940,47 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
           </section>
 
           {onOpenPrivacy && (
-            <section className="pt-4 border-t border-stone-100 dark:border-emerald-950/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-bold text-stone-800 dark:text-stone-200 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                  <span>গোপনীয়তা নীতিমালা ও শর্তাবলি</span>
-                </h3>
-                <p className="text-xs text-stone-500 dark:text-stone-400">
-                  অ্যাপের Privacy Policy, ডেটা সুরক্ষা এবং ব্যবহারের শর্তাবলি দেখুন।
-                </p>
+            <section className="pt-4 border-t border-stone-100 dark:border-emerald-950/70 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h3 className="text-sm font-bold text-stone-800 dark:text-stone-200 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                    <span>গোপনীয়তা নীতিমালা ও শর্তাবলি</span>
+                  </h3>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    অ্যাপের Privacy Policy, বিজ্ঞাপন সম্মতি এবং ব্যবহারের শর্তাবলি দেখুন।
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {(consentDiag.privacyOptionsRequired || isNativeAdMobAvailable()) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await openAdPrivacyOptionsForm();
+                        setConsentDiag(getAdConsentDiagnostics());
+                        setPrivacyNotice(res.message);
+                      }}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-stone-300 dark:border-emerald-900 bg-stone-50 dark:bg-[#0F1815] text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      <span>বিজ্ঞাপন প্রাইভেসি পছন্দ</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onOpenPrivacy}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>বিস্তারিত দেখুন</span>
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={onOpenPrivacy}
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>বিস্তারিত দেখুন</span>
-              </button>
+              {privacyNotice && (
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+                  {privacyNotice}
+                </p>
+              )}
             </section>
           )}
         </div>

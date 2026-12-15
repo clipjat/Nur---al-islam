@@ -285,10 +285,38 @@ export function getBengaliCalendarDate(
   };
 }
 
+export const HIJRI_OFFSET_STORAGE_KEY = 'noor_hijri_day_offset_v1';
+export const HIJRI_OFFSET_UPDATED_EVENT = 'noor:hijri-offset-updated';
+
+export function loadHijriDayOffset(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = Number(localStorage.getItem(HIJRI_OFFSET_STORAGE_KEY) || 0);
+    if (!Number.isFinite(raw)) return 0;
+    return Math.max(-2, Math.min(2, Math.round(raw)));
+  } catch {
+    return 0;
+  }
+}
+
+export function saveHijriDayOffset(offset: number): number {
+  const clamped = Math.max(-2, Math.min(2, Math.round(offset)));
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(HIJRI_OFFSET_STORAGE_KEY, String(clamped));
+      window.dispatchEvent(new CustomEvent(HIJRI_OFFSET_UPDATED_EVENT, {detail: clamped}));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return clamped;
+}
+
 // Hijri date using Intl Islamic Umm al-Qura calendar with fallback arithmetic
 export function getHijriDateBn(
   date: Date,
-  timeZone?: string
+  timeZone?: string,
+  dayOffset = 0
 ): {
   day: number;
   monthIndex: number;
@@ -302,8 +330,9 @@ export function getHijriDateBn(
     timeZone
   );
   const arabicWeekday = AR_WEEKDAYS_BN[wdIdx];
-  // Construct UTC noon for the city's calendar date so Intl formats the exact city date
-  const safeDate = new Date(Date.UTC(gYear, gMonth - 1, gDay, 12, 0, 0));
+  const safeOffset = Number.isFinite(dayOffset) ? Math.max(-2, Math.min(2, Math.round(dayOffset))) : 0;
+  // Construct UTC noon for the city's calendar date (+ optional moon-sighting day offset)
+  const safeDate = new Date(Date.UTC(gYear, gMonth - 1, gDay + safeOffset, 12, 0, 0));
 
   try {
     const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {

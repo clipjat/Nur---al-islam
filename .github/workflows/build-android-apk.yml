@@ -57,7 +57,7 @@ jobs:
           grep -q "LocalNotifications" android/app/src/main/assets/capacitor.plugins.json
           grep -q "admob" android/capacitor.settings.gradle
 
-      - name: Add Native Google AdMob AppOpenAd Plugin (NoorAppOpenAd)
+      - name: Add Native Google AdMob AppOpenAd & UMP Consent Plugins (NoorAppOpenAd, NoorConsent)
         run: |
           node -e '
             const fs = require("fs");
@@ -68,6 +68,71 @@ jobs:
               gradle = gradle.replace(/implementation(\s*\(?\s*[\x27"]com\.google\.android\.gms:play-services-ads)/g, "api$1");
               fs.writeFileSync(admobGradlePath, gradle);
             }
+
+            const appGradlePath = "android/app/build.gradle";
+            if (fs.existsSync(appGradlePath)) {
+              let appGradle = fs.readFileSync(appGradlePath, "utf8");
+              if (!appGradle.includes("com.google.android.ump:user-messaging-platform")) {
+                appGradle = appGradle.replace(
+                  /dependencies\s*\{/,
+                  "dependencies {\n    implementation \"com.google.android.ump:user-messaging-platform:2.2.0\""
+                );
+              }
+              fs.writeFileSync(appGradlePath, appGradle);
+            }
+
+            const rawDir = "android/app/src/main/res/raw";
+            fs.mkdirSync(rawDir, { recursive: true });
+            const writeToneWav = (outPath, notes) => {
+              const sampleRate = 22050;
+              const totalSamples = Math.floor(
+                notes.reduce((acc, n) => acc + n.durationSec, 0) * sampleRate
+              );
+              const dataSize = totalSamples * 2;
+              const buf = Buffer.alloc(44 + dataSize);
+              buf.write("RIFF", 0);
+              buf.writeUInt32LE(36 + dataSize, 4);
+              buf.write("WAVE", 8);
+              buf.write("fmt ", 12);
+              buf.writeUInt32LE(16, 16);
+              buf.writeUInt16LE(1, 20);
+              buf.writeUInt16LE(1, 22);
+              buf.writeUInt32LE(sampleRate, 24);
+              buf.writeUInt32LE(sampleRate * 2, 28);
+              buf.writeUInt16LE(2, 32);
+              buf.writeUInt16LE(16, 34);
+              buf.write("data", 36);
+              buf.writeUInt32LE(dataSize, 40);
+              let offset = 0;
+              for (const note of notes) {
+                const count = Math.floor(note.durationSec * sampleRate);
+                for (let i = 0; i < count; i += 1) {
+                  const t = i / sampleRate;
+                  const attack = Math.min(1, t / 0.03);
+                  const release = Math.exp(-3.2 * (t / note.durationSec));
+                  const env = attack * release;
+                  const wave =
+                    Math.sin(2 * Math.PI * note.freq * t) * 0.65 +
+                    Math.sin(2 * Math.PI * note.freq * 2 * t) * 0.25 +
+                    Math.sin(2 * Math.PI * note.freq * 3 * t) * 0.1;
+                  const sample = Math.max(-1, Math.min(1, wave * env * 0.72));
+                  buf.writeInt16LE(Math.round(sample * 32767), 44 + (offset + i) * 2);
+                }
+                offset += count;
+              }
+              fs.writeFileSync(outPath, buf);
+            };
+            writeToneWav(path.join(rawDir, "noor_azan_chime.wav"), [
+              { freq: 523.25, durationSec: 0.45 },
+              { freq: 659.25, durationSec: 0.45 },
+              { freq: 783.99, durationSec: 0.55 },
+              { freq: 659.25, durationSec: 0.45 },
+              { freq: 587.33, durationSec: 0.65 },
+            ]);
+            writeToneWav(path.join(rawDir, "noor_gentle_bell.wav"), [
+              { freq: 659.25, durationSec: 0.55 },
+              { freq: 880.0, durationSec: 0.85 },
+            ]);
 
             const capConfig = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
             const pkgName = capConfig.appId || "com.nuralislam.banglaapp";
@@ -226,6 +291,109 @@ jobs:
               "}"
             ].join("\n") + "\n";
 
+            const consentPluginJava = [
+              `package ${pkgName};`,
+              "",
+              "import android.app.Activity;",
+              "import com.getcapacitor.JSObject;",
+              "import com.getcapacitor.Plugin;",
+              "import com.getcapacitor.PluginCall;",
+              "import com.getcapacitor.PluginMethod;",
+              "import com.getcapacitor.annotation.CapacitorPlugin;",
+              "import com.google.android.ump.ConsentInformation;",
+              "import com.google.android.ump.ConsentRequestParameters;",
+              "import com.google.android.ump.UserMessagingPlatform;",
+              "",
+              "@CapacitorPlugin(name = \"NoorConsent\")",
+              "public class NoorConsentPlugin extends Plugin {",
+              "    private JSObject buildStatusObject(ConsentInformation info, String errorMsg) {",
+              "        JSObject ret = new JSObject();",
+              "        boolean canRequest = info != null ? info.canRequestAds() : true;",
+              "        boolean privacyReq = info != null && info.getPrivacyOptionsRequirementStatus() == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;",
+              "        int status = info != null ? info.getConsentStatus() : ConsentInformation.ConsentStatus.UNKNOWN;",
+              "        ret.put(\"canRequestAds\", canRequest);",
+              "        ret.put(\"privacyOptionsRequired\", privacyReq);",
+              "        ret.put(\"consentStatus\", status);",
+              "        if (errorMsg != null && !errorMsg.isEmpty()) {",
+              "            ret.put(\"error\", errorMsg);",
+              "        }",
+              "        return ret;",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void getConsentStatus(PluginCall call) {",
+              "        Activity activity = getActivity();",
+              "        if (activity == null) {",
+              "            call.resolve(buildStatusObject(null, \"Activity unavailable\"));",
+              "            return;",
+              "        }",
+              "        ConsentInformation info = UserMessagingPlatform.getConsentInformation(activity);",
+              "        call.resolve(buildStatusObject(info, null));",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void gatherConsent(PluginCall call) {",
+              "        Activity activity = getActivity();",
+              "        if (activity == null) {",
+              "            call.resolve(buildStatusObject(null, \"Activity unavailable\"));",
+              "            return;",
+              "        }",
+              "        boolean underAge = Boolean.TRUE.equals(call.getBoolean(\"tagForUnderAgeOfConsent\", false));",
+              "        ConsentRequestParameters params = new ConsentRequestParameters.Builder()",
+              "            .setTagForUnderAgeOfConsent(underAge)",
+              "            .build();",
+              "        ConsentInformation consentInfo = UserMessagingPlatform.getConsentInformation(activity);",
+              "        activity.runOnUiThread(() -> {",
+              "            consentInfo.requestConsentInfoUpdate(",
+              "                activity,",
+              "                params,",
+              "                () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(",
+              "                    activity,",
+              "                    loadAndShowError -> {",
+              "                        String err = loadAndShowError != null ? loadAndShowError.getMessage() : null;",
+              "                        call.resolve(buildStatusObject(consentInfo, err));",
+              "                    }",
+              "                ),",
+              "                requestConsentError -> {",
+              "                    String err = requestConsentError != null ? requestConsentError.getMessage() : \"Consent request failed\";",
+              "                    call.resolve(buildStatusObject(consentInfo, err));",
+              "                }",
+              "            );",
+              "        });",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void showPrivacyOptionsForm(PluginCall call) {",
+              "        Activity activity = getActivity();",
+              "        if (activity == null) {",
+              "            call.resolve(buildStatusObject(null, \"Activity unavailable\"));",
+              "            return;",
+              "        }",
+              "        ConsentInformation consentInfo = UserMessagingPlatform.getConsentInformation(activity);",
+              "        activity.runOnUiThread(() -> {",
+              "            UserMessagingPlatform.showPrivacyOptionsForm(",
+              "                activity,",
+              "                formError -> {",
+              "                    String err = formError != null ? formError.getMessage() : null;",
+              "                    call.resolve(buildStatusObject(consentInfo, err));",
+              "                }",
+              "            );",
+              "        });",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void resetConsent(PluginCall call) {",
+              "        Activity activity = getActivity();",
+              "        if (activity != null) {",
+              "            UserMessagingPlatform.getConsentInformation(activity).reset();",
+              "        }",
+              "        JSObject ret = new JSObject();",
+              "        ret.put(\"reset\", true);",
+              "        call.resolve(ret);",
+              "    }",
+              "}",
+            ].join("\n") + "\n";
+
             const mainActivityJava = [
               `package ${pkgName};`,
               "",
@@ -236,6 +404,7 @@ jobs:
               "    @Override",
               "    public void onCreate(Bundle savedInstanceState) {",
               "        registerPlugin(NoorAppOpenAdPlugin.class);",
+              "        registerPlugin(NoorConsentPlugin.class);",
               "        registerPlugin(NoorPrayerWidgetPlugin.class);",
               "        registerPlugin(NoorQuranPlayerPlugin.class);",
               "        super.onCreate(savedInstanceState);",
@@ -244,6 +413,7 @@ jobs:
             ].join("\n") + "\n";
 
             fs.writeFileSync(path.join(javaDir, "NoorAppOpenAdPlugin.java"), pluginJava);
+            fs.writeFileSync(path.join(javaDir, "NoorConsentPlugin.java"), consentPluginJava);
             fs.writeFileSync(path.join(javaDir, "MainActivity.java"), mainActivityJava);
           '
 
@@ -572,7 +742,26 @@ jobs:
               "            flags |= PendingIntent.FLAG_IMMUTABLE;",
               "        }",
               "        PendingIntent pi = PendingIntent.getBroadcast(context, 4102, intent, flags);",
-              "        am.set(AlarmManager.RTC, nextTs + 2000L, pi);",
+              "        long triggerAt = nextTs + 2000L;",
+              "        try {",
+              "            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {",
+              "                if (am.canScheduleExactAlarms()) {",
+              "                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);",
+              "                } else {",
+              "                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);",
+              "                }",
+              "            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {",
+              "                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);",
+              "            } else {",
+              "                am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);",
+              "            }",
+              "        } catch (SecurityException ignored) {",
+              "            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {",
+              "                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);",
+              "            } else {",
+              "                am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);",
+              "            }",
+              "        }",
               "    }",
               "}"
             ].join("\n") + "\n";
@@ -2723,6 +2912,15 @@ jobs:
             }
             if (!xml.includes("RECEIVE_BOOT_COMPLETED")) {
               xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />`);
+            }
+            if (!xml.includes("android.permission.VIBRATE")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.VIBRATE" />`);
+            }
+            if (!xml.includes("android.permission.SCHEDULE_EXACT_ALARM")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />`);
+            }
+            if (!xml.includes("com.google.android.gms.permission.AD_ID")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />`);
             }
             if (!xml.includes("com.google.firebase.messaging.default_notification_icon")) {
               xml = xml.replace("</application>", `    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_noor_notif"/>\n    <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/noor_notif_accent"/>\n    </application>`);

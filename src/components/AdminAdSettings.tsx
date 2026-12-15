@@ -25,16 +25,20 @@ import {
 } from '../config/adsConfig';
 import {
   AdAnalyticsDashboardSnapshot,
+  AdConsentDiagnostics,
   NativeAdMobDiagnostics,
   applyAdminAdOverrides,
   canReachAdsServerApi,
   getActiveAdsConfig,
   getAdAnalyticsSnapshot,
+  getAdConsentDiagnostics,
   getNativeAdMobDiagnostics,
   getStoredAdminAdOverrides,
   isNativeAdMobAvailable,
+  openAdPrivacyOptionsForm,
   refreshNativeBanner,
   resetAdAnalytics,
+  resetAdConsentForTesting,
   resetAdminAdOverrides,
   resolveAdsApiUrl,
   subscribeToAdAnalytics,
@@ -144,6 +148,9 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
   const [nativeDiag, setNativeDiag] = useState<NativeAdMobDiagnostics>(() =>
     getNativeAdMobDiagnostics()
   );
+  const [consentDiag, setConsentDiag] = useState<AdConsentDiagnostics>(() =>
+    getAdConsentDiagnostics()
+  );
   const [adAnalytics, setAdAnalytics] = useState<AdAnalyticsDashboardSnapshot>(() =>
     getAdAnalyticsSnapshot()
   );
@@ -245,6 +252,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     setSaveMessage(null);
     loadFormFromActiveConfig();
     setNativeDiag(getNativeAdMobDiagnostics());
+    setConsentDiag(getAdConsentDiagnostics());
     setAdAnalytics(getAdAnalyticsSnapshot());
 
     if (!canReachAdsServerApi()) {
@@ -298,6 +306,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
     const sync = () => {
       setAdAnalytics(getAdAnalyticsSnapshot());
       setNativeDiag(getNativeAdMobDiagnostics());
+      setConsentDiag(getAdConsentDiagnostics());
     };
     sync();
     const unsub = subscribeToAdAnalytics(sync);
@@ -828,12 +837,24 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                         {nativeDiag.rewardedPrepared ? 'প্রস্তুত ✓' : 'লোডিং'}
                       </span>
                     )}
+                    {nativeAvailable && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md ${
+                          consentDiag.canRequestAds
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
+                            : 'bg-amber-100 text-amber-900 dark:bg-amber-900/70 dark:text-amber-200'
+                        }`}
+                      >
+                        UMP Consent: {consentDiag.checked ? (consentDiag.canRequestAds ? 'সম্মত ✓' : 'সীমিত') : 'অপেক্ষমাণ'}
+                        {consentDiag.privacyOptionsRequired ? ' · প্রাইভেসি ফর্ম প্রযোজ্য' : ''}
+                      </span>
+                    )}
                   </div>
                   {nativeAvailable && (
                     <div className="pt-2 space-y-2">
-                      {nativeDiag.lastError && (
+                      {(nativeDiag.lastError || consentDiag.lastError) && (
                         <p className="text-[11px] text-rose-700 dark:text-rose-300 font-mono break-all">
-                          SDK বার্তা: {nativeDiag.lastError}
+                          SDK বার্তা: {nativeDiag.lastError || consentDiag.lastError}
                         </p>
                       )}
                       <div className="flex flex-wrap gap-2">
@@ -899,6 +920,36 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           className="min-h-[32px] px-3 rounded-lg border border-emerald-400 dark:border-emerald-700 bg-white/80 dark:bg-black/30 text-emerald-900 dark:text-emerald-200 text-[11px] font-semibold"
                         >
                           নেটিভ রিওয়ার্ডেড টেস্ট
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await openAdPrivacyOptionsForm();
+                            setConsentDiag(getAdConsentDiagnostics());
+                            setNativeDiag(getNativeAdMobDiagnostics());
+                            setSaveMessage({
+                              type: res.ok ? 'success' : 'error',
+                              text: res.message,
+                            });
+                          }}
+                          className="min-h-[32px] px-3 rounded-lg border border-indigo-400 dark:border-indigo-700 bg-white/80 dark:bg-black/30 text-indigo-900 dark:text-indigo-200 text-[11px] font-semibold"
+                        >
+                          UMP প্রাইভেসি ফর্ম
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await resetAdConsentForTesting();
+                            setConsentDiag(getAdConsentDiagnostics());
+                            setNativeDiag(getNativeAdMobDiagnostics());
+                            setSaveMessage({
+                              type: res.ok ? 'success' : 'error',
+                              text: res.message,
+                            });
+                          }}
+                          className="min-h-[32px] px-3 rounded-lg border border-stone-300 dark:border-stone-700 bg-white/80 dark:bg-black/30 text-stone-700 dark:text-stone-200 text-[11px] font-semibold"
+                        >
+                          UMP Consent রিসেট
                         </button>
                       </div>
                     </div>

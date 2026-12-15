@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   AlertTriangle,
   Database,
@@ -7,12 +7,31 @@ import {
   Lock,
   MapPin,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
+import {
+  ADS_ANALYTICS_UPDATED_EVENT,
+  AdConsentDiagnostics,
+  getAdConsentDiagnostics,
+  isNativeAdMobAvailable,
+  openAdPrivacyOptionsForm,
+} from '../services/adMobService';
 
 type PolicyTab = 'privacy' | 'terms';
 
 export const PrivacyAndTermsView: React.FC = () => {
   const [activeSection, setActiveSection] = useState<PolicyTab>('privacy');
+  const [consentDiag, setConsentDiag] = useState<AdConsentDiagnostics>(() =>
+    getAdConsentDiagnostics()
+  );
+  const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
+  const nativeAvailable = isNativeAdMobAvailable();
+
+  useEffect(() => {
+    const syncConsent = () => setConsentDiag(getAdConsentDiagnostics());
+    window.addEventListener(ADS_ANALYTICS_UPDATED_EVENT, syncConsent);
+    return () => window.removeEventListener(ADS_ANALYTICS_UPDATED_EVENT, syncConsent);
+  }, []);
 
   return (
     <div className="space-y-5">
@@ -117,12 +136,33 @@ export const PrivacyAndTermsView: React.FC = () => {
             </h2>
             <ul className="list-disc pl-5 space-y-2 text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
               <li>
-                <strong>বিজ্ঞাপন সেবা (Google AdMob / AdSense):</strong> অ্যাপটির বিনামূল্যে পরিচালনা ও উন্নয়ন বজায় রাখতে ব্যানার, ইন্টারস্টিশিয়াল ও অ্যাপ-ওপেন বিজ্ঞাপন প্রদর্শনের জন্য Google AdMob/AdSense ব্যবহৃত হতে পারে। Google-এর বিজ্ঞাপন SDK বিজ্ঞাপন প্রদর্শনের জন্য ডিভাইসের Advertising ID, সাধারণ ডিভাইস তথ্য ও অ-ব্যক্তিগত ব্যবহার-সংক্রান্ত তথ্য তাদের নিজস্ব গোপনীয়তা নীতিমালা অনুযায়ী প্রক্রিয়াকরণ করতে পারে।
+                <strong>বিজ্ঞাপন সেবা, Advertising ID ও Google Consent (UMP):</strong> অ্যাপটির বিনামূল্যে পরিচালনা ও উন্নয়ন বজায় রাখতে ব্যানার, ইন্টারস্টিশিয়াল, রিওয়ার্ডেড ও অ্যাপ-ওপেন বিজ্ঞাপন প্রদর্শনের জন্য Google AdMob/AdSense এবং Google User Messaging Platform (UMP Consent SDK) ব্যবহৃত হয়। Google-এর বিজ্ঞাপন SDK বিজ্ঞাপন প্রদর্শনের জন্য ডিভাইসের Advertising ID, সাধারণ ডিভাইস তথ্য ও সম্মতি-সংক্রান্ত পছন্দ তাদের নিজস্ব গোপনীয়তা নীতিমালা অনুযায়ী প্রক্রিয়াকরণ করতে পারে। প্রযোজ্য অঞ্চলে আপনি নিচের বাটন থেকে যেকোনো সময় ব্যক্তিগতকৃত বা সাধারণ বিজ্ঞাপনের সম্মতি পরিবর্তন করতে পারেন।
               </li>
               <li>
                 <strong>মানচিত্র ও কুরআন অডিও:</strong> কিবলা ও মসজিদ লোকেটর ম্যাপ প্রদর্শনে Google Maps / OpenStreetMap এবং কুরআন-আযকারের অডিও স্ট্রিমিংয়ের জন্য AlQuran Cloud / Islamic Network CDN ব্যবহৃত হয়।
               </li>
             </ul>
+            {(nativeAvailable || consentDiag.privacyOptionsRequired) && (
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await openAdPrivacyOptionsForm();
+                    setConsentDiag(getAdConsentDiagnostics());
+                    setPrivacyNotice(res.message);
+                  }}
+                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs sm:text-sm font-semibold transition-colors"
+                >
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                  <span>বিজ্ঞাপন প্রাইভেসি পছন্দ (Google Consent)</span>
+                </button>
+                {privacyNotice && (
+                  <p className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+                    {privacyNotice}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 sm:p-6 space-y-3">

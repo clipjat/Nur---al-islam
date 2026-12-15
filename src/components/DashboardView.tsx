@@ -75,10 +75,12 @@ import {
 } from '../utils/quranResume';
 import {LiveCountdownText} from './LiveCountdownText';
 import {
+  HIJRI_OFFSET_UPDATED_EVENT,
   formatShortTimeBn,
   getBengaliCalendarDate,
   getDatePartsInTimeZone,
   getHijriDateBn,
+  loadHijriDayOffset,
   toBengaliDigits,
 } from '../utils/bengali';
 import {evaluateLiveMakruhStatus} from '../utils/prayerTimes';
@@ -87,6 +89,7 @@ import {AdBanner} from './AdBanner';
 import {AdFreeSupportCard} from './AdFreeSupportCard';
 import {DailyHadithCard} from './DailyHadithCard';
 import {DuaOfTheDayCard} from './DuaOfTheDayCard';
+import {MiniCalendarWidget} from './MiniCalendarWidget';
 import {ALL_SURAHS_META} from '../data/allSurahsMeta';
 import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
 import {DAILY_DUAS} from '../data/duasAndZikr';
@@ -257,7 +260,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   onShareCard,
   isLocating,
 }) => {
-  const hijri = getHijriDateBn(now, city.timeZone);
+  const [hijriOffset, setHijriOffset] = React.useState<number>(() => loadHijriDayOffset());
+  const hijri = getHijriDateBn(now, city.timeZone, hijriOffset);
   const banglaCal = getBengaliCalendarDate(now, city.timeZone);
   const todayDateKey = getDateKeyForTimeZone(now, city.timeZone);
 
@@ -285,17 +289,25 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     const syncResume = () => {
       setResumeState(loadQuranResumeState());
     };
+    const syncHijriOffset = () => {
+      setHijriOffset(loadHijriDayOffset());
+    };
     syncTasbih();
     syncResume();
+    syncHijriOffset();
     window.addEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
     window.addEventListener(QURAN_RESUME_EVENT, syncResume);
+    window.addEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncHijriOffset);
     window.addEventListener('storage', syncTasbih);
     window.addEventListener('storage', syncResume);
+    window.addEventListener('storage', syncHijriOffset);
     return () => {
       window.removeEventListener(TASBIH_HISTORY_EVENT, syncTasbih);
       window.removeEventListener(QURAN_RESUME_EVENT, syncResume);
+      window.removeEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncHijriOffset);
       window.removeEventListener('storage', syncTasbih);
       window.removeEventListener('storage', syncResume);
+      window.removeEventListener('storage', syncHijriOffset);
     };
   }, []);
 
@@ -1142,6 +1154,15 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
           </div>
         </div>
       </section>
+
+      {/* Hijri & Bangla Mini Calendar Widget */}
+      {widgets.showMiniCalendar !== false && (
+        <MiniCalendarWidget
+          now={now}
+          city={city}
+          onOpenFullCalendar={() => onNavigate('calendar')}
+        />
+      )}
 
       {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder */}
       {widgets.showSpecialAmal && (

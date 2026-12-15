@@ -17,7 +17,12 @@ import {
   MazhabType,
   PrayerTimeItem,
 } from '../types/islamic';
-import {formatShortTimeBn, getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+import {
+  formatShortTimeBn,
+  getDatePartsInTimeZone,
+  getHijriDateBn,
+  toBengaliDigits,
+} from './bengali';
 
 export const PRESET_CITIES: CityLocation[] = [
   {id: 'dhaka', nameBn: 'ঢাকা', nameEn: 'Dhaka', lat: 23.8103, lng: 90.4125, country: 'বাংলাদেশ', timeZone: 'Asia/Dhaka'},
@@ -299,51 +304,155 @@ export function getNextSevenDaysSchedule(
   });
 }
 
+const BN_SHORT_MONTHS = [
+  'জানু',
+  'ফেব্রু',
+  'মার্চ',
+  'এপ্রিল',
+  'মে',
+  'জুন',
+  'জুলাই',
+  'আগস্ট',
+  'সেপ্টে',
+  'অক্টো',
+  'নভে',
+  'ডিসে',
+];
+
 export interface RamadanDayRow {
   ramadanDay: number;
   ashra: 'রহমত' | 'মাগফিরাত' | 'নাজাত';
   date: Date;
+  gregorianKey: string;
   dateLabelBn: string;
   sehriEnd: string;
   fajr: string;
   iftar: string;
+  isToday?: boolean;
+}
+
+export interface RamadanScheduleResult {
+  hijriYear: number;
+  isCurrentlyRamadan: boolean;
+  currentRamadanDay: number | null;
+  rows: RamadanDayRow[];
+}
+
+export function generateDynamicRamadanSchedule(
+  city: CityLocation,
+  mazhab: MazhabType,
+  methodKey: CalculationMethodKey,
+  use24Hour = false,
+  now: Date = new Date(),
+  hijriDayOffset = 0
+): RamadanScheduleResult {
+  const coords = new Coordinates(city.lat, city.lng);
+  const params = getAdhanParams(methodKey, mazhab);
+  const tz = city.timeZone;
+
+  const todayParts = getDatePartsInTimeZone(now, tz);
+  const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(
+    todayParts.day
+  ).padStart(2, '0')}`;
+  const todayUtcNoonMs = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day, 12, 0, 0);
+  const todayHijri = getHijriDateBn(new Date(todayUtcNoonMs), 'UTC', hijriDayOffset);
+
+  let ramadanStartUtcMs = todayUtcNoonMs;
+  if (todayHijri.monthIndex === 8) {
+    // Currently in Ramadan: walk backwards to locate 1 Ramadan of this active year
+    for (let k = 1; k <= 31; k += 1) {
+      const candidateMs = todayUtcNoonMs - k * 86400000;
+      const candidateHijri = getHijriDateBn(new Date(candidateMs), 'UTC', hijriDayOffset);
+      if (candidateHijri.monthIndex !== 8) {
+        ramadanStartUtcMs = todayUtcNoonMs - (k - 1) * 86400000;
+        break;
+      }
+    }
+  } else {
+    // Otherwise scan forward up to ~13 lunar months to find the next 1 Ramadan
+    let found = false;
+    for (let k = 0; k <= 385; k += 1) {
+      const candidateMs = todayUtcNoonMs + k * 86400000;
+      const candidateHijri = getHijriDateBn(new Date(candidateMs), 'UTC', hijriDayOffset);
+      if (candidateHijri.monthIndex === 8 && candidateHijri.day === 1) {
+        ramadanStartUtcMs = candidateMs;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      for (let k = 0; k <= 385; k += 1) {
+        const candidateMs = todayUtcNoonMs + k * 86400000;
+        const candidateHijri = getHijriDateBn(new Date(candidateMs), 'UTC', hijriDayOffset);
+        if (candidateHijri.monthIndex === 8) {
+          ramadanStartUtcMs = candidateMs;
+          break;
+        }
+      }
+    }
+  }
+
+  const startHijri = getHijriDateBn(new Date(ramadanStartUtcMs), 'UTC', hijriDayOffset);
+  const hijriYear = startHijri.year;
+  const rows: RamadanDayRow[] = [];
+  let currentRamadanDay: number | null = null;
+
+  for (let i = 0; i < 30; i += 1) {
+    const utcDay = new Date(ramadanStartUtcMs + i * 86400000);
+    const y = utcDay.getUTCFullYear();
+    const m = utcDay.getUTCMonth() + 1;
+    const d = utcDay.getUTCDate();
+    const localDate = new Date(y, m - 1, d);
+    const pt = new PrayerTimes(coords, localDate, params);
+    const sehri = new Date(pt.fajr.getTime() - 2 * 60 * 1000);
+    const dayNum = i + 1;
+    const ashra: RamadanDayRow['ashra'] =
+      dayNum <= 10 ? 'রহমত' : dayNum <= 20 ? 'মাগফিরাত' : 'নাজাত';
+    const gregorianKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const isToday = gregorianKey === todayKey;
+    if (isToday) {
+      currentRamadanDay = dayNum;
+    }
+
+    const dateLabelBn = `${toBengaliDigits(d)} ${BN_SHORT_MONTHS[m - 1] || ''}`;
+
+    rows.push({
+      ramadanDay: dayNum,
+      ashra,
+      date: localDate,
+      gregorianKey,
+      dateLabelBn,
+      sehriEnd: formatShortTimeBn(sehri, use24Hour, tz),
+      fajr: formatShortTimeBn(pt.fajr, use24Hour, tz),
+      iftar: formatShortTimeBn(pt.maghrib, use24Hour, tz),
+      isToday,
+    });
+  }
+
+  return {
+    hijriYear,
+    isCurrentlyRamadan: todayHijri.monthIndex === 8 || currentRamadanDay !== null,
+    currentRamadanDay,
+    rows,
+  };
 }
 
 export function generateRamadanSchedule(
   city: CityLocation,
   mazhab: MazhabType,
   methodKey: CalculationMethodKey,
-  use24Hour = false
+  use24Hour = false,
+  now: Date = new Date(),
+  hijriDayOffset = 0
 ): RamadanDayRow[] {
-  const coords = new Coordinates(city.lat, city.lng);
-  const params = getAdhanParams(methodKey, mazhab);
-  const tz = city.timeZone;
-
-  // Ramadan 1448 AH starts February 8, 2027
-  const rows: RamadanDayRow[] = [];
-
-  for (let i = 0; i < 30; i++) {
-    const d = new Date(2027, 1, 8 + i);
-    const pt = new PrayerTimes(coords, d, params);
-    const sehri = new Date(pt.fajr.getTime() - 2 * 60 * 1000);
-    const dayNum = i + 1;
-    const ashra: RamadanDayRow['ashra'] =
-      dayNum <= 10 ? 'রহমত' : dayNum <= 20 ? 'মাগফিরাত' : 'নাজাত';
-
-    const months = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল'];
-    const dateLabelBn = `${toBengaliDigits(d.getDate())} ${months[d.getMonth()] || ''}`;
-
-    rows.push({
-      ramadanDay: dayNum,
-      ashra,
-      date: d,
-      dateLabelBn,
-      sehriEnd: formatShortTimeBn(sehri, use24Hour, tz),
-      fajr: formatShortTimeBn(pt.fajr, use24Hour, tz),
-      iftar: formatShortTimeBn(pt.maghrib, use24Hour, tz),
-    });
-  }
-  return rows;
+  return generateDynamicRamadanSchedule(
+    city,
+    mazhab,
+    methodKey,
+    use24Hour,
+    now,
+    hijriDayOffset
+  ).rows;
 }
 
 export function getForbiddenPrayerWindows(

@@ -1,5 +1,5 @@
 import {CityLocation, ComputedPrayerSchedule} from '../types/islamic';
-import {formatShortTimeBn, getHijriDateBn} from './bengali';
+import {formatShortTimeBn, getHijriDateBn, loadHijriDayOffset} from './bengali';
 
 const WIDGET_PREFS_KEY = 'noor_prayer_widget_prefs_v1';
 
@@ -72,7 +72,7 @@ export function buildPrayerWidgetPayload(
   use24Hour: boolean,
   statusBarEnabled: boolean
 ): PrayerWidgetSyncPayload {
-  const hijri = getHijriDateBn(now, city.timeZone);
+  const hijri = getHijriDateBn(now, city.timeZone, loadHijriDayOffset());
   const nextMs = schedule.nextPrayerTime.getTime();
   const fardList = schedule.prayers.filter((p) => p.isPrayer);
 

@@ -12,7 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import {AppTab, CityLocation} from '../types/islamic';
-import {getHijriDateBn, toBengaliDigits} from '../utils/bengali';
+import {
+  HIJRI_OFFSET_UPDATED_EVENT,
+  getHijriDateBn,
+  loadHijriDayOffset,
+  toBengaliDigits,
+} from '../utils/bengali';
 import {PWAInstallButton} from './PWAInstallButton';
 
 const PINNED_FEATURES_STORAGE_KEY = 'noor_pinned_menu_features_v1';
@@ -224,7 +229,22 @@ export const MobileAllFeaturesSheet: React.FC<MobileAllFeaturesSheetProps> = ({
     });
   };
 
-  const hijri = useMemo(() => getHijriDateBn(now, city.timeZone), [now, city.timeZone]);
+  const [hijriOffset, setHijriOffset] = useState<number>(() => loadHijriDayOffset());
+
+  useEffect(() => {
+    const syncOffset = () => setHijriOffset(loadHijriDayOffset());
+    window.addEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+    window.addEventListener('storage', syncOffset);
+    return () => {
+      window.removeEventListener(HIJRI_OFFSET_UPDATED_EVENT, syncOffset);
+      window.removeEventListener('storage', syncOffset);
+    };
+  }, []);
+
+  const hijri = useMemo(
+    () => getHijriDateBn(now, city.timeZone, hijriOffset),
+    [now, city.timeZone, hijriOffset]
+  );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 

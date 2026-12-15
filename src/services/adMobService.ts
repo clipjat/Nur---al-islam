@@ -9,6 +9,14 @@ import {
 
 interface CapacitorAdMobPlugin {
   initialize?: (options?: Record<string, unknown>) => Promise<void>;
+  requestConsentInfo?: (options?: Record<string, unknown>) => Promise<{
+    status?: string;
+    isConsentFormAvailable?: boolean;
+    privacyOptionsRequirementStatus?: string;
+  }>;
+  showConsentForm?: () => Promise<{status?: string}>;
+  showPrivacyOptionsForm?: () => Promise<void>;
+  resetConsentInfo?: () => Promise<void>;
   showBanner?: (options: Record<string, unknown>) => Promise<void>;
   hideBanner?: () => Promise<void>;
   resumeBanner?: () => Promise<void>;
@@ -33,12 +41,27 @@ interface NoorAppOpenAdPlugin {
   showAppOpen?: () => Promise<{shown?: boolean; dismissed?: boolean}>;
 }
 
+interface NoorConsentPluginResult {
+  canRequestAds?: boolean;
+  privacyOptionsRequired?: boolean;
+  consentStatus?: number;
+  error?: string;
+}
+
+interface NoorConsentPlugin {
+  gatherConsent?: (options?: {tagForUnderAgeOfConsent?: boolean}) => Promise<NoorConsentPluginResult>;
+  getConsentStatus?: () => Promise<NoorConsentPluginResult>;
+  showPrivacyOptionsForm?: () => Promise<NoorConsentPluginResult>;
+  resetConsent?: () => Promise<void>;
+}
+
 interface CapacitorRuntime {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
   Plugins?: Record<string, unknown> & {
     AdMob?: CapacitorAdMobPlugin;
     NoorAppOpenAd?: NoorAppOpenAdPlugin;
+    NoorConsent?: NoorConsentPlugin;
   };
   PluginHeaders?: Array<{
     name?: string;
@@ -75,6 +98,15 @@ export interface NativeAdMobDiagnostics {
   interstitialPrepared: boolean;
   appOpenPrepared: boolean;
   rewardedPrepared: boolean;
+  lastError: string | null;
+}
+
+export interface AdConsentDiagnostics {
+  checked: boolean;
+  canRequestAds: boolean;
+  privacyOptionsRequired: boolean;
+  consentStatus: number;
+  source: 'native-ump' | 'cap-admob' | 'web';
   lastError: string | null;
 }
 
@@ -141,6 +173,16 @@ let rewardedPrepared = false;
 let lastNativeError: string | null = null;
 let cachedNativePromiseProxy: CapacitorAdMobPlugin | null = null;
 let cachedAppOpenPluginProxy: NoorAppOpenAdPlugin | null = null;
+let cachedConsentPluginProxy: NoorConsentPlugin | null = null;
+let consentGatherInFlight: Promise<boolean> | null = null;
+let consentDiagnostics: AdConsentDiagnostics = {
+  checked: false,
+  canRequestAds: true,
+  privacyOptionsRequired: false,
+  consentStatus: 0,
+  source: 'web',
+  lastError: null,
+};
 let listenersAttached = false;
 let lastRewardedImpressionTs = 0;
 let lastRewardGrantTs = 0;
@@ -534,6 +576,54 @@ function getNoorAppOpenAdPlugin(): NoorAppOpenAdPlugin | null {
   return null;
 }
 
+function getNoorConsentPlugin(): NoorConsentPlugin | null {
+  if (typeof window === 'undefined') return null;
+  const cap = window.Capacitor;
+  if (!cap || !isCapacitorNative()) return null;
+
+  const headers = Array.isArray(cap.PluginHeaders) ? cap.PluginHeaders : null;
+  const headerExists = headers ? headers.some((h) => h?.name === 'NoorConsent') : false;
+
+  const existing = cap.Plugins?.NoorConsent;
+  if (existing && typeof existing.gatherConsent === 'function') {
+    return existing;
+  }
+
+  if (cachedConsentPluginProxy) {
+    return cachedConsentPluginProxy;
+  }
+
+  if (headerExists && typeof cap.registerPlugin === 'function') {
+    try {
+      const registered = cap.registerPlugin<NoorConsentPlugin>('NoorConsent');
+      if (registered && typeof registered.gatherConsent === 'function') {
+        cap.Plugins = cap.Plugins || {};
+        cap.Plugins.NoorConsent = registered;
+        cachedConsentPluginProxy = registered;
+        return registered;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  if (headerExists && typeof cap.nativePromise === 'function') {
+    const invoke = cap.nativePromise.bind(cap);
+    const proxy: NoorConsentPlugin = {
+      gatherConsent: (options) => invoke('NoorConsent', 'gatherConsent', options || {}),
+      getConsentStatus: () => invoke('NoorConsent', 'getConsentStatus', {}),
+      showPrivacyOptionsForm: () => invoke('NoorConsent', 'showPrivacyOptionsForm', {}),
+      resetConsent: () => invoke('NoorConsent', 'resetConsent', {}),
+    };
+    cap.Plugins = cap.Plugins || {};
+    cap.Plugins.NoorConsent = proxy;
+    cachedConsentPluginProxy = proxy;
+    return proxy;
+  }
+
+  return null;
+}
+
 function getAndroidBridge(): AndroidAdMobBridge | null {
   if (typeof window === 'undefined') return null;
   return window.AndroidAdMob || null;
@@ -668,6 +758,208 @@ export function getNativeAdMobDiagnostics(): NativeAdMobDiagnostics {
     rewardedPrepared,
     lastError: lastNativeError,
   };
+}
+
+export function getAdConsentDiagnostics(): AdConsentDiagnostics {
+  return {...consentDiagnostics};
+}
+
+async function ensureNativeAdConsentBeforeInit(): Promise<boolean> {
+  if (consentDiagnostics.checked && consentDiagnostics.canRequestAds) {
+    return true;
+  }
+  if (consentGatherInFlight) {
+    return consentGatherInFlight;
+  }
+
+  consentGatherInFlight = (async () => {
+    const consentPlugin = getNoorConsentPlugin();
+    if (consentPlugin?.gatherConsent) {
+      try {
+        const result = await Promise.race<NoorConsentPluginResult | null>([
+          consentPlugin.gatherConsent({tagForUnderAgeOfConsent: false}),
+          new Promise<null>((resolve) => {
+            window.setTimeout(() => resolve(null), 8000);
+          }),
+        ]);
+        if (result) {
+          consentDiagnostics = {
+            checked: true,
+            canRequestAds: result.canRequestAds !== false,
+            privacyOptionsRequired: Boolean(result.privacyOptionsRequired),
+            consentStatus:
+              typeof result.consentStatus === 'number' ? result.consentStatus : 0,
+            source: 'native-ump',
+            lastError: result.error ? String(result.error) : null,
+          };
+        } else {
+          const fallbackStatus = await consentPlugin.getConsentStatus?.().catch(() => null);
+          consentDiagnostics = {
+            checked: true,
+            canRequestAds: fallbackStatus ? fallbackStatus.canRequestAds !== false : true,
+            privacyOptionsRequired: Boolean(fallbackStatus?.privacyOptionsRequired),
+            consentStatus:
+              typeof fallbackStatus?.consentStatus === 'number'
+                ? fallbackStatus.consentStatus
+                : 0,
+            source: 'native-ump',
+            lastError: 'UMP consent check timed out; using safe default',
+          };
+        }
+        window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+        return consentDiagnostics.canRequestAds;
+      } catch (err) {
+        consentDiagnostics = {
+          checked: true,
+          canRequestAds: true,
+          privacyOptionsRequired: false,
+          consentStatus: 0,
+          source: 'native-ump',
+          lastError: formatAdError(err),
+        };
+        window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+        return true;
+      }
+    }
+
+    const capAdMob = getCapacitorAdMob();
+    if (capAdMob?.requestConsentInfo) {
+      try {
+        const info = await Promise.race([
+          capAdMob.requestConsentInfo({tagForUnderAgeOfConsent: false}),
+          new Promise<null>((resolve) => {
+            window.setTimeout(() => resolve(null), 7000);
+          }),
+        ]);
+        if (info?.status === 'REQUIRED' && info?.isConsentFormAvailable && capAdMob.showConsentForm) {
+          await capAdMob.showConsentForm().catch(() => {});
+        }
+        consentDiagnostics = {
+          checked: true,
+          canRequestAds: true,
+          privacyOptionsRequired:
+            info?.privacyOptionsRequirementStatus === 'REQUIRED',
+          consentStatus: 0,
+          source: 'cap-admob',
+          lastError: null,
+        };
+        window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+        return true;
+      } catch (err) {
+        consentDiagnostics = {
+          checked: true,
+          canRequestAds: true,
+          privacyOptionsRequired: false,
+          consentStatus: 0,
+          source: 'cap-admob',
+          lastError: formatAdError(err),
+        };
+        window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+        return true;
+      }
+    }
+
+    consentDiagnostics = {
+      checked: true,
+      canRequestAds: true,
+      privacyOptionsRequired: false,
+      consentStatus: 0,
+      source: 'web',
+      lastError: null,
+    };
+    window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+    return true;
+  })().finally(() => {
+    consentGatherInFlight = null;
+  });
+
+  return consentGatherInFlight;
+}
+
+export async function openAdPrivacyOptionsForm(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const consentPlugin = getNoorConsentPlugin();
+  if (consentPlugin?.showPrivacyOptionsForm) {
+    try {
+      const res = await consentPlugin.showPrivacyOptionsForm();
+      consentDiagnostics = {
+        checked: true,
+        canRequestAds: res?.canRequestAds !== false,
+        privacyOptionsRequired: Boolean(res?.privacyOptionsRequired),
+        consentStatus: typeof res?.consentStatus === 'number' ? res.consentStatus : 0,
+        source: 'native-ump',
+        lastError: res?.error ? String(res.error) : null,
+      };
+      window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
+      if (consentDiagnostics.canRequestAds && !initialized) {
+        await initializePublisherAds();
+      } else {
+        await refreshNativeBanner();
+      }
+      return {
+        ok: !res?.error,
+        message: res?.error
+          ? `প্রাইভেসি ফর্ম ত্রুটি: ${res.error}`
+          : 'আপনার বিজ্ঞাপন প্রাইভেসি পছন্দ হালনাগাদ হয়েছে।',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `প্রাইভেসি পছন্দ খোলা যায়নি: ${formatAdError(err)}`,
+      };
+    }
+  }
+
+  const capAdMob = getCapacitorAdMob();
+  if (capAdMob?.showPrivacyOptionsForm) {
+    try {
+      await capAdMob.showPrivacyOptionsForm();
+      return {ok: true, message: 'আপনার বিজ্ঞাপন প্রাইভেসি পছন্দ হালনাগাদ হয়েছে।'};
+    } catch (err) {
+      return {ok: false, message: formatAdError(err)};
+    }
+  }
+
+  return {
+    ok: false,
+    message:
+      'আপনার অঞ্চলে বর্তমানে আলাদা GDPR/UMP প্রাইভেসি ফর্ম প্রযোজ্য নয় অথবা Android অ্যাপে উপলব্ধ।',
+  };
+}
+
+export async function resetAdConsentForTesting(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const consentPlugin = getNoorConsentPlugin();
+  if (consentPlugin?.resetConsent) {
+    try {
+      await consentPlugin.resetConsent();
+      consentDiagnostics = {
+        checked: false,
+        canRequestAds: true,
+        privacyOptionsRequired: false,
+        consentStatus: 0,
+        source: 'native-ump',
+        lastError: null,
+      };
+      initialized = false;
+      await initializePublisherAds();
+      return {ok: true, message: 'UMP Consent রিসেট করে পুনরায় যাচাই করা হয়েছে।'};
+    } catch (err) {
+      return {ok: false, message: formatAdError(err)};
+    }
+  }
+  const capAdMob = getCapacitorAdMob();
+  if (capAdMob?.resetConsentInfo) {
+    await capAdMob.resetConsentInfo();
+    initialized = false;
+    await initializePublisherAds();
+    return {ok: true, message: 'Consent info রিসেট করা হয়েছে।'};
+  }
+  return {ok: false, message: 'UMP Consent রিসেট কেবল Android APK-তে সাপোর্টেড।'};
 }
 
 function computeFillRate(requests: number, impressions: number): number {
@@ -1477,6 +1769,13 @@ export async function initializePublisherAds(): Promise<void> {
   if (initInFlight) return initInFlight;
 
   initInFlight = (async () => {
+    const canRequestAds = await ensureNativeAdConsentBeforeInit();
+    if (!canRequestAds) {
+      lastNativeError = 'Google UMP Consent সম্মতি না থাকায় বিজ্ঞাপন অনুরোধ স্থগিত রয়েছে।';
+      notifyAdsConfigUpdated();
+      return;
+    }
+
     const capAdMob = getCapacitorAdMob();
     if (capAdMob?.initialize) {
       attachNativeAdMobListeners();
@@ -1695,11 +1994,13 @@ export function isNativeFullscreenAdActiveOrRecent(): boolean {
 
 async function runWithNativeFullscreenAd<T>(fn: () => Promise<T>): Promise<T> {
   nativeFullscreenAdDepth += 1;
+  await setNativeBannerSuppressedForModal(true);
   try {
     return await fn();
   } finally {
     nativeFullscreenAdDepth = Math.max(0, nativeFullscreenAdDepth - 1);
     lastNativeFullscreenAdEndedAt = Date.now();
+    await setNativeBannerSuppressedForModal(false);
   }
 }
 
@@ -1724,6 +2025,7 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
   if (!initialized) {
     await initializePublisherAds();
   }
+  if (!consentDiagnostics.canRequestAds) return;
   const config = getEffectiveAdsConfig();
 
   const androidBridge = getAndroidBridge();
@@ -1766,12 +2068,7 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
         // Timed out waiting or failed cleanly: keep background load warm for resume without triggering Interstitial
         return;
       }
-      await setNativeBannerSuppressedForModal(true);
-      try {
-        await runWithNativeFullscreenAd(() => appOpenPlugin.showAppOpen!());
-      } finally {
-        await setNativeBannerSuppressedForModal(false);
-      }
+      await runWithNativeFullscreenAd(() => appOpenPlugin.showAppOpen!());
       appOpenPrepared = false;
       appOpenRetryAttempts = 0;
       clearAdRetryTimer('appOpen');
