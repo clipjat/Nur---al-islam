@@ -21,11 +21,26 @@ export interface PrayerWidgetSyncPayload {
   }>;
 }
 
+export const NOOR_ALARM_RESYNC_EVENT = 'noor-alarm-resync-requested';
+export const NOOR_ALARM_STATUS_UPDATED_EVENT = 'noor-alarm-status-updated';
+
+export interface AlarmReliabilityStatus {
+  supported: boolean;
+  notificationsEnabled: boolean;
+  exactAlarmAllowed: boolean;
+  batteryOptimizationIgnored: boolean;
+  androidApi: number;
+}
+
+export type AlarmSettingsTarget = 'exact-alarm' | 'battery' | 'notifications' | 'app-details';
+
 interface NoorPrayerWidgetPlugin {
   syncPrayerData?: (payload: PrayerWidgetSyncPayload) => Promise<{ok: boolean}>;
   setStatusBarEnabled?: (options: {enabled: boolean}) => Promise<{enabled: boolean; permissionGranted?: boolean}>;
   requestPinWidget?: () => Promise<{requested: boolean; supported: boolean; message?: string}>;
   hasActiveWidgets?: () => Promise<{count: number}>;
+  getAlarmReliabilityStatus?: () => Promise<AlarmReliabilityStatus>;
+  openAlarmSystemSettings?: (options: {target: AlarmSettingsTarget}) => Promise<{opened: boolean}>;
 }
 
 function getNativeWidgetPlugin(): NoorPrayerWidgetPlugin | null {
@@ -186,3 +201,115 @@ export async function requestPinAndroidHomeWidget(): Promise<{
     };
   }
 }
+
+export function triggerNativeAlarmResync(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(NOOR_ALARM_RESYNC_EVENT));
+}
+
+interface CapacitorLocalNotifExactFallback {
+  checkPermissions?: () => Promise<{display?: string}>;
+  checkExactNotificationSetting?: () => Promise<{exact_alarm?: string}>;
+  changeExactNotificationSetting?: () => Promise<{exact_alarm?: string}>;
+}
+
+function getLocalNotifFallbackPlugin(): CapacitorLocalNotifExactFallback | null {
+  if (typeof window === 'undefined') return null;
+  const cap = window.Capacitor;
+  if (!cap?.isNativePlatform?.()) return null;
+  const plugins = cap.Plugins as Record<string, unknown> | undefined;
+  const direct = plugins?.LocalNotifications as CapacitorLocalNotifExactFallback | undefined;
+  if (direct) return direct;
+  const hasHeader = cap.PluginHeaders?.some((h) => h.name === 'LocalNotifications');
+  if (hasHeader && typeof cap.registerPlugin === 'function') {
+    return cap.registerPlugin<CapacitorLocalNotifExactFallback>('LocalNotifications');
+  }
+  return null;
+}
+
+export async function getNativeAlarmReliabilityStatus(): Promise<AlarmReliabilityStatus> {
+  const fallbackUnsupported: AlarmReliabilityStatus = {
+    supported: false,
+    notificationsEnabled: true,
+    exactAlarmAllowed: true,
+    batteryOptimizationIgnored: true,
+    androidApi: 0,
+  };
+  if (typeof window === 'undefined') return fallbackUnsupported;
+  const cap = window.Capacitor;
+  if (!cap?.isNativePlatform?.()) return fallbackUnsupported;
+
+  const plugin = getNativeWidgetPlugin();
+  if (plugin?.getAlarmReliabilityStatus) {
+    try {
+      const res = await plugin.getAlarmReliabilityStatus();
+      if (res && typeof res.supported === 'boolean') {
+        return {
+          supported: res.supported,
+          notificationsEnabled: Boolean(res.notificationsEnabled),
+          exactAlarmAllowed: Boolean(res.exactAlarmAllowed),
+          batteryOptimizationIgnored: Boolean(res.batteryOptimizationIgnored),
+          androidApi: Number(res.androidApi || 0),
+        };
+      }
+    } catch {
+      // fall through to LocalNotifications fallback for older native APK builds
+    }
+  }
+
+  const ln = getLocalNotifFallbackPlugin();
+  if (!ln) return fallbackUnsupported;
+
+  let notificationsEnabled = true;
+  let exactAlarmAllowed = true;
+  try {
+    const perm = await ln.checkPermissions?.();
+    if (perm?.display) {
+      notificationsEnabled = perm.display === 'granted';
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const exact = await ln.checkExactNotificationSetting?.();
+    if (exact?.exact_alarm) {
+      exactAlarmAllowed = exact.exact_alarm === 'granted';
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    supported: true,
+    notificationsEnabled,
+    exactAlarmAllowed,
+    batteryOptimizationIgnored: true,
+    androidApi: 33,
+  };
+}
+
+export async function openNativeAlarmSystemSettings(
+  target: AlarmSettingsTarget
+): Promise<boolean> {
+  const plugin = getNativeWidgetPlugin();
+  if (plugin?.openAlarmSystemSettings) {
+    try {
+      const res = await plugin.openAlarmSystemSettings({target});
+      if (res?.opened) return true;
+    } catch {
+      // fall through
+    }
+  }
+  if (target === 'exact-alarm') {
+    const ln = getLocalNotifFallbackPlugin();
+    if (ln?.changeExactNotificationSetting) {
+      try {
+        await ln.changeExactNotificationSetting();
+        return true;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return false;
+}
+

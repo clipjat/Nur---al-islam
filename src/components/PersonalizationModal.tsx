@@ -49,6 +49,7 @@ import {
   setNativeBannerSuppressedForModal,
 } from '../services/adMobService';
 import {AdminAdSettings} from './AdminAdSettings';
+import {NativeAlarmReliabilityGuide} from './NativeAlarmReliabilityGuide';
 
 interface PersonalizationModalProps {
   isOpen: boolean;
@@ -601,6 +602,12 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     );
                   })}
                 </div>
+
+                <NativeAlarmReliabilityGuide compact />
+
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                  <strong>নোট:</strong> নিজস্ব কাস্টম অডিও অ্যাপ খোলা থাকলে বাজবে; অ্যাপ সম্পূর্ণ বন্ধ অবস্থায় ব্যাকগ্রাউন্ড নোটিফিকেশনে বিল্ট-ইন আজান চাইম (অথবা ঘণ্টা/নীরব মোড) বাজবে।
+                </p>
               </div>
             )}
 

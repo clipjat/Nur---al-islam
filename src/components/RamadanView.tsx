@@ -39,6 +39,7 @@ import {
 } from '../utils/prayerNotifications';
 import {generateDynamicRamadanSchedule} from '../utils/prayerTimes';
 import {LiveCountdownText} from './LiveCountdownText';
+import {NativeAlarmReliabilityGuide} from './NativeAlarmReliabilityGuide';
 
 interface RamadanViewProps {
   now: Date;
@@ -376,6 +377,8 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
           </p>
         )}
 
+        {ramadanAlarmConfig.enabled && <NativeAlarmReliabilityGuide />}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Sehri Independent Alarm Card */}
           {(
@@ -530,6 +533,10 @@ export const RamadanView: React.FC<RamadanViewProps> = React.memo(({
             );
           })}
         </div>
+
+        <p className="text-[11px] text-amber-800 dark:text-amber-300/90 bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-900/50 rounded-xl px-3 py-2 leading-relaxed">
+          <strong>কাস্টম সাউন্ড নোট:</strong> নিজস্ব কাস্টম অডিও ফাইল অ্যাপ খোলা থাকা অবস্থায় বাজবে; অ্যাপ সম্পূর্ণ বন্ধ থাকা অবস্থায় অ্যান্ড্রয়েড ব্যাকগ্রাউন্ড নোটিফিকেশনে বিল্ট-ইন আজান সুরেলা চাইম (অথবা ঘণ্টা/নীরব মোড) ব্যবহৃত হয়।
+        </p>
       </section>
 
       {/* Sehri & Iftar Duas */}

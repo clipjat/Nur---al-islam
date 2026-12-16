@@ -216,6 +216,8 @@ import {
   syncNativeKidsDailySchedule,
 } from './utils/kidsDailyReminder';
 import {
+  NOOR_ALARM_RESYNC_EVENT,
+  NOOR_ALARM_STATUS_UPDATED_EVENT,
   buildPrayerWidgetPayload,
   loadStatusBarPrayerEnabled,
   saveStatusBarPrayerEnabled,
@@ -904,9 +906,12 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Keep native 7-day Daily Amal, Jumu'ah, Night Check-in & optional Adhkar schedules synchronized
+  // Keep native 7-day Prayer, Ramadan, Daily Amal, Jumu'ah, Night Check-in & optional Adhkar schedules synchronized
   useEffect(() => {
+    let lastResyncAt = 0;
+
     const syncAllNativeSchedules = () => {
+      lastResyncAt = Date.now();
       const smartContext = {
         city: currentCity,
         mazhab: prefs.mazhab,
@@ -915,7 +920,7 @@ export default function App() {
         alarmConfig: prefs.alarmConfig,
         ramadanAlarmConfig: prefs.ramadanAlarmConfig,
       };
-      void syncNativePrayerAndRamadanAlarms({
+      const prayerSyncPromise = syncNativePrayerAndRamadanAlarms({
         city: currentCity,
         mazhab: prefs.mazhab,
         method: prefs.method,
@@ -939,10 +944,24 @@ export default function App() {
       });
       const kidsCfg = loadKidsDailyReminderConfig();
       void syncNativeKidsDailySchedule(kidsCfg, currentCity.timeZone, smartContext);
+
+      void prayerSyncPromise.finally(() => {
+        window.dispatchEvent(new CustomEvent(NOOR_ALARM_STATUS_UPDATED_EVENT));
+      });
     };
 
     syncAllNativeSchedules();
     const onSmartConfigChanged = () => syncAllNativeSchedules();
+    const onManualResync = () => syncAllNativeSchedules();
+    const onReturnAutoResync = () => {
+      if (Date.now() - lastResyncAt < 2500) return;
+      syncAllNativeSchedules();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        onReturnAutoResync();
+      }
+    };
     const onTasbihUpdated = () => {
       void cancelTodayNightCheckInIfRecorded(new Date(), currentCity.timeZone);
     };
@@ -958,9 +977,11 @@ export default function App() {
     };
 
     window.addEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
+    window.addEventListener(NOOR_ALARM_RESYNC_EVENT, onManualResync);
     window.addEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
     window.addEventListener(KIDS_ACHIEVEMENT_EVENT, onKidsAchievementUpdated);
     window.addEventListener(KIDS_NOTIFICATION_NAV_EVENT, onKidsWebNotifClick);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     let cleanupTap: (() => void) | undefined;
     void registerNativeNotificationTapListener((tab, surahId, kidsQuery) => {
@@ -972,12 +993,25 @@ export default function App() {
     }).then((fn) => {
       cleanupTap = fn;
     });
+
+    let cleanupAppState: (() => void) | undefined;
+    void registerNativeAppStateListener((isActive) => {
+      if (isActive) {
+        onReturnAutoResync();
+      }
+    }).then((fn) => {
+      cleanupAppState = fn;
+    });
+
     return () => {
       window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
+      window.removeEventListener(NOOR_ALARM_RESYNC_EVENT, onManualResync);
       window.removeEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
       window.removeEventListener(KIDS_ACHIEVEMENT_EVENT, onKidsAchievementUpdated);
       window.removeEventListener(KIDS_NOTIFICATION_NAV_EVENT, onKidsWebNotifClick);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       cleanupTap?.();
+      cleanupAppState?.();
     };
   }, [
     currentCity,
