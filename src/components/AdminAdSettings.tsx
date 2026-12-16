@@ -841,20 +841,41 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded-md ${
                           consentDiag.canRequestAds
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
-                            : 'bg-amber-100 text-amber-900 dark:bg-amber-900/70 dark:text-amber-200'
+                            ? consentDiag.fallbackApplied
+                              ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/70 dark:text-amber-200'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200'
+                            : 'bg-rose-100 text-rose-900 dark:bg-rose-900/70 dark:text-rose-200'
                         }`}
                       >
-                        UMP Consent: {consentDiag.checked ? (consentDiag.canRequestAds ? 'সম্মত ✓' : 'সীমিত') : 'অপেক্ষমাণ'}
+                        UMP Consent:{' '}
+                        {!consentDiag.checked
+                          ? 'অপেক্ষমাণ'
+                          : consentDiag.fallbackApplied
+                            ? 'ফলব্যাক সক্রিয় ✓'
+                            : consentDiag.canRequestAds
+                              ? 'সম্মত ✓'
+                              : 'সীমিত'}{' '}
+                        ({consentDiag.consentStatus === 1
+                          ? 'NOT_REQUIRED'
+                          : consentDiag.consentStatus === 2
+                            ? 'REQUIRED'
+                            : consentDiag.consentStatus === 3
+                              ? 'OBTAINED'
+                              : 'UNKNOWN'})
                         {consentDiag.privacyOptionsRequired ? ' · প্রাইভেসি ফর্ম প্রযোজ্য' : ''}
                       </span>
                     )}
                   </div>
                   {nativeAvailable && (
                     <div className="pt-2 space-y-2">
-                      {(nativeDiag.lastError || consentDiag.lastError) && (
+                      {nativeDiag.lastError && (
                         <p className="text-[11px] text-rose-700 dark:text-rose-300 font-mono break-all">
-                          SDK বার্তা: {nativeDiag.lastError || consentDiag.lastError}
+                          SDK বার্তা: {nativeDiag.lastError}
+                        </p>
+                      )}
+                      {consentDiag.lastError && (
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300 font-mono break-all">
+                          UMP বার্তা: {consentDiag.lastError}
                         </p>
                       )}
                       <div className="flex flex-wrap gap-2">
@@ -864,6 +885,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                             const ok = await refreshNativeBanner();
                             const diag = getNativeAdMobDiagnostics();
                             setNativeDiag(diag);
+                            setConsentDiag(getAdConsentDiagnostics());
                             setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: ok ? 'success' : 'error',
@@ -881,6 +903,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           onClick={async () => {
                             const res = await testNativeAppOpenNow();
                             setNativeDiag(getNativeAdMobDiagnostics());
+                            setConsentDiag(getAdConsentDiagnostics());
                             setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: res.ok ? 'success' : 'error',
@@ -896,6 +919,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           onClick={async () => {
                             const res = await testNativeInterstitialNow();
                             setNativeDiag(getNativeAdMobDiagnostics());
+                            setConsentDiag(getAdConsentDiagnostics());
                             setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: res.ok ? 'success' : 'error',
@@ -911,6 +935,7 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           onClick={async () => {
                             const res = await testNativeRewardedNow();
                             setNativeDiag(getNativeAdMobDiagnostics());
+                            setConsentDiag(getAdConsentDiagnostics());
                             setAdAnalytics(getAdAnalyticsSnapshot());
                             setSaveMessage({
                               type: res.ok ? 'success' : 'error',
@@ -952,6 +977,17 @@ export const AdminAdSettings: React.FC<AdminAdSettingsProps> = ({
                           UMP Consent রিসেট
                         </button>
                       </div>
+                      {saveMessage && (
+                        <p
+                          className={`rounded-lg px-3 py-2 text-[11px] font-medium border ${
+                            saveMessage.type === 'success'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          }`}
+                        >
+                          {saveMessage.text}
+                        </p>
+                      )}
                     </div>
                   )}
                   {authenticatedEmail && (

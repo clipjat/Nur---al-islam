@@ -107,6 +107,7 @@ export interface AdConsentDiagnostics {
   privacyOptionsRequired: boolean;
   consentStatus: number;
   source: 'native-ump' | 'cap-admob' | 'web';
+  fallbackApplied?: boolean;
   lastError: string | null;
 }
 
@@ -181,6 +182,7 @@ let consentDiagnostics: AdConsentDiagnostics = {
   privacyOptionsRequired: false,
   consentStatus: 0,
   source: 'web',
+  fallbackApplied: false,
   lastError: null,
 };
 let listenersAttached = false;
@@ -783,26 +785,38 @@ async function ensureNativeAdConsentBeforeInit(): Promise<boolean> {
           }),
         ]);
         if (result) {
+          const rawCanRequest = result.canRequestAds !== false;
+          const statusCode =
+            typeof result.consentStatus === 'number' ? result.consentStatus : 0;
+          const rawError = result.error ? String(result.error) : null;
+          // In Google UMP SDK, ConsentStatus.UNKNOWN (0) indicates UMP could not fetch
+          // status/form (e.g., no GDPR message published in AdMob Console yet, network blip,
+          // or App ID mismatch). Do not permanently block ads globally when UNKNOWN.
+          const fallbackApplied = !rawCanRequest && statusCode === 0;
           consentDiagnostics = {
             checked: true,
-            canRequestAds: result.canRequestAds !== false,
+            canRequestAds: rawCanRequest || fallbackApplied,
             privacyOptionsRequired: Boolean(result.privacyOptionsRequired),
-            consentStatus:
-              typeof result.consentStatus === 'number' ? result.consentStatus : 0,
+            consentStatus: statusCode,
             source: 'native-ump',
-            lastError: result.error ? String(result.error) : null,
+            fallbackApplied,
+            lastError: rawError,
           };
         } else {
           const fallbackStatus = await consentPlugin.getConsentStatus?.().catch(() => null);
+          const fbCanRequest = fallbackStatus ? fallbackStatus.canRequestAds !== false : true;
+          const fbStatus =
+            typeof fallbackStatus?.consentStatus === 'number'
+              ? fallbackStatus.consentStatus
+              : 0;
+          const fbFallbackApplied = !fbCanRequest && fbStatus === 0;
           consentDiagnostics = {
             checked: true,
-            canRequestAds: fallbackStatus ? fallbackStatus.canRequestAds !== false : true,
+            canRequestAds: fbCanRequest || fbFallbackApplied,
             privacyOptionsRequired: Boolean(fallbackStatus?.privacyOptionsRequired),
-            consentStatus:
-              typeof fallbackStatus?.consentStatus === 'number'
-                ? fallbackStatus.consentStatus
-                : 0,
+            consentStatus: fbStatus,
             source: 'native-ump',
+            fallbackApplied: fbFallbackApplied || !fallbackStatus,
             lastError: 'UMP consent check timed out; using safe default',
           };
         }
@@ -884,12 +898,16 @@ export async function openAdPrivacyOptionsForm(): Promise<{
   if (consentPlugin?.showPrivacyOptionsForm) {
     try {
       const res = await consentPlugin.showPrivacyOptionsForm();
+      const rawCanRequest = res?.canRequestAds !== false;
+      const statusCode = typeof res?.consentStatus === 'number' ? res.consentStatus : 0;
+      const fallbackApplied = !rawCanRequest && statusCode === 0;
       consentDiagnostics = {
         checked: true,
-        canRequestAds: res?.canRequestAds !== false,
+        canRequestAds: rawCanRequest || fallbackApplied,
         privacyOptionsRequired: Boolean(res?.privacyOptionsRequired),
-        consentStatus: typeof res?.consentStatus === 'number' ? res.consentStatus : 0,
+        consentStatus: statusCode,
         source: 'native-ump',
+        fallbackApplied,
         lastError: res?.error ? String(res.error) : null,
       };
       window.dispatchEvent(new CustomEvent(ADS_ANALYTICS_UPDATED_EVENT));
@@ -943,6 +961,7 @@ export async function resetAdConsentForTesting(): Promise<{
         privacyOptionsRequired: false,
         consentStatus: 0,
         source: 'native-ump',
+        fallbackApplied: false,
         lastError: null,
       };
       initialized = false;
@@ -1655,7 +1674,7 @@ export async function recoverPendingNativeAds(): Promise<void> {
   if (!initialized) {
     await initializePublisherAds();
   }
-  if (!consentDiagnostics.canRequestAds) return;
+  if (!consentDiagnostics.canRequestAds && !config.useTestIds) return;
 
   const capAdMob = getCapacitorAdMob();
   const tasks: Array<Promise<unknown>> = [];
@@ -1752,7 +1771,7 @@ export async function prepareNativeAppOpenAd(): Promise<boolean> {
     !config.placements.showAppOpenAd ||
     !config.adMob.appOpenUnitId ||
     isAdFreeRewardActive() ||
-    (consentDiagnostics.checked && !consentDiagnostics.canRequestAds)
+    (!config.useTestIds && consentDiagnostics.checked && !consentDiagnostics.canRequestAds)
   ) {
     return false;
   }
@@ -1772,8 +1791,10 @@ export async function initializePublisherAds(): Promise<void> {
 
   initInFlight = (async () => {
     const canRequestAds = await ensureNativeAdConsentBeforeInit();
-    if (!canRequestAds) {
-      lastNativeError = 'Google UMP Consent সম্মতি না থাকায় বিজ্ঞাপন অনুরোধ স্থগিত রয়েছে।';
+    if (!canRequestAds && !config.useTestIds) {
+      lastNativeError =
+        consentDiagnostics.lastError ||
+        'Google UMP Consent সম্মতি না থাকায় বিজ্ঞাপন অনুরোধ স্থগিত রয়েছে।';
       notifyAdsConfigUpdated();
       return;
     }
@@ -1923,7 +1944,7 @@ export async function mountNativeBannerIfSupported(): Promise<boolean> {
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return false;
     }
 
@@ -2030,8 +2051,8 @@ export async function triggerAppOpenAd(onWebFallback: () => void): Promise<void>
   if (!initialized) {
     await initializePublisherAds();
   }
-  if (!consentDiagnostics.canRequestAds) return;
   const config = getEffectiveAdsConfig();
+  if (!consentDiagnostics.canRequestAds && !config.useTestIds) return;
 
   const androidBridge = getAndroidBridge();
   if (androidBridge?.showAppOpenAd) {
@@ -2148,7 +2169,7 @@ export async function testNativeAppOpenNow(): Promise<{ok: boolean; message: str
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return {
         ok: false,
         message: 'Google UMP Consent সম্মতি না থাকায় App Open বিজ্ঞাপন স্থগিত আছে। গোপনীয়তা পাতা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
@@ -2206,7 +2227,7 @@ export async function testNativeInterstitialNow(): Promise<{ok: boolean; message
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return {
         ok: false,
         message: 'Google UMP Consent সম্মতি না থাকায় Interstitial বিজ্ঞাপন স্থগিত আছে। গোপনীয়তা পাতা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
@@ -2276,7 +2297,7 @@ export async function triggerRewardedAd(
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return {
         ok: false,
         message: 'বিজ্ঞাপন প্রাইভেসি সম্মতি (UMP Consent) না থাকায় রিওয়ার্ডেড ভিডিও দেখানো যাচ্ছে না। গোপনীয়তা নীতিমালা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
@@ -2333,7 +2354,7 @@ export async function testNativeRewardedNow(): Promise<{ok: boolean; message: st
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return {
         ok: false,
         message: 'Google UMP Consent সম্মতি না থাকায় Rewarded ভিডিও স্থগিত আছে। গোপনীয়তা পাতা থেকে প্রাইভেসি পছন্দ অনুমোদন করুন।',
@@ -2381,7 +2402,7 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return;
     }
     recordAdEvent('interstitial', 'request', {source: 'native'});
@@ -2426,7 +2447,7 @@ export async function triggerInterstitialAd(onWebFallback: () => void): Promise<
     if (!initialized) {
       await initializePublisherAds();
     }
-    if (!consentDiagnostics.canRequestAds) {
+    if (!consentDiagnostics.canRequestAds && !config.useTestIds) {
       return;
     }
     recordAdEvent('interstitial', 'request', {source: 'native'});
