@@ -527,5 +527,22 @@ html[data-theme-preset='makkah-gold']:not(.dark) main article {
   border-color: rgba(217, 179, 108, 0.34);
 }
 
+/* Web / iOS PWA safe-area support (native Android applies insets via MainActivity) */
+html:not(.noor-native-android) .noor-header-bar {
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(3rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 1024px) {
+  html:not(.noor-native-android) .noor-header-bar {
+    height: calc(4rem + env(safe-area-inset-top, 0px));
+  }
+}
+
+html:not(.noor-native-android) .noor-mobile-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  height: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+}
+
 
 

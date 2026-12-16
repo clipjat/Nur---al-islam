@@ -550,6 +550,11 @@ export default function App() {
     let active = true;
     let cleanupNativeAppState: (() => void) | null = null;
 
+    const cap = window.Capacitor;
+    if (cap?.isNativePlatform?.() && cap.getPlatform?.() === 'android') {
+      document.documentElement.classList.add('noor-native-android');
+    }
+
     const latest = getActiveAdsConfig();
     setAdsConfig(latest);
     if (latest.enabled) {
@@ -1720,7 +1725,7 @@ export default function App() {
         {/* Main Content Viewport */}
         <main
           className={`flex-1 min-w-0 space-y-4 ${
-            nativeBannerTakenOver ? 'pb-20 lg:pb-0' : ''
+            nativeBannerTakenOver ? 'pb-20 lg:pb-16' : ''
           }`}
         >
           {activeAlarmBanner && (
@@ -2052,7 +2057,7 @@ export default function App() {
       {/* Mobile Bottom Thumb Navigation (<= 15% combined sticky height with 48px header) */}
       <nav
         aria-label="মোবাইল নেভিগেশন"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#0E1714]/95 lg:backdrop-blur-md border-t border-stone-200 dark:border-emerald-950/70 grid grid-cols-5 items-center"
+        className="noor-mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-[#0E1714]/95 lg:backdrop-blur-md border-t border-stone-200 dark:border-emerald-950/70 grid grid-cols-5 items-center"
       >
         {mobileTabs.map((tab) => {
           const active = activeTab === tab.id;
