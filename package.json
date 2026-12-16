@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "nur-al-islam",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -12,7 +12,6 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/google.maps": "^3.67.0",
     "@types/leaflet": "^1.9.23",

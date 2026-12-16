@@ -32,6 +32,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" || true
           fi
 
       - name: Install web dependencies & build dist
@@ -67,6 +68,24 @@ jobs:
               let gradle = fs.readFileSync(admobGradlePath, "utf8");
               gradle = gradle.replace(/implementation(\s*\(?\s*[\x27"]com\.google\.android\.gms:play-services-ads)/g, "api$1");
               fs.writeFileSync(admobGradlePath, gradle);
+            }
+
+            const varsGradlePath = "android/variables.gradle";
+            if (fs.existsSync(varsGradlePath)) {
+              let varsGradle = fs.readFileSync(varsGradlePath, "utf8");
+              varsGradle = varsGradle
+                .replace(/compileSdkVersion\s*=\s*\d+/, "compileSdkVersion = 36")
+                .replace(/targetSdkVersion\s*=\s*\d+/, "targetSdkVersion = 36");
+              fs.writeFileSync(varsGradlePath, varsGradle, "utf8");
+            }
+
+            const gradlePropsPath = "android/gradle.properties";
+            if (fs.existsSync(gradlePropsPath)) {
+              let props = fs.readFileSync(gradlePropsPath, "utf8");
+              if (!props.includes("android.suppressUnsupportedCompileSdk")) {
+                props = `${props.trimEnd()}\nandroid.suppressUnsupportedCompileSdk=35,36\n`;
+                fs.writeFileSync(gradlePropsPath, props, "utf8");
+              }
             }
 
             const appGradlePath = "android/app/build.gradle";
