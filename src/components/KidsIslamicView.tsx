@@ -3,6 +3,7 @@ import {
   Award,
   BookOpen,
   BookOpenCheck,
+  CalendarCheck,
   Check,
   CheckCircle2,
   Droplets,
@@ -19,6 +20,7 @@ import {
   Star,
   Trophy,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -33,6 +35,8 @@ import {
   KIDS_STORIES,
   KIDS_WUDU_STEPS,
   KidsAdabCategory,
+  KidsQuizQuestion,
+  KidsQuizTopic,
 } from '../data/kidsIslamicData';
 import {ShareCardPayload} from '../types/islamic';
 import {toBengaliDigits} from '../utils/bengali';
@@ -96,11 +100,71 @@ type KidsSubTab =
   | 'achievements';
 type AdabFilter = 'সব' | KidsAdabCategory;
 type StoryFilter = 'সব' | 'নবীগণের গল্প' | 'সাহাবীদের গল্প';
-type QuizTopicFilter =
-  | 'সব'
-  | 'ঈমান ও কুরআন'
-  | 'নবী-রাসূল ও সাহাবী'
-  | 'নামাজ, রোজা ও আদব';
+type QuizTopicFilter = 'সব' | KidsQuizTopic;
+type QuizDifficultyFilter = 'সব' | 'easy' | 'medium';
+type QuizRoundMode = 'daily-5' | 'quick-10' | 'quick-15' | 'all';
+
+interface QuizWrongReviewItem {
+  question: KidsQuizQuestion;
+  chosenIndex: number;
+}
+
+const QUIZ_SOUND_PREF_KEY = 'noor_kids_quiz_sound_v1';
+const KIDS_DAILY_QUIZ_DONE_KEY = 'noor_kids_daily_quiz_done_date_v1';
+
+const ALL_QUIZ_TOPICS: QuizTopicFilter[] = [
+  'সব',
+  'ঈমান ও কুরআন',
+  'নবী-রাসূল ও সাহাবী',
+  'নামাজ, রোজা ও আদব',
+  'কুরআনের প্রাণী ও আল্লাহর সৃষ্টি',
+  'প্রতিদিনের দোয়া ও সুন্নাহ',
+  'রমজান, হজ ও দুই ঈদ',
+];
+
+function getQuizQuestionDifficulty(q: KidsQuizQuestion): 'easy' | 'medium' {
+  if (q.difficulty) return q.difficulty;
+  return q.questionBn.length <= 68 && q.optionsBn.every((o) => o.length <= 28)
+    ? 'easy'
+    : 'medium';
+}
+
+function getDailyQuizSeed(dateKey: string): number {
+  let hash = 131;
+  for (let i = 0; i < dateKey.length; i += 1) {
+    hash = (hash * 31 + dateKey.charCodeAt(i)) % 233280;
+  }
+  return hash || 7919;
+}
+
+function deterministicShuffle<T>(items: T[], seedValue: number): T[] {
+  const copy = [...items];
+  let seed = Math.abs(seedValue) || 1337;
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    seed = (seed * 9301 + 49297) % 233280;
+    const j = seed % (i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function loadQuizSoundPref(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return localStorage.getItem(QUIZ_SOUND_PREF_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function isDailyQuizDoneForDate(dateKey: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(KIDS_DAILY_QUIZ_DONE_KEY) === dateKey;
+  } catch {
+    return false;
+  }
+}
 
 export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   initialSearchQuery = '',
@@ -115,7 +179,10 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
   // Quiz state
   const [quizTopicFilter, setQuizTopicFilter] = useState<QuizTopicFilter>('সব');
-  const [quizShuffleSeed, setQuizShuffleSeed] = useState<number>(0);
+  const [quizDifficultyFilter, setQuizDifficultyFilter] =
+    useState<QuizDifficultyFilter>('সব');
+  const [quizRoundMode, setQuizRoundMode] = useState<QuizRoundMode>('quick-10');
+  const [quizShuffleSeed, setQuizShuffleSeed] = useState<number>(17);
   const [quizIndex, setQuizIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [quizScore, setQuizScore] = useState(0);
@@ -124,6 +191,13 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   const [lastQuizMaxStreak, setLastQuizMaxStreak] = useState(0);
   const [quizFinished, setQuizFinished] = useState(false);
   const [lastQuizEarnedPoints, setLastQuizEarnedPoints] = useState(0);
+  const [lastQuizDailyBonusAwarded, setLastQuizDailyBonusAwarded] = useState(false);
+  const [quizWrongItems, setQuizWrongItems] = useState<QuizWrongReviewItem[]>([]);
+  const [quizSoundEnabled, setQuizSoundEnabled] = useState<boolean>(loadQuizSoundPref);
+  const [dailyQuizCompletedToday, setDailyQuizCompletedToday] = useState<boolean>(() =>
+    isDailyQuizDoneForDate(getTodayKey())
+  );
+  const quizAudioCtxRef = useRef<AudioContext | null>(null);
 
   // Leaderboard & Achievement Showcase state
   const [showcaseSection, setShowcaseSection] = useState<ShowcaseSection>('all');
@@ -326,7 +400,9 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     setQuizScore(0);
     setQuizCurrentStreak(0);
     setQuizMaxStreak(0);
+    setQuizWrongItems([]);
     setQuizFinished(false);
+    setLastQuizDailyBonusAwarded(false);
   };
 
   const handleClearQuizBoard = () => {
@@ -368,6 +444,10 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     return () => {
       stopTts();
       stopQuranAudio();
+      if (quizAudioCtxRef.current) {
+        void quizAudioCtxRef.current.close().catch(() => {});
+        quizAudioCtxRef.current = null;
+      }
     };
   }, []);
 
@@ -668,47 +748,128 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   }, [normalizedQuery, storyFilter]);
 
   const activeQuizQuestions = useMemo(() => {
-    const base =
+    if (quizRoundMode === 'daily-5') {
+      const dailySeed = getDailyQuizSeed(getTodayKey());
+      return deterministicShuffle(KIDS_QUIZ_QUESTIONS, dailySeed).slice(0, 5);
+    }
+
+    const byTopic =
       quizTopicFilter === 'সব'
         ? KIDS_QUIZ_QUESTIONS
         : KIDS_QUIZ_QUESTIONS.filter((q) => q.topic === quizTopicFilter);
-    if (quizShuffleSeed === 0) return base;
-    const copy = [...base];
-    let seed = quizShuffleSeed;
-    for (let i = copy.length - 1; i > 0; i -= 1) {
-      seed = (seed * 9301 + 49297) % 233280;
-      const j = seed % (i + 1);
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  }, [quizTopicFilter, quizShuffleSeed]);
+    const byDifficulty =
+      quizDifficultyFilter === 'সব'
+        ? byTopic
+        : byTopic.filter((q) => getQuizQuestionDifficulty(q) === quizDifficultyFilter);
+    const pool = byDifficulty.length > 0 ? byDifficulty : byTopic;
+    const ordered =
+      quizShuffleSeed === 0 ? pool : deterministicShuffle(pool, quizShuffleSeed);
+    if (quizRoundMode === 'quick-10') return ordered.slice(0, 10);
+    if (quizRoundMode === 'quick-15') return ordered.slice(0, 15);
+    return ordered;
+  }, [quizRoundMode, quizTopicFilter, quizDifficultyFilter, quizShuffleSeed]);
 
   const currentQuestion = activeQuizQuestions[quizIndex] || activeQuizQuestions[0];
 
-  const handleChangeQuizTopic = (topic: QuizTopicFilter) => {
-    setQuizTopicFilter(topic);
+  const playQuizFeedbackTone = (kind: 'correct' | 'wrong' | 'finish') => {
+    if (!quizSoundEnabled || typeof window === 'undefined') return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as {webkitAudioContext?: typeof AudioContext})
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!quizAudioCtxRef.current || quizAudioCtxRef.current.state === 'closed') {
+        quizAudioCtxRef.current = new AudioCtx();
+      }
+      const ctx = quizAudioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      const notes =
+        kind === 'correct'
+          ? [523.25, 659.25, 783.99]
+          : kind === 'finish'
+            ? [523.25, 659.25, 783.99, 1046.5]
+            : [329.63, 261.63];
+      const baseTime = ctx.currentTime + 0.01;
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = kind === 'wrong' ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, baseTime + i * 0.085);
+        gain.gain.setValueAtTime(0.001, baseTime + i * 0.085);
+        gain.gain.exponentialRampToValueAtTime(
+          kind === 'wrong' ? 0.09 : 0.12,
+          baseTime + i * 0.085 + 0.02
+        );
+        gain.gain.exponentialRampToValueAtTime(0.001, baseTime + i * 0.085 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(baseTime + i * 0.085);
+        osc.stop(baseTime + i * 0.085 + 0.2);
+      });
+    } catch {
+      // ignore Web Audio restrictions
+    }
+  };
+
+  const resetQuizRoundState = () => {
+    if (speakingId?.startsWith('quiz-')) stopTts();
     setQuizIndex(0);
     setSelectedOption(null);
     setQuizScore(0);
     setQuizCurrentStreak(0);
     setQuizMaxStreak(0);
+    setQuizWrongItems([]);
     setQuizFinished(false);
+    setLastQuizDailyBonusAwarded(false);
+  };
+
+  const handleToggleQuizSound = () => {
+    const next = !quizSoundEnabled;
+    setQuizSoundEnabled(next);
+    try {
+      localStorage.setItem(QUIZ_SOUND_PREF_KEY, String(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleChangeQuizTopic = (topic: QuizTopicFilter) => {
+    if (quizRoundMode === 'daily-5') {
+      setQuizRoundMode('quick-10');
+    }
+    setQuizTopicFilter(topic);
+    resetQuizRoundState();
+  };
+
+  const handleChangeQuizDifficulty = (diff: QuizDifficultyFilter) => {
+    if (quizRoundMode === 'daily-5') {
+      setQuizRoundMode('quick-10');
+    }
+    setQuizDifficultyFilter(diff);
+    resetQuizRoundState();
+  };
+
+  const handleChangeQuizRoundMode = (mode: QuizRoundMode) => {
+    setQuizRoundMode(mode);
+    if (mode !== 'daily-5' && quizShuffleSeed === 0) {
+      setQuizShuffleSeed((Date.now() % 90000) + 17);
+    }
+    resetQuizRoundState();
   };
 
   const handleShuffleQuiz = () => {
-    setQuizShuffleSeed((s) => (s === 0 ? Date.now() % 100000 : s + 17));
-    setQuizIndex(0);
-    setSelectedOption(null);
-    setQuizScore(0);
-    setQuizCurrentStreak(0);
-    setQuizMaxStreak(0);
-    setQuizFinished(false);
+    setQuizShuffleSeed((s) => (s === 0 ? (Date.now() % 90000) + 17 : s + 19));
+    resetQuizRoundState();
   };
 
   const handleSelectOption = (optionIdx: number) => {
     if (selectedOption !== null || !currentQuestion) return;
     setSelectedOption(optionIdx);
     if (optionIdx === currentQuestion.correctIndex) {
+      playQuizFeedbackTone('correct');
       setQuizScore((s) => s + 1);
       setQuizCurrentStreak((prev) => {
         const next = prev + 1;
@@ -716,11 +877,14 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
         return next;
       });
     } else {
+      playQuizFeedbackTone('wrong');
       setQuizCurrentStreak(0);
+      setQuizWrongItems((prev) => [...prev, {question: currentQuestion, chosenIndex: optionIdx}]);
     }
   };
 
   const handleNextQuestion = () => {
+    if (speakingId?.startsWith('quiz-')) stopTts();
     if (quizIndex + 1 < activeQuizQuestions.length) {
       setQuizIndex((i) => i + 1);
       setSelectedOption(null);
@@ -728,6 +892,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     }
 
     setQuizFinished(true);
+    playQuizFeedbackTone('finish');
     const today = getTodayKey();
     const prevDaily =
       progress.dailyActivity.dateKey === today
@@ -736,9 +901,21 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
     const total = activeQuizQuestions.length;
     const accuracy = total > 0 ? Math.round((quizScore / total) * 100) : 0;
     const isHighRound = accuracy >= 80 && total >= 5;
-    const roundPts = quizScore * 10 + quizMaxStreak * 2 + 15;
+    const isFirstDailyToday =
+      quizRoundMode === 'daily-5' && !isDailyQuizDoneForDate(today);
+    const dailyBonusPts = isFirstDailyToday ? 25 : 0;
+    const roundPts = quizScore * 10 + quizMaxStreak * 2 + 15 + dailyBonusPts;
     setLastQuizEarnedPoints(roundPts);
     setLastQuizMaxStreak(quizMaxStreak);
+    setLastQuizDailyBonusAwarded(isFirstDailyToday);
+    if (isFirstDailyToday) {
+      try {
+        localStorage.setItem(KIDS_DAILY_QUIZ_DONE_KEY, today);
+      } catch {
+        // ignore
+      }
+      setDailyQuizCompletedToday(true);
+    }
 
     const best = Math.max(progress.quizBestScore, quizScore);
     const earnedBonus = Math.max(progress.bonusQuizStars, quizScore);
@@ -759,10 +936,12 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
       true
     );
 
+    const roundLabel =
+      quizRoundMode === 'daily-5' ? 'আজকের ৫ প্রশ্নের চ্যালেঞ্জ' : quizTopicFilter;
     recordKidsQuizLeaderboardEntry({
       state: saved.nextState,
       summary: saved.summary,
-      topic: quizTopicFilter,
+      topic: roundLabel,
       score: quizScore,
       total,
       maxStreak: quizMaxStreak,
@@ -773,12 +952,10 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   };
 
   const handleResetQuiz = () => {
-    setQuizIndex(0);
-    setSelectedOption(null);
-    setQuizScore(0);
-    setQuizCurrentStreak(0);
-    setQuizMaxStreak(0);
-    setQuizFinished(false);
+    if (quizRoundMode !== 'daily-5') {
+      setQuizShuffleSeed((s) => s + 23);
+    }
+    resetQuizRoundState();
   };
 
   return (
@@ -1890,58 +2067,151 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
             </div>
           </section>
 
-          {/* Topic Filter & Shuffle */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  'সব',
-                  'ঈমান ও কুরআন',
-                  'নবী-রাসূল ও সাহাবী',
-                  'নামাজ, রোজা ও আদব',
-                ] as const
-              ).map((topic) => {
-                const count =
-                  topic === 'সব'
-                    ? KIDS_QUIZ_QUESTIONS.length
-                    : KIDS_QUIZ_QUESTIONS.filter((q) => q.topic === topic).length;
-                return (
+          {/* Round Mode, Difficulty, Topic Filter, Sound & Shuffle */}
+          <div className="rounded-2xl border border-stone-200/80 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'daily-5' as QuizRoundMode,
+                      label: dailyQuizCompletedToday
+                        ? 'আজকের ৫ প্রশ্ন (সম্পন্ন ✓)'
+                        : 'আজকের ৫ প্রশ্ন (+২৫ বোনাস)',
+                      icon: <CalendarCheck className="w-3.5 h-3.5 shrink-0" />,
+                    },
+                    {id: 'quick-10' as QuizRoundMode, label: '১০ প্রশ্নের কুইক'},
+                    {id: 'quick-15' as QuizRoundMode, label: '১৫ প্রশ্ন'},
+                    {
+                      id: 'all' as QuizRoundMode,
+                      label: `সব (${toBengaliDigits(KIDS_QUIZ_QUESTIONS.length)})`,
+                    },
+                  ] as Array<{id: QuizRoundMode; label: string; icon?: React.ReactNode}>
+                ).map((mode) => (
                   <button
-                    key={topic}
+                    key={mode.id}
                     type="button"
-                    onClick={() => handleChangeQuizTopic(topic)}
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors tabular-nums ${
-                      quizTopicFilter === topic
-                        ? 'border-emerald-700 bg-emerald-700 text-white'
-                        : 'border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] text-stone-700 dark:text-stone-200'
+                    onClick={() => handleChangeQuizRoundMode(mode.id)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors tabular-nums ${
+                      quizRoundMode === mode.id
+                        ? mode.id === 'daily-5'
+                          ? 'border-amber-600 bg-amber-600 text-white'
+                          : 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-stone-200 dark:border-emerald-900/70 bg-stone-50/70 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200'
                     }`}
                   >
-                    {topic === 'সব'
-                      ? `সব বিষয় (${toBengaliDigits(count)})`
-                      : `${topic} (${toBengaliDigits(count)})`}
+                    {mode.icon}
+                    <span>{mode.label}</span>
                   </button>
-                );
-              })}
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleQuizSound}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    quizSoundEnabled
+                      ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/75 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200'
+                      : 'border-stone-200 dark:border-emerald-900/70 bg-stone-100 dark:bg-[#0F1815] text-stone-500 dark:text-stone-400'
+                  }`}
+                >
+                  {quizSoundEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  )}
+                  <span>{quizSoundEnabled ? 'শব্দ চালু' : 'নীরব'}</span>
+                </button>
+
+                {quizRoundMode !== 'daily-5' && (
+                  <button
+                    type="button"
+                    onClick={handleShuffleQuiz}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/75 dark:bg-amber-950/35 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1.5"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>এলোমেলো করুন</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleShuffleQuiz}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/75 dark:bg-amber-950/35 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1.5"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              <span>প্রশ্ন এলোমেলো করুন</span>
-            </button>
+            {quizRoundMode === 'daily-5' ? (
+              <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-900/60 rounded-xl px-3 py-2">
+                আজকের ডেইলি চ্যালেঞ্জে সব বিষয় থেকে বাছাই করা {toBengaliDigits(5)}টি প্রশ্ন এসেছে। প্রতিদিন প্রথমবার শেষ করলে অতিরিক্ত +{toBengaliDigits(25)} বোনাস পয়েন্ট পাবে!
+              </p>
+            ) : (
+              <div className="space-y-2.5 pt-1 border-t border-stone-100 dark:border-emerald-950/60">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 mr-1">
+                    কঠিনতা:
+                  </span>
+                  {(
+                    [
+                      {id: 'সব', label: 'সব স্তর'},
+                      {id: 'easy', label: 'সহজ (৫–৭ বছর)'},
+                      {id: 'medium', label: 'মাঝারি (৮–১২ বছর)'},
+                    ] as const
+                  ).map((lvl) => (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      onClick={() => handleChangeQuizDifficulty(lvl.id)}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                        quizDifficultyFilter === lvl.id
+                          ? 'border-emerald-700 bg-emerald-700 text-white'
+                          : 'border-stone-200 dark:border-emerald-900/70 bg-stone-50/70 dark:bg-[#0F1815] text-stone-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {lvl.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_QUIZ_TOPICS.map((topic) => {
+                    const count =
+                      topic === 'সব'
+                        ? KIDS_QUIZ_QUESTIONS.length
+                        : KIDS_QUIZ_QUESTIONS.filter((q) => q.topic === topic).length;
+                    return (
+                      <button
+                        key={topic}
+                        type="button"
+                        onClick={() => handleChangeQuizTopic(topic)}
+                        className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors tabular-nums ${
+                          quizTopicFilter === topic
+                            ? 'border-emerald-700 bg-emerald-700 text-white'
+                            : 'border-stone-200 dark:border-emerald-900/70 bg-stone-50/60 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200'
+                        }`}
+                      >
+                        {topic === 'সব'
+                          ? `সব বিষয় (${toBengaliDigits(count)})`
+                          : `${topic} (${toBengaliDigits(count)})`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <section className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-4 shadow-sm">
             {!quizFinished && currentQuestion ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-stone-600 dark:text-stone-300">
-                  <span>
-                    {currentQuestion.topic} · প্রশ্ন {toBengaliDigits(quizIndex + 1)} /{' '}
-                    {toBengaliDigits(activeQuizQuestions.length)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {currentQuestion.topic} · প্রশ্ন {toBengaliDigits(quizIndex + 1)} /{' '}
+                      {toBengaliDigits(activeQuizQuestions.length)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-stone-100 dark:bg-[#0F1815] text-[10px] font-bold text-stone-600 dark:text-stone-300">
+                      {getQuizQuestionDifficulty(currentQuestion) === 'easy'
+                        ? 'সহজ স্তর'
+                        : 'মাঝারি স্তর'}
+                    </span>
+                  </div>
                   <div className="flex items-center gap-3 tabular-nums">
                     <span className="text-orange-600 dark:text-orange-300 inline-flex items-center gap-1">
                       <Flame className="w-3.5 h-3.5" />
@@ -1964,9 +2234,36 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                   />
                 </div>
 
-                <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 pt-1">
-                  {currentQuestion.questionBn}
-                </h3>
+                <div className="flex flex-wrap items-start justify-between gap-3 pt-1">
+                  <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 flex-1 min-w-[200px]">
+                    {currentQuestion.questionBn}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speakBengali(
+                        `quiz-q-${currentQuestion.id}`,
+                        `${currentQuestion.questionBn}। অপশন ১: ${currentQuestion.optionsBn[0]}। অপশন ২: ${currentQuestion.optionsBn[1]}। অপশন ৩: ${currentQuestion.optionsBn[2]}। অপশন ৪: ${currentQuestion.optionsBn[3]}`
+                      )
+                    }
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
+                      speakingId === `quiz-q-${currentQuestion.id}`
+                        ? 'border-emerald-600 bg-emerald-700 text-white'
+                        : 'border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200'
+                    }`}
+                  >
+                    {speakingId === `quiz-q-${currentQuestion.id}` ? (
+                      <Square className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                    )}
+                    <span>
+                      {speakingId === `quiz-q-${currentQuestion.id}`
+                        ? 'থামান'
+                        : 'প্রশ্ন শুনুন'}
+                    </span>
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {currentQuestion.optionsBn.map((opt, idx) => {
@@ -1994,6 +2291,9 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                         onClick={() => handleSelectOption(idx)}
                         className={`min-h-[48px] text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors ${btnClass}`}
                       >
+                        <span className="inline-block font-bold mr-2 text-emerald-700 dark:text-emerald-400">
+                          {toBengaliDigits(idx + 1)}.
+                        </span>
                         {opt}
                       </button>
                     );
@@ -2002,11 +2302,38 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
                 {selectedOption !== null && (
                   <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-[#0F1815] p-3.5 space-y-2.5">
-                    <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                      {selectedOption === currentQuestion.correctIndex
-                        ? 'মাশাআল্লাহ! একদম সঠিক উত্তর!'
-                        : 'চমৎকার চেষ্টা! সঠিক তথ্যটি জেনে নাও:'}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        {selectedOption === currentQuestion.correctIndex
+                          ? 'মাশাআল্লাহ! একদম সঠিক উত্তর!'
+                          : 'চমৎকার চেষ্টা! সঠিক তথ্যটি জেনে নাও:'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speakBengali(
+                            `quiz-exp-${currentQuestion.id}`,
+                            currentQuestion.explanationBn
+                          )
+                        }
+                        className={`min-h-[30px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 ${
+                          speakingId === `quiz-exp-${currentQuestion.id}`
+                            ? 'border-emerald-600 bg-emerald-700 text-white'
+                            : 'border-emerald-200 dark:border-emerald-800 bg-white dark:bg-[#121C19] text-emerald-800 dark:text-emerald-200'
+                        }`}
+                      >
+                        {speakingId === `quiz-exp-${currentQuestion.id}` ? (
+                          <Square className="w-3 h-3" />
+                        ) : (
+                          <Volume2 className="w-3 h-3" />
+                        )}
+                        <span>
+                          {speakingId === `quiz-exp-${currentQuestion.id}`
+                            ? 'থামান'
+                            : 'ব্যাখ্যা শুনুন'}
+                        </span>
+                      </button>
+                    </div>
                     <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-200 leading-relaxed">
                       {currentQuestion.explanationBn}
                     </p>
@@ -2023,47 +2350,107 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                 )}
               </>
             ) : (
-              <div className="text-center py-4 space-y-3">
-                <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center mx-auto">
-                  <Award className="w-8 h-8" />
+              <div className="py-3 space-y-5">
+                <div className="text-center space-y-3">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center mx-auto">
+                    <Award className="w-8 h-8" />
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100">
+                    মাশাআল্লাহ! কুইজ সম্পন্ন হয়েছে
+                  </h2>
+                  <p className="text-sm text-stone-600 dark:text-stone-300 tabular-nums">
+                    তোমার স্কোর:{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-300">
+                      {toBengaliDigits(quizScore)}
+                    </strong>{' '}
+                    / {toBengaliDigits(activeQuizQuestions.length)} (সর্বোচ্চ:{' '}
+                    {toBengaliDigits(progress.quizBestScore)} · সেরা ধারা:{' '}
+                    {toBengaliDigits(lastQuizMaxStreak)})
+                  </p>
+                  <p className="text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                    এই রাউন্ডে অর্জিত: +{toBengaliDigits(lastQuizEarnedPoints)} পয়েন্ট
+                    {lastQuizDailyBonusAwarded ? ' (+২৫ ডেইলি বোনাসসহ!)' : ''} · মোট তারা:{' '}
+                    {toBengaliDigits(totalStars)}★
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleResetQuiz}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>আবার খেলো</span>
+                    </button>
+                    {onShareCard && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onShareCard({
+                            badge: `ছোটদের ইসলামিক কুইজ · ${progress.playerName}`,
+                            bangla: `মাশাআল্লাহ! আমি ${toBengaliDigits(
+                              activeQuizQuestions.length
+                            )}টি প্রশ্নের মধ্যে ${toBengaliDigits(
+                              quizScore
+                            )}টি সঠিক উত্তর দিয়ে +${toBengaliDigits(
+                              lastQuizEarnedPoints
+                            )} পয়েন্ট অর্জন করেছি!`,
+                            reference: `${achievementSummary.equippedTitle.titleBn} · স্তর ${toBengaliDigits(
+                              achievementSummary.level.levelNo
+                            )}`,
+                          })
+                        }
+                        className="min-h-[44px] px-4 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/75 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-sm font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        <span>ফলাফল শেয়ার</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubTab('achievements');
+                        setShowcaseSection('leaderboard');
+                      }}
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-sm font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Trophy className="w-4 h-4" />
+                      <span>লিডারবোর্ড ও লেভেল</span>
+                    </button>
+                  </div>
                 </div>
-                <h2 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100">
-                  মাশাআল্লাহ! কুইজ সম্পন্ন হয়েছে
-                </h2>
-                <p className="text-sm text-stone-600 dark:text-stone-300 tabular-nums">
-                  তোমার স্কোর:{' '}
-                  <strong className="text-emerald-700 dark:text-emerald-300">
-                    {toBengaliDigits(quizScore)}
-                  </strong>{' '}
-                  / {toBengaliDigits(activeQuizQuestions.length)} (সর্বোচ্চ:{' '}
-                  {toBengaliDigits(progress.quizBestScore)} · সেরা ধারা:{' '}
-                  {toBengaliDigits(lastQuizMaxStreak)})
-                </p>
-                <p className="text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-                  এই রাউন্ডে অর্জিত: +{toBengaliDigits(lastQuizEarnedPoints)} পয়েন্ট · মোট তারা:{' '}
-                  {toBengaliDigits(totalStars)}★ (লিডারবোর্ডে সংরক্ষিত)
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleResetQuiz}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>আবার খেলো</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubTab('achievements');
-                      setShowcaseSection('leaderboard');
-                    }}
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-sm font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Trophy className="w-4 h-4" />
-                    <span>লিডারবোর্ড ও লেভেল দেখো</span>
-                  </button>
-                </div>
+
+                {quizWrongItems.length === 0 ? (
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 text-center text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+                    শতভাগ সঠিক উত্তর! এই রাউন্ডে কোনো ভুল হয়নি — অসাধারণ মনোযোগ!
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-[#0F1815] p-4 space-y-3">
+                    <h3 className="text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200">
+                      আজ যা নতুন শিখলাম ({toBengaliDigits(quizWrongItems.length)}টি প্রশ্নের সঠিক পাঠ)
+                    </h3>
+                    <div className="space-y-2.5">
+                      {quizWrongItems.map((item, idx) => (
+                        <div
+                          key={item.question.id}
+                          className="rounded-xl border border-stone-200/80 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-3 space-y-1.5"
+                        >
+                          <p className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                            {toBengaliDigits(idx + 1)}. {item.question.questionBn}
+                          </p>
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                            তোমার উত্তর: {item.question.optionsBn[item.chosenIndex]}
+                          </p>
+                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                            সঠিক উত্তর: {item.question.optionsBn[item.question.correctIndex]}
+                          </p>
+                          <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed">
+                            {item.question.explanationBn}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </section>
