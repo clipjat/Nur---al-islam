@@ -88,6 +88,7 @@ import {KidsDailyReminderCard} from './KidsDailyReminderCard';
 interface KidsIslamicViewProps {
   initialSearchQuery?: string;
   onShareCard?: (payload: ShareCardPayload) => void;
+  onSectionSwitch?: () => void;
 }
 
 type KidsSubTab =
@@ -169,11 +170,24 @@ function isDailyQuizDoneForDate(dateKey: string): boolean {
 export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
   initialSearchQuery = '',
   onShareCard,
+  onSectionSwitch,
 }) => {
   const [subTab, setSubTab] = useState<KidsSubTab>('kalima');
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [progress, setProgress] = useState<KidsProgressState>(loadKidsProgress);
   const [surahDuaSection, setSurahDuaSection] = useState<'surah' | 'dua'>('surah');
+
+  const navigateToSubTab = (nextTab: KidsSubTab) => {
+    if (nextTab === subTab) return;
+    setSubTab(nextTab);
+    onSectionSwitch?.();
+  };
+
+  const navigateToSurahDuaSection = (nextSection: 'surah' | 'dua') => {
+    if (nextSection === surahDuaSection) return;
+    setSurahDuaSection(nextSection);
+    onSectionSwitch?.();
+  };
   const [adabFilter, setAdabFilter] = useState<AdabFilter>('সব');
   const [storyFilter, setStoryFilter] = useState<StoryFilter>('সব');
 
@@ -978,7 +992,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              setSubTab('achievements');
+              navigateToSubTab('achievements');
               setShowcaseSection(achievementSummary.canUpgradeLevel ? 'all' : 'leaderboard');
             }}
             className="text-left rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-white/95 dark:bg-[#0F1815] px-4 py-3 flex items-center gap-3 shrink-0 hover:border-amber-500 transition-colors"
@@ -1046,7 +1060,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           <button
             type="button"
-            onClick={() => setSubTab('kalima')}
+            onClick={() => navigateToSubTab('kalima')}
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               subTab === 'kalima'
                 ? 'border-emerald-700 bg-emerald-700 text-white'
@@ -1059,7 +1073,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('surahdua')}
+            onClick={() => navigateToSubTab('surahdua')}
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               subTab === 'surahdua'
                 ? 'border-emerald-700 bg-emerald-700 text-white'
@@ -1072,7 +1086,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('wudusalah')}
+            onClick={() => navigateToSubTab('wudusalah')}
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               subTab === 'wudusalah'
                 ? 'border-emerald-700 bg-emerald-700 text-white'
@@ -1085,7 +1099,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('adab')}
+            onClick={() => navigateToSubTab('adab')}
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               subTab === 'adab'
                 ? 'border-emerald-700 bg-emerald-700 text-white'
@@ -1098,7 +1112,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('stories')}
+            onClick={() => navigateToSubTab('stories')}
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               subTab === 'stories'
                 ? 'border-emerald-700 bg-emerald-700 text-white'
@@ -1111,7 +1125,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('quiz')}
+            onClick={() => navigateToSubTab('quiz')}
             className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
               subTab === 'quiz'
                 ? 'border-emerald-700 bg-emerald-700 text-white'
@@ -1124,7 +1138,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setSubTab('achievements')}
+            onClick={() => navigateToSubTab('achievements')}
             className={`col-span-2 sm:col-span-2 lg:col-span-1 min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors tabular-nums ${
               subTab === 'achievements'
                 ? 'border-amber-600 bg-amber-600 text-white'
@@ -1303,7 +1317,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
             <div className="inline-flex p-1 rounded-xl bg-stone-100 dark:bg-[#0F1815] border border-stone-200 dark:border-emerald-900/70">
               <button
                 type="button"
-                onClick={() => setSurahDuaSection('surah')}
+                onClick={() => navigateToSurahDuaSection('surah')}
                 className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   surahDuaSection === 'surah'
                     ? 'bg-emerald-700 text-white shadow-sm'
@@ -1314,7 +1328,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setSurahDuaSection('dua')}
+                onClick={() => navigateToSurahDuaSection('dua')}
                 className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   surahDuaSection === 'dua'
                     ? 'bg-emerald-700 text-white shadow-sm'
@@ -2027,7 +2041,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setSubTab('achievements');
+                      navigateToSubTab('achievements');
                       setShowcaseSection('all');
                     }}
                     className="min-h-[34px] px-3 py-1 rounded-xl bg-emerald-700 text-white text-xs font-bold"
@@ -2038,7 +2052,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setSubTab('achievements');
+                    navigateToSubTab('achievements');
                     setShowcaseSection('leaderboard');
                   }}
                   className="min-h-[34px] px-3 py-1 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1"
@@ -2408,7 +2422,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setSubTab('achievements');
+                        navigateToSubTab('achievements');
                         setShowcaseSection('leaderboard');
                       }}
                       className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-sm font-semibold inline-flex items-center gap-1.5"
@@ -2457,7 +2471,7 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
 
           {/* Daily Quiz & Challenge Push Notification Controls */}
           <KidsDailyReminderCard
-            onOpenAdab={() => setSubTab('adab')}
+            onOpenAdab={() => navigateToSubTab('adab')}
             showDailyQuickChallenge={false}
           />
         </div>
@@ -2467,8 +2481,8 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
       {subTab === 'achievements' && (
         <div className="space-y-5">
           <KidsDailyReminderCard
-            onOpenQuiz={() => setSubTab('quiz')}
-            onOpenAdab={() => setSubTab('adab')}
+            onOpenQuiz={() => navigateToSubTab('quiz')}
+            onOpenAdab={() => navigateToSubTab('adab')}
             showDailyQuickChallenge={true}
           />
 
@@ -2487,9 +2501,9 @@ export const KidsIslamicView: React.FC<KidsIslamicViewProps> = ({
             onClearQuizBoard={handleClearQuizBoard}
             onShareCard={onShareCard}
             onJumpToMission={(missionId) => {
-              if (missionId === 'habits') setSubTab('adab');
-              else if (missionId === 'learning') setSubTab('stories');
-              else setSubTab('quiz');
+              if (missionId === 'habits') navigateToSubTab('adab');
+              else if (missionId === 'learning') navigateToSubTab('stories');
+              else navigateToSubTab('quiz');
             }}
           />
         </div>

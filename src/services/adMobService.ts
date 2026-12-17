@@ -448,13 +448,20 @@ function getAppOpenCooldownRemainingSeconds(config: PublisherAdsConfig): number 
   }
 }
 
-function getInterstitialCooldownRemainingSeconds(config: PublisherAdsConfig): number {
+function getInterstitialCooldownRemainingSeconds(
+  config: PublisherAdsConfig,
+  minCooldownSeconds?: number
+): number {
   if (typeof window === 'undefined') return 0;
   try {
     const raw = sessionStorage.getItem(INTERSTITIAL_LAST_SHOWN_KEY);
     if (!raw) return 0;
     const elapsedMs = Date.now() - Number(raw);
-    const cooldownMs = config.placements.interstitialCooldownSeconds * 1000;
+    const effectiveCooldownSeconds =
+      typeof minCooldownSeconds === 'number' && Number.isFinite(minCooldownSeconds)
+        ? Math.max(config.placements.interstitialCooldownSeconds, minCooldownSeconds)
+        : config.placements.interstitialCooldownSeconds;
+    const cooldownMs = effectiveCooldownSeconds * 1000;
     return elapsedMs < cooldownMs ? Math.ceil((cooldownMs - elapsedMs) / 1000) : 0;
   } catch {
     return 0;
@@ -2197,12 +2204,12 @@ export async function testNativeAppOpenNow(): Promise<{ok: boolean; message: str
   }
 }
 
-export function canShowInterstitialAd(): boolean {
+export function canShowInterstitialAd(minCooldownSeconds?: number): boolean {
   const config = getEffectiveAdsConfig();
   if (!config.enabled || !config.placements.showInterstitial || isAdFreeRewardActive()) {
     return false;
   }
-  return getInterstitialCooldownRemainingSeconds(config) === 0;
+  return getInterstitialCooldownRemainingSeconds(config, minCooldownSeconds) === 0;
 }
 
 export function markInterstitialAdShown(): void {
@@ -2393,8 +2400,11 @@ export async function testNativeRewardedNow(): Promise<{ok: boolean; message: st
   }
 }
 
-export async function triggerInterstitialAd(onWebFallback: () => void): Promise<void> {
-  if (!canShowInterstitialAd()) return;
+export async function triggerInterstitialAd(
+  onWebFallback: () => void,
+  options?: {minCooldownSeconds?: number}
+): Promise<void> {
+  if (!canShowInterstitialAd(options?.minCooldownSeconds)) return;
   const config = getEffectiveAdsConfig();
 
   const capAdMob = getCapacitorAdMob();

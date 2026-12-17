@@ -235,6 +235,7 @@ import {TASBIH_HISTORY_EVENT} from './utils/tasbihHistory';
 import {PublisherAdsConfig} from './config/adsConfig';
 import {
   ADS_ANALYTICS_UPDATED_EVENT,
+  canShowInterstitialAd,
   getActiveAdsConfig,
   initializePublisherAds,
   isAdFreeRewardActive,
@@ -396,6 +397,7 @@ export default function App() {
   const triggeredAlarmsRef = useRef<Set<string>>(new Set());
   const nativeAlarmPermGrantedRef = useRef<boolean>(false);
   const tabSwitchCountRef = useRef<number>(0);
+  const kidsSectionSwitchCountRef = useRef<number>(0);
   const backgroundHiddenAtRef = useRef<number | null>(null);
 
   const mapsApiKey =
@@ -1467,6 +1469,23 @@ export default function App() {
     []
   );
 
+  const handleKidsSectionSwitch = useCallback(() => {
+    kidsSectionSwitchCountRef.current += 1;
+    recordTabSwitchForAds();
+    const currentConfig = getActiveAdsConfig();
+    if (
+      currentConfig.enabled &&
+      currentConfig.placements.showInterstitial &&
+      kidsSectionSwitchCountRef.current >= 3 &&
+      canShowInterstitialAd(60)
+    ) {
+      kidsSectionSwitchCountRef.current = 0;
+      void triggerInterstitialAd(() => setInterstitialOpen(true), {
+        minCooldownSeconds: 60,
+      });
+    }
+  }, []);
+
   const handleConfirmExit = useCallback(async () => {
     setExitConfirmOpen(false);
     const exitedNative = await exitApplicationCleanly();
@@ -2063,6 +2082,7 @@ export default function App() {
                 <KidsIslamicView
                   initialSearchQuery={tabInitialSearchQuery}
                   onShareCard={handleShareCard}
+                  onSectionSwitch={handleKidsSectionSwitch}
                 />
               )}
 
@@ -2070,7 +2090,7 @@ export default function App() {
             </Suspense>
           )}
 
-          {activeTab !== 'dashboard' && activeTab !== 'marital' && (
+          {activeTab !== 'dashboard' && activeTab !== 'marital' && activeTab !== 'kids' && (
             <AdBanner variant="inline" />
           )}
 
