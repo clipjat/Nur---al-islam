@@ -175,7 +175,7 @@ import {
 } from './utils/bengali';
 import {reverseGeocodeArea} from './utils/locationSearch';
 import {
-  FARD_PRAYER_NAMES_BN,
+  FARD_PRAYER_POSSESSIVE_BN,
   FardPrayerKey,
   playPrayerAlarmSound,
   showBrowserPrayerNotification,
@@ -819,11 +819,11 @@ export default function App() {
             !triggeredAlarmsRef.current.has(alarmId)
           ) {
             triggeredAlarmsRef.current.add(alarmId);
-            const prayerName = FARD_PRAYER_NAMES_BN[key];
+            const prayerPossessive = FARD_PRAYER_POSSESSIVE_BN[key];
             const title =
               minutesBefore === 0
-                ? `${prayerName}ের ওয়াক্ত হয়েছে`
-                : `${prayerName}ের ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
+                ? `${prayerPossessive} ওয়াক্ত হয়েছে`
+                : `${prayerPossessive} ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
 
             const mergedDailyNote = tryMergeDailyAmalIntoPrayerAlert(
               targetMs,

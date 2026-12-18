@@ -143,6 +143,27 @@ export function getDatePartsInTimeZone(
   }
 }
 
+export function buildDateInTimeZone(
+  refDate: Date,
+  hour: number,
+  minute: number,
+  timeZone?: string
+): Date {
+  const {year, month, day} = getDatePartsInTimeZone(refDate, timeZone);
+  const targetAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  if (!timeZone) {
+    return new Date(year, month - 1, day, hour, minute, 0, 0);
+  }
+  const adjustOnce = (candidateMs: number): number => {
+    const p = getDatePartsInTimeZone(new Date(candidateMs), timeZone);
+    const actualAsUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
+    return targetAsUtcMs - (actualAsUtcMs - candidateMs);
+  };
+  const pass1 = adjustOnce(targetAsUtcMs);
+  const pass2 = adjustOnce(pass1);
+  return new Date(pass2);
+}
+
 export function formatBengaliTime(date: Date, use24Hour = false, timeZone?: string): string {
   const {hour: hours24, minute: minutes} = getDatePartsInTimeZone(date, timeZone);
   const mm = toBengaliDigits(String(minutes).padStart(2, '0'));

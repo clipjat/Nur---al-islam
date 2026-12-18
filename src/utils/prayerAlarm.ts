@@ -11,6 +11,14 @@ export const FARD_PRAYER_NAMES_BN: Record<FardPrayerKey, string> = {
   isha: 'ইশা',
 };
 
+export const FARD_PRAYER_POSSESSIVE_BN: Record<FardPrayerKey, string> = {
+  fajr: 'ফজরের',
+  dhuhr: 'যোহরের',
+  asr: 'আসরের',
+  maghrib: 'মাগরিবের',
+  isha: 'ইশার',
+};
+
 let sharedAudioCtx: AudioContext | null = null;
 let activeHtmlAudio: HTMLAudioElement | null = null;
 let activeObjectUrl: string | null = null;

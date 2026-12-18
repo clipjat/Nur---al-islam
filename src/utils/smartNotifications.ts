@@ -23,6 +23,25 @@ const NIGHT_CHECKIN_WEB_FIRED_KEY = 'noor_night_checkin_web_fired_v1';
 const MORNING_ADHKAR_WEB_FIRED_KEY = 'noor_morning_adhkar_web_fired_v1';
 const EVENING_ADHKAR_WEB_FIRED_KEY = 'noor_evening_adhkar_web_fired_v1';
 
+/**
+ * Computes the Jumu'ah Asr-to-Maghrib dua acceptance reminder time strictly
+ * inside the selected city's [Asr, Maghrib) window (25 min before Maghrib
+ * when the window allows, or midpoint for very short gaps).
+ */
+export function getJumuahAsrDuaTargetDate(asrDate: Date, maghribDate: Date): Date {
+  const asrMs = asrDate.getTime();
+  const maghribMs = maghribDate.getTime();
+  const gapMs = maghribMs - asrMs;
+  if (gapMs <= 0) {
+    return new Date(asrMs);
+  }
+  if (gapMs <= 40 * 60 * 1000) {
+    return new Date(asrMs + Math.round(gapMs * 0.5));
+  }
+  const twentyFiveBeforeMaghrib = maghribMs - 25 * 60 * 1000;
+  return new Date(Math.max(asrMs + 15 * 60 * 1000, twentyFiveBeforeMaghrib));
+}
+
 const AMAL_TRACKER_STORAGE_KEY = 'noor_amal_tracker';
 const ADHKAR_PROGRESS_STORAGE_KEY = 'noor_adhkar_progress_v1';
 
@@ -533,15 +552,15 @@ export async function syncSmartSupplementalSchedules(params: {
       // 3) Optional Evening Adhkar (25 min after Asr; spaced from Friday Asr dua if enabled)
       if (smartConfig.eveningAdhkarEnabled) {
         let eveningAtMs = daySchedule.asr.getTime() + 25 * 60 * 1000;
-        const isFriday = targetDay.getDay() === 5;
+        const isFriday =
+          getDatePartsInTimeZone(targetDay, params.city.timeZone).weekday === 5;
         if (
           isFriday &&
           smartConfig.smartMergeEnabled &&
           params.jumuahConfig?.enabled &&
           params.jumuahConfig?.asrDuaReminder
         ) {
-          const jumuahAsr = new Date(targetDay.getTime());
-          jumuahAsr.setHours(16, 45, 0, 0);
+          const jumuahAsr = getJumuahAsrDuaTargetDate(daySchedule.asr, daySchedule.maghrib);
           if (Math.abs(eveningAtMs - jumuahAsr.getTime()) <= THIRTY_MIN_MS) {
             eveningAtMs = jumuahAsr.getTime() - 25 * 60 * 1000;
           }

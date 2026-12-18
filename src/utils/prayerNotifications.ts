@@ -14,7 +14,7 @@ import {
   getReminderPermissionStatus,
   requestDailyReminderPermission,
 } from './dailyAmalReminder';
-import {FARD_PRAYER_NAMES_BN, FardPrayerKey} from './prayerAlarm';
+import {FARD_PRAYER_POSSESSIVE_BN, FardPrayerKey} from './prayerAlarm';
 import {calculatePrayerSchedule} from './prayerTimes';
 
 export const PRAYER_CHANNEL_AZAN = 'noor_prayer_alarm_azan_v1';
@@ -218,12 +218,12 @@ export async function syncNativePrayerAndRamadanAlarms({
 
           if (triggerAt.getTime() <= minFutureMs) return;
 
-          const prayerName = FARD_PRAYER_NAMES_BN[key];
+          const prayerPossessive = FARD_PRAYER_POSSESSIVE_BN[key];
           const title =
             minutesBefore === 0
-              ? `${prayerName}ের ওয়াক্ত হয়েছে · ${city.nameBn}`
-              : `${prayerName}ের ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
-          const body = `${city.nameBn} — আজকের ${prayerName}ের সময় ${daySchedule.prayers.find((p) => p.id === key)?.formattedTime || ''}। নামাজের জন্য প্রস্তুত হোন।`;
+              ? `${prayerPossessive} ওয়াক্ত হয়েছে · ${city.nameBn}`
+              : `${prayerPossessive} ওয়াক্ত হতে ${toBengaliDigits(minutesBefore)} মিনিট বাকি`;
+          const body = `${city.nameBn} — আজকের ${prayerPossessive} সময় ${daySchedule.prayers.find((p) => p.id === key)?.formattedTime || ''}। নামাজের জন্য প্রস্তুত হোন।`;
 
           const channelInfo = resolveChannelAndSound(soundType);
           notifications.push({

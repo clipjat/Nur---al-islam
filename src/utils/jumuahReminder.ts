@@ -6,7 +6,7 @@ import {
   PrayerAlarmConfig,
   RamadanAlarmConfig,
 } from '../types/islamic';
-import {getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+import {buildDateInTimeZone, getDatePartsInTimeZone, toBengaliDigits} from './bengali';
 import {
   SmartScheduleContext,
   formatReminderTimeBn,
@@ -21,6 +21,7 @@ import {
 import {PRESET_CITIES, calculatePrayerSchedule} from './prayerTimes';
 import {
   SMART_NOTIF_UPDATED_EVENT,
+  getJumuahAsrDuaTargetDate,
   getNearbyRecentPrayerAlarmMs,
   getNearbyUpcomingPrayerAlarmMs,
   getPaddedDateKey,
@@ -248,7 +249,8 @@ export async function syncNativeJumuahSchedule(
 
     for (let dayOffset = 0; dayOffset < 35 && foundFridays < 4; dayOffset += 1) {
       const candidate = new Date(now.getTime() + dayOffset * 86400000);
-      if (candidate.getDay() !== 5) continue; // 5 = Friday
+      const candidateParts = getDatePartsInTimeZone(candidate, fallbackCtx.city.timeZone);
+      if (candidateParts.weekday !== 5) continue; // 5 = Friday in selected city's timezone
 
       const daySchedule = calculatePrayerSchedule(
         fallbackCtx.city,
@@ -259,8 +261,12 @@ export async function syncNativeJumuahSchedule(
       );
       const dateKey = getPaddedDateKey(candidate, fallbackCtx.city.timeZone);
 
-      const morningDesired = new Date(candidate.getTime());
-      morningDesired.setHours(config.hour, config.minute, 0, 0);
+      const morningDesired = buildDateInTimeZone(
+        candidate,
+        config.hour,
+        config.minute,
+        fallbackCtx.city.timeZone
+      );
       const resolvedMorning = resolveSmartReminderDate(
         morningDesired,
         daySchedule,
@@ -286,8 +292,10 @@ export async function syncNativeJumuahSchedule(
       }
 
       if (config.asrDuaReminder) {
-        const asrDuaDesired = new Date(candidate.getTime());
-        asrDuaDesired.setHours(16, 45, 0, 0);
+        const asrDuaDesired = getJumuahAsrDuaTargetDate(
+          daySchedule.asr,
+          daySchedule.maghrib
+        );
         const resolvedAsr = resolveSmartReminderDate(
           asrDuaDesired,
           daySchedule,
