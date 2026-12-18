@@ -89,6 +89,7 @@ import {AdBanner} from './AdBanner';
 import {AdFreeSupportCard} from './AdFreeSupportCard';
 import {DailyHadithCard} from './DailyHadithCard';
 import {DuaOfTheDayCard} from './DuaOfTheDayCard';
+import {JumuahSpecialCard} from './JumuahSpecialCard';
 import {MiniCalendarWidget} from './MiniCalendarWidget';
 import {ALL_SURAHS_META} from '../data/allSurahsMeta';
 import {ASMA_UL_HUSNA} from '../data/asmaUlHusna';
@@ -1094,6 +1095,28 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         </span>
       </button>
 
+      {/* Automatic Friday Special Jumu'ah Mode Card */}
+      {isFriday && (
+        <JumuahSpecialCard
+          now={now}
+          city={city}
+          schedule={schedule}
+          use24Hour={use24Hour}
+          jumuahChecklist={jumuahChecklist}
+          onToggleChecklistItem={(itemId) =>
+            setJumuahChecklist(toggleJumuahChecklistItem(todayDateKey, itemId))
+          }
+          jumuahConfig={jumuahConfig}
+          jumuahSettingsOpen={jumuahSettingsOpen}
+          onToggleSettings={() => setJumuahSettingsOpen((v) => !v)}
+          onUpdateJumuahConfig={(next) => void handleUpdateJumuahConfig(next)}
+          onTestJumuah={() => void handleTestJumuah()}
+          testingJumuah={testingJumuah}
+          jumuahStatusNotice={jumuahStatusNotice}
+          onNavigate={onNavigate}
+        />
+      )}
+
       {/* Gentle Weekly Amal Ring & Streak Encouragement Strip */}
       <section
         className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
@@ -1211,8 +1234,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         />
       )}
 
-      {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder */}
-      {widgets.showSpecialAmal && (
+      {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder (Non-Friday days) */}
+      {!isFriday && widgets.showSpecialAmal && (
         <section
           className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] overflow-hidden"
           style={{animationDelay: '100ms'}}
