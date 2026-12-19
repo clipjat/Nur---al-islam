@@ -1407,18 +1407,19 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               </div>
             </div>
 
-            <div className="md:col-span-4 relative min-h-[140px] flex items-center justify-center p-6 bg-emerald-50/70 dark:bg-[#0E1A16]">
+            <div className="md:col-span-4 relative min-h-[150px] flex items-center justify-center p-6 bg-emerald-100/60 dark:bg-[#0E1A16]">
               <img
                 src="/src/assets/images/quran_emerald_banner_1795730499414.jpg"
                 alt="ইসলামিক জ্যামিতিক নকশা"
                 referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-20"
+                className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-25"
               />
-              <div className="relative z-10 text-center">
-                <p className="font-arabic text-3xl sm:text-4xl font-bold text-emerald-900 dark:text-emerald-200">
+              <div className="absolute inset-0 bg-gradient-to-b from-emerald-50/35 via-emerald-50/10 to-emerald-100/35 dark:from-[#0E1A16]/45 dark:via-[#0E1A16]/20 dark:to-[#0E1A16]/50 pointer-events-none" />
+              <div className="relative z-10 text-center flex flex-col items-center gap-2.5">
+                <p className="font-arabic text-3xl sm:text-4xl font-bold leading-[2] text-emerald-950 dark:text-emerald-100 pb-1">
                   سُورَةُ الْكَهْفِ
                 </p>
-                <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 mt-1">
+                <p className="inline-block px-3.5 py-1 rounded-full bg-white/95 dark:bg-emerald-950/90 border border-emerald-300/70 dark:border-emerald-700/70 text-xs sm:text-[13px] font-semibold text-emerald-950 dark:text-emerald-100 tabular-nums shadow-xs">
                   সূরা নং ১৮ · ১১০ আয়াত
                 </p>
               </div>

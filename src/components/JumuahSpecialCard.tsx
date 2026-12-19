@@ -324,30 +324,31 @@ export const JumuahSpecialCard: React.FC<JumuahSpecialCardProps> = ({
         </div>
 
         {/* Right Calligraphy & Quick Surah Card */}
-        <div className="lg:col-span-4 relative min-h-[160px] flex flex-col items-center justify-center p-6 bg-emerald-900/[0.06] dark:bg-[#081A14] border-t lg:border-t-0 lg:border-l border-emerald-200/60 dark:border-emerald-900/50">
+        <div className="lg:col-span-4 relative min-h-[160px] flex flex-col items-center justify-center p-6 bg-emerald-100/60 dark:bg-[#081A14] border-t lg:border-t-0 lg:border-l border-emerald-200/60 dark:border-emerald-900/50">
           <img
             src="/src/assets/images/quran_emerald_banner_1795730499414.jpg"
             alt="ইসলামিক জ্যামিতিক নকশা"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-30 dark:opacity-20"
+            className="absolute inset-0 w-full h-full object-cover opacity-35 dark:opacity-25"
           />
-          <div className="relative z-10 text-center space-y-2">
+          <div className="absolute inset-0 bg-gradient-to-b from-emerald-50/35 via-emerald-50/10 to-emerald-100/35 dark:from-[#081A14]/45 dark:via-[#081A14]/20 dark:to-[#081A14]/50 pointer-events-none" />
+          <div className="relative z-10 text-center flex flex-col items-center gap-2.5">
             <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
               জুমুআর নূর
             </p>
-            <p className="font-arabic text-3xl sm:text-4xl font-bold text-emerald-950 dark:text-emerald-100">
+            <p className="font-arabic text-3xl sm:text-4xl font-bold leading-[2] text-emerald-950 dark:text-emerald-100 pb-1">
               سُورَةُ الْكَهْفِ
             </p>
-            <p className="text-xs font-medium text-emerald-900 dark:text-emerald-300">
+            <p className="inline-block px-3.5 py-1 rounded-full bg-white/95 dark:bg-emerald-950/90 border border-emerald-300/70 dark:border-emerald-700/70 text-xs sm:text-[13px] font-semibold text-emerald-950 dark:text-emerald-100 tabular-nums shadow-xs">
               সূরা নং ১৮ · ১১০ আয়াত
             </p>
-            <p className="text-[11px] text-stone-600 dark:text-stone-300 max-w-[200px] mx-auto leading-snug pt-1 tabular-nums">
+            <p className="text-[11px] text-stone-700 dark:text-stone-300 max-w-[210px] mx-auto leading-snug pt-0.5 tabular-nums">
               আজকের দোয়া কবুলের সময়: {asrFormatted} – {maghribFormatted}
             </p>
             <button
               type="button"
               onClick={() => onNavigate('quran', {surahId: 18})}
-              className="mt-1 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/90 dark:bg-emerald-950/80 border border-emerald-300/70 dark:border-emerald-700/70 text-emerald-900 dark:text-emerald-100 text-xs font-semibold hover:bg-white transition-colors"
+              className="mt-1 min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/95 dark:bg-emerald-950/85 border border-emerald-300/80 dark:border-emerald-700/70 text-emerald-900 dark:text-emerald-100 text-xs font-semibold hover:bg-white transition-colors"
             >
               <span>সরাসরি খুলুন</span>
               <ArrowRight className="w-3.5 h-3.5" />

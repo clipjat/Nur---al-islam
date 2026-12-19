@@ -1,11 +1,20 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@font-face {
+  font-family: 'Noto Sans Bengali Digits';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/noto-sans-bengali-digits.woff2') format('woff2');
+  unicode-range: U+09E6-09EF;
+}
+
 @layer base {
   :root {
-    --font-sans: 'Hind Siliguri', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Noto Sans Bengali Digits', 'Hind Siliguri', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-arabic: 'Amiri', 'Traditional Arabic', serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-mono: 'JetBrains Mono', 'Noto Sans Bengali Digits', monospace;
   }
 
   html {
@@ -16,7 +25,8 @@
   .font-arabic {
     font-family: var(--font-arabic);
     direction: rtl;
-    line-height: 2.05;
+    --tw-leading: 1.95;
+    line-height: 1.95;
   }
 
   .font-mono-nums {
