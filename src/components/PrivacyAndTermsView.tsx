@@ -48,7 +48,7 @@ export const PrivacyAndTermsView: React.FC = () => {
                 গোপনীয়তা নীতিমালা ও ব্যবহারের শর্তাবলি
               </h1>
               <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
-                Nur - al islam · সর্বশেষ হালনাগাদ: নভেম্বর ২০২৬
+                Nur - al islam · সর্বশেষ হালনাগাদ: ডিসেম্বর ২০২৬
               </p>
             </div>
           </div>
@@ -140,10 +140,10 @@ export const PrivacyAndTermsView: React.FC = () => {
                 <strong>বিজ্ঞাপন সেবা, Advertising ID ও Google Consent (UMP):</strong> অ্যাপটির বিনামূল্যে পরিচালনা ও উন্নয়ন বজায় রাখতে ব্যানার, ইন্টারস্টিশিয়াল, রিওয়ার্ডেড ও অ্যাপ-ওপেন বিজ্ঞাপন প্রদর্শনের জন্য Google AdMob/AdSense এবং Google User Messaging Platform (UMP Consent SDK) ব্যবহৃত হয়। Google-এর বিজ্ঞাপন SDK বিজ্ঞাপন প্রদর্শনের জন্য ডিভাইসের Advertising ID, সাধারণ ডিভাইস তথ্য ও সম্মতি-সংক্রান্ত পছন্দ তাদের নিজস্ব গোপনীয়তা নীতিমালা অনুযায়ী প্রক্রিয়াকরণ করতে পারে। প্রযোজ্য অঞ্চলে আপনি নিচের বাটন থেকে যেকোনো সময় ব্যক্তিগতকৃত বা সাধারণ বিজ্ঞাপনের সম্মতি পরিবর্তন করতে পারেন।
               </li>
               <li>
-                <strong>মানচিত্র, এলাকা অনুসন্ধান ও মসজিদ লোকেটর:</strong> কিবলা দিক ও নিকটস্থ মসজিদ মানচিত্র প্রদর্শনে Google Maps / OpenStreetMap (OSM) এবং এলাকার নাম অনুসন্ধান ও আশেপাশের মসজিদের তালিকা আনতে <strong>OpenStreetMap Nominatim ও Overpass API</strong> ব্যবহৃত হয়। এক্ষেত্রে কেবল আপনার তাৎক্ষণিক স্থানাঙ্ক বা অনুসন্ধানকৃত এলাকার নাম রিকোয়েস্ট হিসেবে পাঠানো হয় এবং কোনো ব্যক্তিগত পরিচয় বা ইতিহাস সংরক্ষণ করা হয় না।
+                <strong>মানচিত্র, এলাকা অনুসন্ধান ও মসজিদ লোকেটর:</strong> কিবলা দিক ও নিকটস্থ মসজিদ মানচিত্র প্রদর্শনে Google Maps / OpenStreetMap (OSM), স্যাটেলাইট ভিউয়ের জন্য <strong>ArcGIS / Esri World Imagery</strong> এবং এলাকার নাম অনুসন্ধান ও আশেপাশের মসজিদের তালিকা আনতে <strong>OpenStreetMap Nominatim ও Overpass API</strong> ব্যবহৃত হয়। এক্ষেত্রে কেবল আপনার তাৎক্ষণিক স্থানাঙ্ক বা অনুসন্ধানকৃত এলাকার নাম রিকোয়েস্ট হিসেবে পাঠানো হয় এবং কোনো ব্যক্তিগত পরিচয় বা ইতিহাস সংরক্ষণ করা হয় না।
               </li>
               <li>
-                <strong>কুরআন অডিও ও বাংলা-আরবি কণ্ঠ উচ্চারণ (TTS):</strong> কুরআন তিলাওয়াত স্ট্রিমিংয়ের জন্য AlQuran Cloud / Islamic Network CDN এবং বাংলা অনুবাদ ও আরবি উচ্চারণ পাঠের জন্য ডিভাইসের Text-to-Speech-এর পাশাপাশি <strong>Google Translate TTS</strong> অডিও সেবা ব্যবহৃত হয়।
+                <strong>কুরআন অডিও, তাফসীর ও বাংলা-আরবি কণ্ঠ উচ্চারণ (TTS):</strong> কুরআন তিলাওয়াত ও অনুবাদ ডেটার জন্য AlQuran Cloud / Islamic Network CDN ও <strong>QuranicAudio</strong>, তাফসীর লোডের জন্য <strong>jsDelivr CDN (Tafsir API)</strong> এবং বাংলা অনুবাদ ও আরবি উচ্চারণ পাঠের জন্য ডিভাইসের Text-to-Speech-এর পাশাপাশি <strong>Google Translate TTS</strong> অডিও সেবা ব্যবহৃত হয়।
               </li>
             </ul>
             {(nativeAvailable || consentDiag.privacyOptionsRequired) && (

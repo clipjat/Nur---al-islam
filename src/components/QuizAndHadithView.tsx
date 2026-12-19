@@ -23,6 +23,7 @@ import {
   Trophy,
   User,
   Volume2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -79,6 +80,90 @@ const HADITH_GRADES: ('সকল মান' | HadithGrade)[] = [
   'সহীহ',
   'হাসান',
 ];
+
+const QUICK_HADITH_TOPICS = [
+  'রাগ',
+  'পিতামাতা',
+  'নামাজ',
+  'রোজা',
+  'ক্ষমা',
+  'দোয়া',
+  'সদকা',
+  'ধৈর্য',
+  'প্রতিবেশী',
+  'কুরআন',
+  'রিযিক',
+  'তাওবা',
+  'সত্য',
+] as const;
+
+type HadithReadFilter = 'all' | 'unread' | 'read';
+
+function normalizeHadithSearchText(value: string): string {
+  return value
+    .normalize('NFC')
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/\u09DF/g, '\u09AF\u09BC')
+    .replace(/\u09DC/g, '\u09A1\u09BC')
+    .replace(/\u09DD/g, '\u09A2\u09BC')
+    .toLowerCase();
+}
+
+function escapeRegexChar(ch: string): string {
+  return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildHadithHighlightRegex(tokens: string[]): RegExp | null {
+  const cleaned = Array.from(
+    new Set(
+      tokens
+        .map((t) => t.normalize('NFC').trim())
+        .filter((t) => t.length >= 2)
+    )
+  ).sort((a, b) => b.length - a.length);
+  if (cleaned.length === 0) return null;
+
+  const patterns = cleaned.map((token) =>
+    Array.from(
+      token
+        .replace(/\u09AF\u09BC/g, '\u09DF')
+        .replace(/\u09A1\u09BC/g, '\u09DC')
+        .replace(/\u09A2\u09BC/g, '\u09DD')
+    )
+      .map((ch) => {
+        if (ch === '\u09DF') return '(?:য়|য়)';
+        if (ch === '\u09DC') return '(?:ড়|ড়)';
+        if (ch === '\u09DD') return '(?:ঢ়|ঢ়)';
+        return escapeRegexChar(ch);
+      })
+      .join('')
+  );
+
+  try {
+    return new RegExp(`(${patterns.join('|')})`, 'gi');
+  } catch {
+    return null;
+  }
+}
+
+function renderHighlightedHadithText(text: string, regex: RegExp | null): React.ReactNode {
+  if (!regex || !text) return text;
+  const parts = text.split(regex);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark
+        key={idx}
+        className="bg-amber-200/80 dark:bg-amber-500/35 text-inherit rounded px-0.5"
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
 
 type QuizCategoryFilter = 'সকল বিষয়' | QuizCategory;
 type QuizRoundMode = 'quick10' | 'quick25' | 'full';
@@ -289,6 +374,8 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
   const [hadithCategory, setHadithCategory] = useState<string>('সকল');
   const [hadithCollection, setHadithCollection] = useState<'সকল সংকলন' | HadithCollectionName>('সকল সংকলন');
   const [hadithGrade, setHadithGrade] = useState<'সকল মান' | HadithGrade>('সকল মান');
+  const [hadithNarrator, setHadithNarrator] = useState<string>('সকল রাবী');
+  const [hadithReadFilter, setHadithReadFilter] = useState<HadithReadFilter>('all');
   const [onlyBookmarkedHadiths, setOnlyBookmarkedHadiths] = useState(false);
   const [hadithQuery, setHadithQuery] = useState(() => initialHadithQuery || '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -594,39 +681,111 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
     }
   }, [subTab]);
 
-  const categories = useMemo(
-    () => ['সকল', ...Array.from(new Set(HADITH_COLLECTION.map((h) => h.category)))],
+  const {categories, categoryCounts} = useMemo(() => {
+    const counts: Record<string, number> = {সকল: HADITH_COLLECTION.length};
+    const ordered: string[] = ['সকল'];
+    for (const h of HADITH_COLLECTION) {
+      if (!(h.category in counts)) {
+        counts[h.category] = 0;
+        ordered.push(h.category);
+      }
+      counts[h.category] += 1;
+    }
+    return {categories: ordered, categoryCounts: counts};
+  }, []);
+
+  const narratorOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const h of HADITH_COLLECTION) {
+      counts.set(h.narrator, (counts.get(h.narrator) || 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'bn'));
+  }, []);
+
+  const normalizedHadithIndex = useMemo(
+    () =>
+      new Map(
+        HADITH_COLLECTION.map((h) => [
+          h.id,
+          normalizeHadithSearchText(
+            [
+              h.bangla,
+              h.transliteration,
+              h.arabic,
+              h.narrator,
+              h.reference,
+              h.collection,
+              h.grade,
+              h.category,
+              h.lessonBn,
+            ].join(' ')
+          ),
+        ])
+      ),
     []
   );
 
+  const hadithQueryTokens = useMemo(
+    () =>
+      hadithQuery
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean),
+    [hadithQuery]
+  );
+
+  const hadithHighlightRegex = useMemo(
+    () => buildHadithHighlightRegex(hadithQueryTokens),
+    [hadithQueryTokens]
+  );
+
   const filteredHadiths = useMemo(() => {
-    const q = hadithQuery.trim().toLowerCase();
+    const normalizedTokens = hadithQueryTokens.map((t) => normalizeHadithSearchText(t));
     const bookmarkSet = new Set(bookmarkedHadiths);
+    const readSet = new Set(readHadiths);
     return HADITH_COLLECTION.filter((h) => {
       if (hadithCategory !== 'সকল' && h.category !== hadithCategory) return false;
       if (hadithCollection !== 'সকল সংকলন' && h.collection !== hadithCollection) return false;
       if (hadithGrade !== 'সকল মান' && h.grade !== hadithGrade) return false;
+      if (hadithNarrator !== 'সকল রাবী' && h.narrator !== hadithNarrator) return false;
+      if (hadithReadFilter === 'read' && !readSet.has(h.id)) return false;
+      if (hadithReadFilter === 'unread' && readSet.has(h.id)) return false;
       if (onlyBookmarkedHadiths && !bookmarkSet.has(h.id)) return false;
-      if (!q) return true;
-      return (
-        h.bangla.toLowerCase().includes(q) ||
-        h.arabic.includes(q) ||
-        h.narrator.toLowerCase().includes(q) ||
-        h.reference.toLowerCase().includes(q) ||
-        h.collection.toLowerCase().includes(q) ||
-        h.grade.toLowerCase().includes(q) ||
-        h.category.toLowerCase().includes(q) ||
-        h.lessonBn.toLowerCase().includes(q)
-      );
+      if (normalizedTokens.length === 0) return true;
+      const haystack = normalizedHadithIndex.get(h.id) || '';
+      return normalizedTokens.every((token) => haystack.includes(token));
     });
   }, [
     hadithCategory,
     hadithCollection,
     hadithGrade,
+    hadithNarrator,
+    hadithReadFilter,
     onlyBookmarkedHadiths,
-    hadithQuery,
+    hadithQueryTokens,
     bookmarkedHadiths,
+    readHadiths,
+    normalizedHadithIndex,
   ]);
+
+  const activeHadithFilterCount =
+    (hadithCategory !== 'সকল' ? 1 : 0) +
+    (hadithCollection !== 'সকল সংকলন' ? 1 : 0) +
+    (hadithGrade !== 'সকল মান' ? 1 : 0) +
+    (hadithNarrator !== 'সকল রাবী' ? 1 : 0) +
+    (hadithReadFilter !== 'all' ? 1 : 0) +
+    (onlyBookmarkedHadiths ? 1 : 0) +
+    (hadithQuery.trim() ? 1 : 0);
+
+  const resetHadithFilters = () => {
+    setHadithCategory('সকল');
+    setHadithCollection('সকল সংকলন');
+    setHadithGrade('সকল মান');
+    setHadithNarrator('সকল রাবী');
+    setHadithReadFilter('all');
+    setOnlyBookmarkedHadiths(false);
+    setHadithQuery('');
+  };
 
   const toggleHadithBookmark = (id: string) => {
     setBookmarkedHadiths((prev) => {
@@ -787,7 +946,7 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
   };
 
   const handleCopyHadith = async (item: HadithCollectionItem) => {
-    const text = `${item.arabic}\n\n“${item.bangla}”\n\nরাবী: ${item.narrator}\nসংকলন ও সূত্র: ${item.collection} · ${item.reference}\nহাদিসের মান: ${item.grade}\nমূল শিক্ষা: ${item.lessonBn}`;
+    const text = `${item.arabic}\n\nউচ্চারণ: ${item.transliteration}\n\n“${item.bangla}”\n\nরাবী: ${item.narrator}\nসংকলন ও সূত্র: ${item.collection} · ${item.reference}\nহাদিসের মান: ${item.grade}\nমূল শিক্ষা: ${item.lessonBn}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(item.id);
@@ -1370,13 +1529,17 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Hadith Progress, Search & Multi-Filters */}
-          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-3.5">
+          {/* Hadith Progress, Smart Search & Multi-Filters */}
+          <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-300 tabular-nums">
               <span>
-                প্রদর্শিত হচ্ছে {toBengaliDigits(filteredHadiths.length)} / {toBengaliDigits(HADITH_COLLECTION.length)}টি প্রামাণিক হাদিস
+                প্রদর্শিত হচ্ছে{' '}
+                <strong className="text-stone-900 dark:text-stone-100">
+                  {toBengaliDigits(filteredHadiths.length)}
+                </strong>{' '}
+                / {toBengaliDigits(HADITH_COLLECTION.length)}টি প্রামাণিক হাদিস
               </span>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span>
                   পঠিত:{' '}
                   <strong className="text-emerald-700 dark:text-emerald-400">
@@ -1390,6 +1553,19 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                     {toBengaliDigits(bookmarkedHadiths.length)}
                   </strong>
                 </span>
+                {activeHadithFilterCount > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={resetHadithFilters}
+                      className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>সব ফিল্টার মুছুন ({toBengaliDigits(activeHadithFilterCount)})</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1400,9 +1576,19 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                   type="text"
                   value={hadithQuery}
                   onChange={(e) => setHadithQuery(e.target.value)}
-                  placeholder="হাদিস, রাবী, গ্রন্থ বা মূল শিক্ষা দিয়ে খুঁজুন..."
-                  className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
+                  placeholder="হাদিস, উচ্চারণ, আরবি, রাবী, গ্রন্থ বা বিষয় দিয়ে খুঁজুন..."
+                  className="w-full min-h-[44px] pl-10 pr-10 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-emerald-600"
                 />
+                {hadithQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setHadithQuery('')}
+                    aria-label="সার্চ মুছুন"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-emerald-900/50 transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               <button
@@ -1419,7 +1605,33 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
               </button>
             </div>
 
-            {/* Category Filter */}
+            {/* Quick Popular Topic Chips */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                জনপ্রিয় বিষয় (এক ট্যাপে খুঁজুন):
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_HADITH_TOPICS.map((topic) => {
+                  const isActive = hadithQuery.trim() === topic;
+                  return (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => setHadithQuery(isActive ? '' : topic)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs font-medium transition-colors ${
+                        isActive
+                          ? 'bg-emerald-700 border-emerald-700 text-white'
+                          : 'bg-emerald-50/60 dark:bg-emerald-950/35 border-emerald-200/70 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-300 hover:border-emerald-500/70'
+                      }`}
+                    >
+                      #{topic}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Category Filter with Live Counts */}
             <div className="space-y-1.5">
               <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
                 বিষয়ভিত্তিক বাছাই:
@@ -1430,20 +1642,50 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                     key={cat}
                     type="button"
                     onClick={() => setHadithCategory(cat)}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors tabular-nums ${
                       hadithCategory === cat
                         ? 'bg-emerald-700 border-emerald-700 text-white'
                         : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:border-emerald-600/50'
                     }`}
                   >
-                    {cat}
+                    {cat} ({toBengaliDigits(categoryCounts[cat] || 0)})
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Collection & Hadith Grade Filters */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            {/* Read Status Filter */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                অবস্থা:
+              </span>
+              {(
+                [
+                  {id: 'all', label: `সবগুলো (${toBengaliDigits(HADITH_COLLECTION.length)})`},
+                  {
+                    id: 'unread',
+                    label: `অপঠিত (${toBengaliDigits(Math.max(0, HADITH_COLLECTION.length - readHadiths.length))})`,
+                  },
+                  {id: 'read', label: `পঠিত (${toBengaliDigits(readHadiths.length)})`},
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setHadithReadFilter(item.id)}
+                  className={`min-h-[32px] px-3 py-1 rounded-lg border text-xs font-medium transition-colors tabular-nums ${
+                    hadithReadFilter === item.id
+                      ? 'bg-stone-800 dark:bg-emerald-700 border-stone-800 dark:border-emerald-700 text-white'
+                      : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-600 dark:text-stone-300 hover:border-emerald-600/50'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Collection, Hadith Grade & Narrator Filters */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div className="space-y-1.5">
                 <label
                   htmlFor="hadith-collection-select"
@@ -1489,6 +1731,28 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                   ))}
                 </select>
               </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="hadith-narrator-select"
+                  className="block text-[11px] font-medium text-stone-500 dark:text-stone-400"
+                >
+                  রাবী (বর্ণনাকারী):
+                </label>
+                <select
+                  id="hadith-narrator-select"
+                  value={hadithNarrator}
+                  onChange={(e) => setHadithNarrator(e.target.value)}
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs sm:text-sm text-stone-800 dark:text-stone-100 focus:outline-none focus:border-emerald-600"
+                >
+                  <option value="সকল রাবী">সকল রাবী ({toBengaliDigits(narratorOptions.length)} জন)</option>
+                  {narratorOptions.map(([narrator, count]) => (
+                    <option key={narrator} value={narrator}>
+                      {narrator} ({toBengaliDigits(count)})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1500,19 +1764,16 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
 
           {/* Hadith Cards */}
           {filteredHadiths.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-8 text-center space-y-2">
+            <div className="rounded-2xl border border-dashed border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121C19] p-8 text-center space-y-2.5">
               <p className="text-sm font-medium text-stone-700 dark:text-stone-200">
                 এই ফিল্টারে কোনো হাদিস পাওয়া যায়নি।
               </p>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                ভিন্ন কোনো শব্দ লিখে খুঁজুন অথবা ফিল্টারগুলো রিসেট করে আবার চেষ্টা করুন।
+              </p>
               <button
                 type="button"
-                onClick={() => {
-                  setHadithCategory('সকল');
-                  setHadithCollection('সকল সংকলন');
-                  setHadithGrade('সকল মান');
-                  setOnlyBookmarkedHadiths(false);
-                  setHadithQuery('');
-                }}
+                onClick={resetHadithFilters}
                 className="min-h-[38px] px-4 rounded-xl bg-emerald-700 text-white text-xs font-medium"
               >
                 সকল ফিল্টার রিসেট করুন
@@ -1654,17 +1915,30 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                       {h.arabic}
                     </p>
 
+                    {h.transliteration && (
+                      <p className="text-xs sm:text-sm text-emerald-900/90 dark:text-emerald-200/90 leading-relaxed bg-emerald-50/55 dark:bg-emerald-950/35 border-l-2 border-emerald-500/60 dark:border-emerald-500/50 pl-3 py-1.5 rounded-r-lg">
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">উচ্চারণ: </span>
+                        {renderHighlightedHadithText(h.transliteration, hadithHighlightRegex)}
+                      </p>
+                    )}
+
                     <p className="text-sm sm:text-base text-stone-800 dark:text-stone-100 leading-relaxed">
-                      “{h.bangla}”
+                      “{renderHighlightedHadithText(h.bangla, hadithHighlightRegex)}”
                     </p>
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
                       <span>
-                        রাবী: <strong className="font-medium text-stone-700 dark:text-stone-200">{h.narrator}</strong>
+                        রাবী:{' '}
+                        <strong className="font-medium text-stone-700 dark:text-stone-200">
+                          {renderHighlightedHadithText(h.narrator, hadithHighlightRegex)}
+                        </strong>
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        সূত্র: <strong className="font-medium text-stone-700 dark:text-stone-200">{h.reference}</strong>
+                        সূত্র:{' '}
+                        <strong className="font-medium text-stone-700 dark:text-stone-200">
+                          {renderHighlightedHadithText(h.reference, hadithHighlightRegex)}
+                        </strong>
                       </span>
                     </div>
 
@@ -1673,7 +1947,7 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
                         <span className="font-semibold text-emerald-800 dark:text-emerald-300">
                           মূল শিক্ষা:{' '}
                         </span>
-                        {h.lessonBn}
+                        {renderHighlightedHadithText(h.lessonBn, hadithHighlightRegex)}
                       </p>
                     </div>
                   </article>

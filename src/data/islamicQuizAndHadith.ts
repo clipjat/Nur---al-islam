@@ -1,4 +1,6 @@
 import {EXTENDED_ISLAMIC_QUIZ_QUESTIONS} from './islamicQuizExtended';
+import {EXTENDED_HADITH_COLLECTION} from './hadithExtended';
+import {EXISTING_HADITH_PRONUNCIATIONS} from './hadithPronunciations';
 
 export type QuizCategory =
   | 'কুরআন ও তাফসীর'
@@ -32,9 +34,13 @@ export interface HadithCollectionItem {
     | 'দোয়া, জিকির ও তাওবা'
     | 'নিয়ত, ঈমান ও কুরআন'
     | 'সদকা, দয়া ও মানবসেবা'
-    | 'ইবাদত ও আমল';
+    | 'ইবাদত ও আমল'
+    | 'ধৈর্য, বিপদ ও তাওয়াক্কুল'
+    | 'প্রতিবেশী, বন্ধুত্ব ও সমাজ'
+    | 'জ্ঞান, সময় ও আখিরাত';
   collection: HadithCollectionName;
   arabic: string;
+  transliteration: string;
   bangla: string;
   narrator: string;
   reference: string;
@@ -722,7 +728,7 @@ export const ISLAMIC_QUIZ_QUESTIONS: QuizQuestion[] = [
   ...EXTENDED_ISLAMIC_QUIZ_QUESTIONS,
 ];
 
-export const HADITH_COLLECTION: HadithCollectionItem[] = [
+const BASE_HADITH_COLLECTION: Array<Omit<HadithCollectionItem, 'transliteration'>> = [
   // ১. নিয়ত, ঈমান ও কুরআন (৮টি)
   {
     id: 'h1',
@@ -1218,4 +1224,12 @@ export const HADITH_COLLECTION: HadithCollectionItem[] = [
     grade: 'সহীহ (মুত্তাফাকুন আলাইহি)',
     lessonBn: 'ফজর ও আসরের জামাত ও ওয়াক্তের ব্যাপারে বিশেষ যত্নশীল হওয়া জান্নাত লাভের পাথেয়।',
   },
+];
+
+export const HADITH_COLLECTION: HadithCollectionItem[] = [
+  ...BASE_HADITH_COLLECTION.map((item) => ({
+    ...item,
+    transliteration: EXISTING_HADITH_PRONUNCIATIONS[item.id] ?? '',
+  })),
+  ...EXTENDED_HADITH_COLLECTION,
 ];

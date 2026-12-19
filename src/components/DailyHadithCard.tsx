@@ -11,6 +11,7 @@ export interface SahihHadithEntry {
   grade: string;
   narrator: string;
   arabic: string;
+  transliteration?: string;
   bangla: string;
   reference: string;
   lessonBn: string;
@@ -71,7 +72,10 @@ export const DailyHadithCard: React.FC<DailyHadithCardProps> = ({
   };
 
   const handleCopy = async () => {
-    const formatted = `${currentHadith.arabic}\n\n“${currentHadith.bangla}”\n— ${currentHadith.narrator}\n(${currentHadith.reference} · ${currentHadith.grade})`;
+    const pronLine = currentHadith.transliteration
+      ? `\n\nউচ্চারণ: ${currentHadith.transliteration}`
+      : '';
+    const formatted = `${currentHadith.arabic}${pronLine}\n\n“${currentHadith.bangla}”\n— ${currentHadith.narrator}\n(${currentHadith.reference} · ${currentHadith.grade})`;
     try {
       await navigator.clipboard.writeText(formatted);
       setCopied(true);
@@ -199,10 +203,18 @@ export const DailyHadithCard: React.FC<DailyHadithCardProps> = ({
           <div className="space-y-3">
             <p
               dir="rtl"
+              lang="ar"
               className="font-arabic text-xl sm:text-2xl leading-[1.9] text-emerald-950 dark:text-amber-200 text-right"
             >
               {currentHadith.arabic}
             </p>
+
+            {currentHadith.transliteration && (
+              <p className="text-xs sm:text-sm text-emerald-900/90 dark:text-emerald-200/90 leading-relaxed bg-emerald-50/60 dark:bg-emerald-950/35 border-l-2 border-emerald-500/60 dark:border-emerald-500/50 pl-3 py-1.5 rounded-r-lg">
+                <span className="font-semibold text-emerald-800 dark:text-emerald-300">উচ্চারণ: </span>
+                {currentHadith.transliteration}
+              </p>
+            )}
 
             <p className="text-sm sm:text-base text-stone-800 dark:text-stone-100 leading-relaxed font-medium">
               “{currentHadith.bangla}”
