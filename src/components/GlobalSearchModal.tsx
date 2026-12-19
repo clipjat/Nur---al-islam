@@ -85,6 +85,7 @@ interface DailySahihHadithRecord {
   grade: string;
   narrator: string;
   arabic: string;
+  transliteration?: string;
   bangla: string;
   reference: string;
   lessonBn: string;
@@ -1154,6 +1155,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     for (const sh of DAILY_SAHIH_HADITHS) {
       if (
         sh.bangla.toLowerCase().includes(q) ||
+        (sh.transliteration || '').toLowerCase().includes(q) ||
         sh.arabic.includes(q) ||
         sh.category.toLowerCase().includes(q) ||
         sh.narrator.toLowerCase().includes(q) ||
@@ -1185,6 +1187,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       if (seenHadithArabicKeys.has(arabicKey)) continue;
       if (
         h.bangla.toLowerCase().includes(q) ||
+        h.transliteration.toLowerCase().includes(q) ||
         h.arabic.includes(q) ||
         h.category.toLowerCase().includes(q) ||
         h.narrator.toLowerCase().includes(q) ||

@@ -418,6 +418,8 @@ export const QuizAndHadithView: React.FC<QuizAndHadithViewProps> = ({
       setHadithCategory('সকল');
       setHadithCollection('সকল সংকলন');
       setHadithGrade('সকল মান');
+      setHadithNarrator('সকল রাবী');
+      setHadithReadFilter('all');
       setOnlyBookmarkedHadiths(false);
       setHadithQuery(initialHadithQuery);
     }
