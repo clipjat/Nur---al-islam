@@ -45,6 +45,7 @@ import {
 import {
   AmalDayRecord,
   AppTab,
+  AppThemePreset,
   CityLocation,
   ComputedPrayerSchedule,
   DashboardWidgetsConfig,
@@ -108,6 +109,7 @@ interface DashboardViewProps {
   widgets: DashboardWidgetsConfig;
   alarmEnabled: boolean;
   waqtAmbienceEnabled?: boolean;
+  themePreset?: AppThemePreset;
   onNavigate: (
     tab: AppTab,
     options?: {surahId?: number; ayah?: number; searchQuery?: string}
@@ -144,6 +146,16 @@ interface WaqtHeroTheme {
   activeSlotClass: string;
   moodLabelBn: string;
 }
+
+const PRESET_HERO_WAQT_MAP: Partial<
+  Record<AppThemePreset, ComputedPrayerSchedule['currentPrayerId']>
+> = {
+  'fajr-dawn': 'fajr',
+  'dhuhr-day': 'dhuhr',
+  'asr-golden': 'asr',
+  'maghrib-sunset': 'maghrib',
+  'isha-night': 'isha',
+};
 
 function getWaqtHeroTheme(prayerId: ComputedPrayerSchedule['currentPrayerId']): WaqtHeroTheme {
   switch (prayerId) {
@@ -254,6 +266,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   widgets,
   alarmEnabled,
   waqtAmbienceEnabled = true,
+  themePreset,
   onNavigate,
   onOpenSettings,
   onOpenGlobalSearch,
@@ -491,7 +504,9 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   const arcAngle = Math.PI * (1 - celestialProgress);
   const markerX = 160 + 120 * Math.cos(arcAngle);
   const markerY = 126 - 98 * Math.sin(arcAngle);
-  const waqtTheme = getWaqtHeroTheme(schedule.currentPrayerId);
+  const effectiveHeroWaqt =
+    (themePreset && PRESET_HERO_WAQT_MAP[themePreset]) || schedule.currentPrayerId;
+  const waqtTheme = getWaqtHeroTheme(effectiveHeroWaqt);
   const waqtProgressPct = Math.min(100, Math.max(0, Math.round(schedule.arcProgress * 100)));
   const minutesToNextPrayer = Math.max(0, (schedule.nextPrayerTime.getTime() - nowMs) / 60000);
   const isNearNextPrayer = minutesToNextPrayer <= 12;
@@ -580,7 +595,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
     <div className="space-y-6">
       {/* Personalized Greeting & Hijri/Bangla Date Strip */}
       <div
-        className="noor-dash-card relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-gradient-to-r from-white/95 via-white/95 to-[#F8F3E8]/80 dark:from-[#111A17] dark:via-[#111A17] dark:to-emerald-950/30 shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
+        className="noor-dash-card noor-card-hover relative overflow-hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-gradient-to-r from-white/95 via-white/95 to-[#F8F3E8]/80 dark:from-[#111A17] dark:via-[#111A17] dark:to-emerald-950/30 shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
         style={{animationDelay: '0ms'}}
       >
         <IslamicCornerFiligree tone="emerald" />
@@ -634,10 +649,10 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               onClick={onOpenGlobalSearch}
               className={`${
                 resumeState ? 'lg:col-span-7' : 'w-full'
-              } min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 text-left transition-colors`}
+              } group noor-tile-hover min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] text-left`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <span className="noor-tile-icon w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                   <Search className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
@@ -669,10 +684,10 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               }
               className={`${
                 onOpenGlobalSearch ? 'lg:col-span-5' : 'w-full'
-              } group min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-amber-200/70 dark:border-amber-900/45 bg-gradient-to-r from-[#FDF9EF] to-[#F4F8F4] dark:from-[#161E19] dark:to-[#111C17] hover:border-amber-400/70 text-left transition-colors shadow-[0_2px_12px_-4px_rgba(180,120,20,0.08)]`}
+              } group noor-tile-hover min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-amber-200/70 dark:border-amber-900/45 bg-gradient-to-r from-[#FDF9EF] to-[#F4F8F4] dark:from-[#161E19] dark:to-[#111C17] text-left shadow-[0_2px_12px_-4px_rgba(180,120,20,0.08)]`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105">
+                <span className="noor-tile-icon w-9 h-9 rounded-xl bg-amber-600 dark:bg-amber-500 text-white flex items-center justify-center shrink-0">
                   <History className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
@@ -697,8 +712,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       {/* Hero Focal Anchor: Waqt-Reactive Live Prayer Arc & Countdown + 5 Daily Prayer Strip */}
       {widgets.showPrayerArc && (
         <section
-          className={`noor-dash-card relative overflow-hidden rounded-3xl border border-white/15 ${waqtTheme.shellBg} text-white shadow-lg shadow-emerald-950/15 transition-colors duration-700`}
-          style={{animationDelay: '80ms'}}
+          className={`noor-dash-card noor-card-hover relative overflow-hidden rounded-3xl border border-white/15 ${waqtTheme.shellBg} text-white shadow-lg shadow-emerald-950/15 transition-colors duration-700`}
+          style={{animationDelay: '75ms'}}
         >
           <img
             src="/src/assets/images/mosque_twilight_hero_1795730499725.jpg"
@@ -1057,11 +1072,11 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       <button
         type="button"
         onClick={() => onNavigate('ramadan')}
-        className="noor-dash-card noor-tactile-press w-full text-left rounded-2xl border border-amber-200/75 dark:border-amber-900/50 bg-gradient-to-r from-[#FFFBEB] via-[#FEF9E7] to-[#F4F9F5] dark:from-[#1B1910] dark:via-[#171A14] dark:to-[#101C18] shadow-[0_2px_12px_-4px_rgba(180,120,20,0.08)] hover:border-amber-400/70 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
-        style={{animationDelay: '85ms'}}
+        className="group noor-dash-card noor-tile-hover w-full text-left rounded-2xl border border-amber-200/75 dark:border-amber-900/50 bg-gradient-to-r from-[#FFFBEB] via-[#FEF9E7] to-[#F4F9F5] dark:from-[#1B1910] dark:via-[#171A14] dark:to-[#101C18] shadow-[0_2px_12px_-4px_rgba(180,120,20,0.08)] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        style={{animationDelay: '95ms'}}
       >
         <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-xl bg-amber-500/15 dark:bg-amber-500/20 border border-amber-400/30 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+          <span className="noor-tile-icon w-10 h-10 rounded-xl bg-amber-500/15 dark:bg-amber-500/20 border border-amber-400/30 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
             <Moon className="w-5 h-5" />
           </span>
           <div className="min-w-0 space-y-0.5">
@@ -1091,7 +1106,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 shrink-0 self-end sm:self-center">
           <span>রমজান সূচি দেখুন</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
         </span>
       </button>
 
@@ -1119,8 +1134,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
 
       {/* Gentle Weekly Amal Ring & Streak Encouragement Strip */}
       <section
-        className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
-        style={{animationDelay: '90ms'}}
+        className="noor-dash-card noor-card-hover rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5"
+        style={{animationDelay: '115ms'}}
       >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
@@ -1237,8 +1252,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       {/* Special Jumu'ah Amal Banner, Sunnah Checklist & Reminder (Non-Friday days) */}
       {!isFriday && widgets.showSpecialAmal && (
         <section
-          className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] overflow-hidden"
-          style={{animationDelay: '100ms'}}
+          className="noor-dash-card noor-card-hover rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] overflow-hidden"
+          style={{animationDelay: '135ms'}}
         >
           <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
             <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
@@ -1460,14 +1475,15 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                   key={`${feat.id}-${idx}`}
                   type="button"
                   onClick={() => onNavigate(feat.id)}
-                  className="group min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 transition-all duration-200 text-left"
+                  className="group noor-dash-tile noor-tile-hover min-h-[112px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] text-left"
+                  style={{animationDelay: `${130 + idx * 35}ms`}}
                 >
                   <span
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${feat.accentClass}`}
+                    className={`noor-tile-icon w-10 h-10 rounded-xl flex items-center justify-center ${feat.accentClass}`}
                   >
                     {feat.icon}
                   </span>
-                  <div className="mt-3 w-full">
+                  <div className="mt-3 w-full relative z-10">
                     <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
                       {feat.title}
                     </p>
@@ -1496,7 +1512,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               </span>
             </div>
 
-            <div className="rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5 space-y-4">
+            <div className="noor-card-hover rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-4 sm:p-5 space-y-4">
               {/* Circular Progress Ring + Amal Streak Summary Strip */}
               <div className="flex items-center gap-3">
                 <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
@@ -1576,10 +1592,10 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                       key={item.key}
                       type="button"
                       onClick={() => onToggleAmal(item.key)}
-                      className={`min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors ${
+                      className={`noor-tactile-press min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-all duration-200 hover:-translate-y-0.5 ${
                         checked
                           ? 'bg-emerald-50/80 dark:bg-emerald-950/60 border-emerald-200/80 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
-                          : 'bg-stone-50/75 dark:bg-[#0F1815] border-stone-200/60 dark:border-emerald-950/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/30'
+                          : 'bg-stone-50/75 dark:bg-[#0F1815] border-stone-200/60 dark:border-emerald-950/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/30 hover:border-emerald-500/35'
                       }`}
                     >
                       <span className="text-xs sm:text-sm font-medium truncate">{item.labelBn}</span>
@@ -1604,8 +1620,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       {/* Weekly & Monthly Amal Analytics */}
       {widgets.showAmalAnalytics !== false && (
         <section
-          className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6 space-y-5"
-          style={{animationDelay: '180ms'}}
+          className="noor-dash-card noor-card-hover rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6 space-y-5"
+          style={{animationDelay: '185ms'}}
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1783,7 +1799,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
               {
                 id: 'quizhadith' as AppTab,
                 title: 'কুইজ ও হাদিস',
-                subtitle: '৪২টি বিষয়ভিত্তিক সহীহ হাদিস ও কুইজ',
+                subtitle: '১৬০টি বিষয়ভিত্তিক সহীহ হাদিস ও ৩২০টি কুইজ',
                 icon: <HelpCircle className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-sky-50 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
               },
@@ -1892,19 +1908,20 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                 icon: <Award className="w-5 h-5 transition-transform duration-300 group-hover:scale-110" />,
                 accent: 'bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
               },
-            ].map((item) => (
+            ].map((item, idx) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className="noor-tactile-press group min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] hover:border-emerald-600/50 dark:hover:border-emerald-500/50 hover:-translate-y-0.5 transition-all duration-200 text-left"
+                className="group noor-dash-tile noor-tile-hover min-h-[104px] flex flex-col items-start justify-between p-4 rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_12px_-4px_rgba(16,38,28,0.05)] dark:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.4)] text-left"
+                style={{animationDelay: `${160 + Math.min(idx, 12) * 32}ms`}}
               >
                 <span
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${item.accent}`}
+                  className={`noor-tile-icon w-10 h-10 rounded-xl flex items-center justify-center ${item.accent}`}
                 >
                   {item.icon}
                 </span>
-                <div className="mt-3 w-full">
+                <div className="mt-3 w-full relative z-10">
                   <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
                     {item.title}
                   </p>
@@ -1921,8 +1938,8 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
       {/* Daily Tasbih & Zikr Summary Section */}
       {widgets.showTasbihSummary !== false && (
         <section
-          className="noor-dash-card rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6"
-          style={{animationDelay: '240ms'}}
+          className="noor-dash-card noor-card-hover rounded-2xl border border-stone-200/50 dark:border-emerald-950/50 bg-white/95 dark:bg-[#111A17] shadow-[0_2px_14px_-4px_rgba(16,38,28,0.06)] dark:shadow-[0_4px_20px_-6px_rgba(0,0,0,0.45)] p-5 sm:p-6"
+          style={{animationDelay: '220ms'}}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
             <div className="lg:col-span-6 space-y-2.5">
@@ -1974,7 +1991,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                         </span>
                         <div className="w-full max-w-[26px] flex-1 flex items-end justify-center">
                           <div
-                            className={`w-full rounded-t-md transition-all ${
+                            className={`w-full rounded-t-md origin-bottom transition-all duration-300 hover:scale-y-105 hover:brightness-110 ${
                               day.isToday
                                 ? 'bg-emerald-600 dark:bg-emerald-400'
                                 : day.count > 0

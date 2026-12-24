@@ -24,6 +24,7 @@ import {
   PrayerAlarmConfig,
   SmartNotificationConfig,
   UserPreferences,
+  isDarkThemePreset,
 } from '../types/islamic';
 import {downloadNoorBackupFile, restoreNoorBackupJson} from '../utils/backupRestore';
 import {toBengaliDigits} from '../utils/bengali';
@@ -264,7 +265,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         ...prev,
                         isDark: false,
                         themePreset:
-                          prev.themePreset && prev.themePreset !== 'midnight-dark'
+                          prev.themePreset && !isDarkThemePreset(prev.themePreset)
                             ? prev.themePreset
                             : 'madina-green',
                       }))
@@ -284,7 +285,9 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                       onUpdatePrefs((prev) => ({
                         ...prev,
                         isDark: true,
-                        themePreset: 'midnight-dark',
+                        themePreset: isDarkThemePreset(prev.themePreset)
+                          ? prev.themePreset
+                          : 'midnight-dark',
                       }))
                     }
                     className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium ${
@@ -368,44 +371,95 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                   <span>অ্যাপের রঙ ও থিম প্রিসেট</span>
                 </p>
                 <span className="text-[11px] text-stone-500 dark:text-stone-400">
-                  ৪টি প্রশান্ত থিম
+                  ৯টি প্রশান্ত থিম
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    {
-                      id: 'madina-green' as AppThemePreset,
-                      name: 'মদিনা গ্রীন',
-                      desc: 'সতেজ পান্না',
-                      swatch: 'linear-gradient(135deg, #FAF9F5 45%, #047857 100%)',
-                    },
-                    {
-                      id: 'makkah-gold' as AppThemePreset,
-                      name: 'মক্কা গোল্ড',
-                      desc: 'রাজকীয় সোনালী',
-                      swatch: 'linear-gradient(135deg, #FBF7ED 45%, #B45309 100%)',
-                    },
-                    {
-                      id: 'cream-paper' as AppThemePreset,
-                      name: 'ক্রিম পেপার',
-                      desc: 'চোখের আরাম',
-                      swatch: 'linear-gradient(135deg, #F4ECDA 45%, #92400E 100%)',
-                    },
-                    {
-                      id: 'midnight-dark' as AppThemePreset,
-                      name: 'মিডনাইট ডার্ক',
-                      desc: 'গভীর প্রশান্তি',
-                      swatch: 'linear-gradient(135deg, #0A110F 45%, #10B981 100%)',
-                    },
-                  ] as const
-                ).map((preset) => {
-                  const activePreset: AppThemePreset = prefs.isDark
-                    ? 'midnight-dark'
-                    : prefs.themePreset && prefs.themePreset !== 'midnight-dark'
-                      ? prefs.themePreset
-                      : 'madina-green';
+              {(() => {
+                const activePreset: AppThemePreset = prefs.isDark
+                  ? isDarkThemePreset(prefs.themePreset)
+                    ? prefs.themePreset!
+                    : 'midnight-dark'
+                  : prefs.themePreset && !isDarkThemePreset(prefs.themePreset)
+                    ? prefs.themePreset
+                    : 'madina-green';
+
+                const classicPresets: {
+                  id: AppThemePreset;
+                  name: string;
+                  desc: string;
+                  swatch: string;
+                }[] = [
+                  {
+                    id: 'madina-green',
+                    name: 'মদিনা গ্রীন',
+                    desc: 'সতেজ পান্না',
+                    swatch: 'linear-gradient(135deg, #FAF9F5 45%, #047857 100%)',
+                  },
+                  {
+                    id: 'makkah-gold',
+                    name: 'মক্কা গোল্ড',
+                    desc: 'রাজকীয় সোনালী',
+                    swatch: 'linear-gradient(135deg, #FBF7ED 45%, #B45309 100%)',
+                  },
+                  {
+                    id: 'cream-paper',
+                    name: 'ক্রিম পেপার',
+                    desc: 'চোখের আরাম',
+                    swatch: 'linear-gradient(135deg, #F4ECDA 45%, #92400E 100%)',
+                  },
+                  {
+                    id: 'midnight-dark',
+                    name: 'মিডনাইট ডার্ক',
+                    desc: 'গভীর প্রশান্তি',
+                    swatch: 'linear-gradient(135deg, #0A110F 45%, #10B981 100%)',
+                  },
+                ];
+
+                const prayerTimePresets: {
+                  id: AppThemePreset;
+                  name: string;
+                  desc: string;
+                  swatch: string;
+                }[] = [
+                  {
+                    id: 'fajr-dawn',
+                    name: 'ফজর',
+                    desc: 'ভোরের নীলাভ-সোনালি',
+                    swatch: 'linear-gradient(135deg, #E8F4FD 35%, #38BDF8 72%, #FCD34D 100%)',
+                  },
+                  {
+                    id: 'dhuhr-day',
+                    name: 'যোহর',
+                    desc: 'উজ্জ্বল পান্না-ফিরোজা',
+                    swatch: 'linear-gradient(135deg, #ECFDF5 35%, #10B981 72%, #0D9488 100%)',
+                  },
+                  {
+                    id: 'asr-golden',
+                    name: 'আসর',
+                    desc: 'বিকেলের সোনালি আভা',
+                    swatch: 'linear-gradient(135deg, #FEF7E6 35%, #F59E0B 74%, #B45309 100%)',
+                  },
+                  {
+                    id: 'maghrib-sunset',
+                    name: 'মাগরিব',
+                    desc: 'সূর্যাস্তের গোধূলি রঙ',
+                    swatch: 'linear-gradient(135deg, #FFF1EA 32%, #EA580C 68%, #BE185D 100%)',
+                  },
+                  {
+                    id: 'isha-night',
+                    name: 'এশা (ডার্ক)',
+                    desc: 'গভীর রাতের ইন্ডিগো',
+                    swatch: 'linear-gradient(135deg, #0B1224 38%, #6366F1 75%, #38BDF8 100%)',
+                  },
+                ];
+
+                const renderPresetCard = (preset: {
+                  id: AppThemePreset;
+                  name: string;
+                  desc: string;
+                  swatch: string;
+                }) => {
                   const isActive = activePreset === preset.id;
                   return (
                     <button
@@ -415,7 +469,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                         onUpdatePrefs((prev) => ({
                           ...prev,
                           themePreset: preset.id,
-                          isDark: preset.id === 'midnight-dark',
+                          isDark: isDarkThemePreset(preset.id),
                         }))
                       }
                       className={`min-h-[60px] p-2.5 rounded-xl border text-left flex flex-col justify-between gap-1.5 transition-all ${
@@ -438,8 +492,30 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                       </div>
                     </button>
                   );
-                })}
-              </div>
+                };
+
+                return (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                        ক্লাসিক থিম (৪টি)
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {classicPresets.map(renderPresetCard)}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                        নামাজের ওয়াক্ত-ভিত্তিক থিম (৫টি)
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {prayerTimePresets.map(renderPresetCard)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <label className="flex items-start justify-between gap-3 pt-2 border-t border-stone-200/70 dark:border-emerald-950/60 cursor-pointer">
                 <div className="space-y-0.5">

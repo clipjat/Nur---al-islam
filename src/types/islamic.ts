@@ -285,7 +285,20 @@ export interface ShareCardPayload {
   reference: string;
 }
 
-export type AppThemePreset = 'madina-green' | 'makkah-gold' | 'cream-paper' | 'midnight-dark';
+export type AppThemePreset =
+  | 'madina-green'
+  | 'makkah-gold'
+  | 'cream-paper'
+  | 'midnight-dark'
+  | 'fajr-dawn'
+  | 'dhuhr-day'
+  | 'asr-golden'
+  | 'maghrib-sunset'
+  | 'isha-night';
+
+export function isDarkThemePreset(preset?: AppThemePreset): boolean {
+  return preset === 'midnight-dark' || preset === 'isha-night';
+}
 
 export interface UserPreferences {
   userName: string;

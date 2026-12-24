@@ -160,6 +160,7 @@ import {
   RamadanEventKey,
   ShareCardPayload,
   UserPreferences,
+  isDarkThemePreset,
 } from './types/islamic';
 import {
   deleteCustomAlarmSound,
@@ -477,8 +478,10 @@ export default function App() {
   // Sync dark mode class & theme preset on <html>
   useEffect(() => {
     const resolvedPreset = prefs.isDark
-      ? 'midnight-dark'
-      : prefs.themePreset && prefs.themePreset !== 'midnight-dark'
+      ? isDarkThemePreset(prefs.themePreset)
+        ? prefs.themePreset!
+        : 'midnight-dark'
+      : prefs.themePreset && !isDarkThemePreset(prefs.themePreset)
         ? prefs.themePreset
         : 'madina-green';
     document.documentElement.classList.toggle('dark', prefs.isDark);
@@ -1675,8 +1678,10 @@ export default function App() {
                     ...p,
                     isDark: nextDark,
                     themePreset: nextDark
-                      ? 'midnight-dark'
-                      : p.themePreset && p.themePreset !== 'midnight-dark'
+                      ? isDarkThemePreset(p.themePreset)
+                        ? p.themePreset
+                        : 'midnight-dark'
+                      : p.themePreset && !isDarkThemePreset(p.themePreset)
                         ? p.themePreset
                         : 'madina-green',
                   };
@@ -1837,6 +1842,7 @@ export default function App() {
               widgets={prefs.widgets}
               alarmEnabled={prefs.alarmConfig.enabled}
               waqtAmbienceEnabled={prefs.waqtAmbienceEnabled !== false}
+              themePreset={prefs.themePreset}
               onNavigate={handleNavigate}
               onOpenSettings={handleOpenSettings}
               onOpenGlobalSearch={handleOpenGlobalSearch}
