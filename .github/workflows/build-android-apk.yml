@@ -1085,6 +1085,10 @@ jobs:
                   "        <receiver android:name=\".NoorPrayerStatusReceiver\" android:exported=\"false\">",
                   "            <intent-filter>",
                   "                <action android:name=\"android.intent.action.BOOT_COMPLETED\" />",
+                  "                <action android:name=\"android.intent.action.LOCKED_BOOT_COMPLETED\" />",
+                  "                <action android:name=\"android.intent.action.MY_PACKAGE_REPLACED\" />",
+                  "                <action android:name=\"android.intent.action.TIME_SET\" />",
+                  "                <action android:name=\"android.intent.action.TIMEZONE_CHANGED\" />",
                   "                <action android:name=\"com.nuralislam.banglaapp.ACTION_REFRESH_PRAYER\" />",
                   "            </intent-filter>",
                   "        </receiver>"
@@ -3057,6 +3061,12 @@ jobs:
             }
             if (!xml.includes("android.permission.SCHEDULE_EXACT_ALARM")) {
               xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />`);
+            }
+            if (!xml.includes("android.permission.WAKE_LOCK")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.WAKE_LOCK" />`);
+            }
+            if (!xml.includes("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS")) {
+              xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />`);
             }
             if (!xml.includes("com.google.android.gms.permission.AD_ID")) {
               xml = xml.replace(/<manifest[^>]*>/, (m) => `${m}\n    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />`);

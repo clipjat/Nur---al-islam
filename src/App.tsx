@@ -202,6 +202,7 @@ import {
 } from './utils/jumuahReminder';
 import {
   SMART_NOTIF_UPDATED_EVENT,
+  WEB_NOTIF_NAV_EVENT,
   cancelTodayNightCheckInIfRecorded,
   checkAndTriggerSmartWebReminders,
   loadSmartNotificationConfig,
@@ -899,7 +900,7 @@ export default function App() {
             setActiveAlarmBanner({title, message});
 
             if (state.ramadanAlarmConfig.browserNotifications && !isNativePlatform) {
-              showBrowserPrayerNotification(title, message);
+              showBrowserPrayerNotification(title, message, 'ramadan');
             }
           }
         }
@@ -936,13 +937,9 @@ export default function App() {
         nativeAlarmPermGrantedRef.current = res.supported && res.permissionGranted;
       });
       const cfg = loadDailyReminderConfig();
-      if (cfg.enabled) {
-        void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone, smartContext);
-      }
+      void syncNativeDailyAmalSchedule(cfg, currentCity.timeZone, smartContext);
       const jumuahCfg = loadJumuahReminderConfig();
-      if (jumuahCfg.enabled) {
-        void syncNativeJumuahSchedule(jumuahCfg, smartContext);
-      }
+      void syncNativeJumuahSchedule(jumuahCfg, smartContext);
       void syncSmartSupplementalSchedules({
         ...smartContext,
         jumuahConfig: jumuahCfg,
@@ -954,6 +951,56 @@ export default function App() {
         window.dispatchEvent(new CustomEvent(NOOR_ALARM_STATUS_UPDATED_EVENT));
       });
     };
+
+    const allowedNotifTabs = new Set<AppTab>([
+      'duas',
+      'quran',
+      'adhkar',
+      'dashboard',
+      'prayers',
+      'ramadan',
+      'kids',
+    ]);
+    const navigateFromNotification = (
+      rawTab?: string,
+      surahId?: number,
+      kidsQuery?: string
+    ) => {
+      const candidate = (rawTab || 'dashboard') as AppTab;
+      const targetTab = allowedNotifTabs.has(candidate) ? candidate : 'dashboard';
+      tabHistoryRef.current = [];
+      if (typeof surahId === 'number' && Number.isFinite(surahId) && surahId > 0) {
+        setQuranInitialSurah(surahId);
+      }
+      if (kidsQuery) {
+        setTabInitialSearchQuery(kidsQuery);
+      }
+      setActiveTab(targetTab);
+      setHasEnteredApp(true);
+    };
+
+    // Handle deep link opened directly from PWA notification click (cold start)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlTab = params.get('tab');
+      if (urlTab && allowedNotifTabs.has(urlTab as AppTab)) {
+        const surahParam = Number(params.get('surahId') || 0);
+        const kidsParam = params.get('kidsQuery') || undefined;
+        navigateFromNotification(
+          urlTab,
+          surahParam > 0 ? surahParam : undefined,
+          kidsParam
+        );
+        params.delete('tab');
+        params.delete('surahId');
+        params.delete('kidsQuery');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
 
     syncAllNativeSchedules();
     const onSmartConfigChanged = () => syncAllNativeSchedules();
@@ -975,10 +1022,21 @@ export default function App() {
     };
     const onKidsWebNotifClick = (e: Event) => {
       const detail = (e as CustomEvent<{kidsQuery?: string}>).detail;
-      tabHistoryRef.current = [];
-      setTabInitialSearchQuery(detail?.kidsQuery || 'কুইজ');
-      setActiveTab('kids');
-      setHasEnteredApp(true);
+      navigateFromNotification('kids', undefined, detail?.kidsQuery || 'কুইজ');
+    };
+    const onWebNotifNavigate = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{targetTab?: string; surahId?: number; kidsQuery?: string}>
+      ).detail;
+      navigateFromNotification(detail?.targetTab, detail?.surahId, detail?.kidsQuery);
+    };
+    const onServiceWorkerMessage = (event: MessageEvent) => {
+      const msg = event.data as
+        | {type?: string; targetTab?: string; surahId?: number; kidsQuery?: string}
+        | undefined;
+      if (msg?.type === 'NOOR_NOTIF_CLICK') {
+        navigateFromNotification(msg.targetTab, msg.surahId, msg.kidsQuery);
+      }
     };
 
     window.addEventListener(SMART_NOTIF_UPDATED_EVENT, onSmartConfigChanged);
@@ -986,15 +1044,15 @@ export default function App() {
     window.addEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
     window.addEventListener(KIDS_ACHIEVEMENT_EVENT, onKidsAchievementUpdated);
     window.addEventListener(KIDS_NOTIFICATION_NAV_EVENT, onKidsWebNotifClick);
+    window.addEventListener(WEB_NOTIF_NAV_EVENT, onWebNotifNavigate);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
+    }
 
     let cleanupTap: (() => void) | undefined;
     void registerNativeNotificationTapListener((tab, surahId, kidsQuery) => {
-      tabHistoryRef.current = [];
-      if (surahId) setQuranInitialSurah(surahId);
-      if (kidsQuery) setTabInitialSearchQuery(kidsQuery);
-      setActiveTab(tab);
-      setHasEnteredApp(true);
+      navigateFromNotification(tab, surahId, kidsQuery);
     }).then((fn) => {
       cleanupTap = fn;
     });
@@ -1014,7 +1072,11 @@ export default function App() {
       window.removeEventListener(TASBIH_HISTORY_EVENT, onTasbihUpdated);
       window.removeEventListener(KIDS_ACHIEVEMENT_EVENT, onKidsAchievementUpdated);
       window.removeEventListener(KIDS_NOTIFICATION_NAV_EVENT, onKidsWebNotifClick);
+      window.removeEventListener(WEB_NOTIF_NAV_EVENT, onWebNotifNavigate);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage);
+      }
       cleanupTap?.();
       cleanupAppState?.();
     };
@@ -1027,41 +1089,66 @@ export default function App() {
     prefs.ramadanAlarmConfig,
   ]);
 
-  // Web/PWA fallback daily Dua/Surah, Jumu'ah, Night Amal Check-in & Adhkar reminder checks
+  // Web/PWA fallback daily Dua/Surah, Jumu'ah (morning + Asr dua), Night Amal Check-in, Adhkar & Kids checks
+  // Runs immediately, every 30s (so reminders fire at their exact scheduled minute), and on visibility/config changes.
   useEffect(() => {
-    const smartContext = {
-      city: currentCity,
-      mazhab: prefs.mazhab,
-      method: prefs.method,
-      use24Hour: prefs.use24Hour,
-      alarmConfig: prefs.alarmConfig,
-      ramadanAlarmConfig: prefs.ramadanAlarmConfig,
-      todaySchedule: schedule,
+    const runWebReminderChecks = () => {
+      const currentNow = new Date();
+      const smartContext = {
+        city: currentCity,
+        mazhab: prefs.mazhab,
+        method: prefs.method,
+        use24Hour: prefs.use24Hour,
+        alarmConfig: prefs.alarmConfig,
+        ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+        todaySchedule: alarmRuntimeRef.current.schedule,
+      };
+      const cfg = loadDailyReminderConfig();
+      if (cfg.enabled) {
+        void checkAndTriggerWebDailyReminder(cfg, currentNow, currentCity.timeZone, smartContext);
+      }
+      const jumuahCfg = loadJumuahReminderConfig();
+      if (jumuahCfg.enabled) {
+        void checkAndTriggerWebJumuahReminder(
+          jumuahCfg,
+          currentNow,
+          currentCity.timeZone,
+          smartContext
+        );
+      }
+      void checkAndTriggerSmartWebReminders({
+        now: currentNow,
+        schedule: alarmRuntimeRef.current.schedule,
+        timeZone: currentCity.timeZone,
+        alarmConfig: prefs.alarmConfig,
+        ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+      });
+      const kidsCfg = loadKidsDailyReminderConfig();
+      if (kidsCfg.enabled) {
+        void checkAndTriggerWebKidsReminder(
+          kidsCfg,
+          currentNow,
+          currentCity.timeZone,
+          smartContext
+        );
+      }
     };
-    const cfg = loadDailyReminderConfig();
-    if (cfg.enabled) {
-      void checkAndTriggerWebDailyReminder(cfg, now, currentCity.timeZone, smartContext);
-    }
-    const jumuahCfg = loadJumuahReminderConfig();
-    if (jumuahCfg.enabled) {
-      void checkAndTriggerWebJumuahReminder(
-        jumuahCfg,
-        now,
-        currentCity.timeZone,
-        smartContext
-      );
-    }
-    void checkAndTriggerSmartWebReminders({
-      now,
-      schedule,
-      timeZone: currentCity.timeZone,
-      alarmConfig: prefs.alarmConfig,
-      ramadanAlarmConfig: prefs.ramadanAlarmConfig,
-    });
-    const kidsCfg = loadKidsDailyReminderConfig();
-    if (kidsCfg.enabled) {
-      void checkAndTriggerWebKidsReminder(kidsCfg, now, currentCity.timeZone, smartContext);
-    }
+
+    runWebReminderChecks();
+    const timer = window.setInterval(runWebReminderChecks, 30000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runWebReminderChecks();
+      }
+    };
+    window.addEventListener(SMART_NOTIF_UPDATED_EVENT, runWebReminderChecks);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(SMART_NOTIF_UPDATED_EVENT, runWebReminderChecks);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [
     now,
     currentCity,

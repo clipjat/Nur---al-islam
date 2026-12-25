@@ -14,7 +14,7 @@ import {
   PrayerAlarmConfig,
   RamadanAlarmConfig,
 } from '../types/islamic';
-import {getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+import {buildDateInTimeZone, toBengaliDigits} from './bengali';
 import {
   SmartScheduleContext,
   formatReminderTimeBn,
@@ -31,13 +31,13 @@ import {
 import {PRESET_CITIES, calculatePrayerSchedule} from './prayerTimes';
 import {
   SMART_NOTIF_UPDATED_EVENT,
+  addCalendarDaysInTimeZone,
   getCapacitorLocalNotifPlugin,
-  getNearbyRecentPrayerAlarmMs,
-  getNearbyUpcomingPrayerAlarmMs,
   getPaddedDateKey,
   isWithinQuietHours,
   loadSmartNotificationConfig,
   resolveSmartReminderDate,
+  safeDeleteLegacyChannel,
 } from './smartNotifications';
 
 export const KIDS_REMINDER_CONFIG_KEY = 'noor_kids_daily_reminder_v1';
@@ -45,6 +45,10 @@ export const KIDS_REMINDER_WEB_FIRED_KEY = 'noor_kids_daily_web_fired_v1';
 export const KIDS_QUICK_CHALLENGE_KEY = 'noor_kids_daily_quick_challenge_v1';
 export const KIDS_REMINDER_UPDATED_EVENT = 'noor-kids-reminder-updated';
 export const KIDS_NOTIFICATION_NAV_EVENT = 'noor-kids-notif-navigate';
+
+export const KIDS_CHANNEL_ID = 'noor_kids_daily_challenge_v2';
+const LEGACY_KIDS_CHANNEL_ID = 'noor_kids_daily_challenge';
+const KIDS_HORIZON_DAYS = 14;
 
 export const DEFAULT_KIDS_REMINDER_CONFIG: KidsDailyReminderConfig = {
   enabled: false,
@@ -61,12 +65,6 @@ function hashString(str: string): number {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
-}
-
-function shiftDate(date: Date, deltaDays: number): Date {
-  const copy = new Date(date.getTime());
-  copy.setDate(copy.getDate() + deltaDays);
-  return copy;
 }
 
 export function loadKidsDailyReminderConfig(): KidsDailyReminderConfig {
@@ -317,8 +315,25 @@ export async function cancelTodayKidsReminderIfCompleted(): Promise<void> {
   }
 }
 
+async function ensureKidsChannel(
+  native: NonNullable<ReturnType<typeof getCapacitorLocalNotifPlugin>>
+): Promise<void> {
+  await safeDeleteLegacyChannel(native, LEGACY_KIDS_CHANNEL_ID);
+  await native.createChannel?.({
+    id: KIDS_CHANNEL_ID,
+    name: 'ছোটদের দৈনিক কুইজ ও চ্যালেঞ্জ',
+    description: 'শিশুদের জন্য প্রতিদিন নতুন ইসলামি কুইজ ও চ্যালেঞ্জ রিমাইন্ডার',
+    importance: 4,
+    visibility: 1,
+    vibration: true,
+    lights: true,
+    lightColor: '#F59E0B',
+    sound: 'noor_gentle_bell.wav',
+  });
+}
+
 /**
- * Schedules 7-day native push reminders for Kids Daily Quiz & Challenge (IDs 4001..4007).
+ * Schedules 14-day native push reminders for Kids Daily Quiz & Challenge (IDs 4001..4014).
  * Strictly honors Quiet Hours and 30-min spacing around prayer alarms.
  */
 export async function syncNativeKidsDailySchedule(
@@ -329,7 +344,7 @@ export async function syncNativeKidsDailySchedule(
   const native = getCapacitorLocalNotifPlugin();
   if (!native?.schedule) return false;
 
-  const idsToManage = Array.from({length: 7}, (_, idx) => ({id: 4001 + idx}));
+  const idsToManage = Array.from({length: 16}, (_, idx) => ({id: 4001 + idx}));
   try {
     await native.cancel?.({notifications: idsToManage});
   } catch {
@@ -342,26 +357,20 @@ export async function syncNativeKidsDailySchedule(
   if (perm !== 'granted') return false;
 
   try {
-    await native.createChannel?.({
-      id: 'noor_kids_daily_challenge',
-      name: 'ছোটদের দৈনিক কুইজ ও চ্যালেঞ্জ',
-      description: 'শিশুদের জন্য প্রতিদিন নতুন ইসলামি কুইজ ও চ্যালেঞ্জ রিমাইন্ডার',
-      importance: 3,
-      visibility: 1,
-      vibration: false,
-    });
+    await ensureKidsChannel(native);
 
     const now = new Date();
     const smartConfig = loadSmartNotificationConfig();
     const resolvedCtx = resolveFallbackContext(context);
+    const effectiveTz = timeZone || resolvedCtx.city.timeZone;
     const completedToday = config.skipIfCompletedToday && hasCompletedTodayKidsChallenge();
     const notifications: Array<Record<string, unknown>> = [];
 
-    for (let i = 0; i < 7; i += 1) {
+    for (let i = 0; i < KIDS_HORIZON_DAYS; i += 1) {
       if (i === 0 && completedToday) continue;
 
-      const targetDate = shiftDate(now, i);
-      targetDate.setHours(config.hour, config.minute, 0, 0);
+      const targetDay = addCalendarDaysInTimeZone(now, i, effectiveTz);
+      const targetDate = buildDateInTimeZone(targetDay, config.hour, config.minute, effectiveTz);
 
       const daySchedule = calculatePrayerSchedule(
         resolvedCtx.city,
@@ -375,7 +384,7 @@ export async function syncNativeKidsDailySchedule(
         targetDate,
         daySchedule,
         smartConfig,
-        timeZone || resolvedCtx.city.timeZone,
+        effectiveTz,
         resolvedCtx.alarmConfig,
         resolvedCtx.ramadanAlarmConfig,
         {fallbackAfterFajr: true}
@@ -385,14 +394,15 @@ export async function syncNativeKidsDailySchedule(
         continue;
       }
 
-      const dayKey = getPaddedDateKey(resolvedTime.date, timeZone || resolvedCtx.city.timeZone);
+      const dayKey = getPaddedDateKey(resolvedTime.date, effectiveTz);
       const payload = buildKidsReminderPayload(dayKey, config.focus, i);
 
       notifications.push({
         id: 4001 + i,
         title: payload.title,
         body: payload.body,
-        channelId: 'noor_kids_daily_challenge',
+        channelId: KIDS_CHANNEL_ID,
+        sound: 'noor_gentle_bell.wav',
         smallIcon: 'ic_noor_notif',
         largeIcon: 'noor_notif_logo',
         iconColor: '#D97706',
@@ -408,7 +418,8 @@ export async function syncNativeKidsDailySchedule(
       await native.schedule({notifications});
     }
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[NoorNotif] Failed to sync kids reminder schedule:', err);
     return false;
   }
 }
@@ -424,25 +435,19 @@ async function dispatchKidsNotification(
     try {
       const perm = await requestDailyReminderPermission();
       if (perm !== 'granted') return false;
-      await native.createChannel?.({
-        id: 'noor_kids_daily_challenge',
-        name: 'ছোটদের দৈনিক কুইজ ও চ্যালেঞ্জ',
-        description: 'শিশুদের জন্য প্রতিদিন নতুন ইসলামি কুইজ ও চ্যালেঞ্জ রিমাইন্ডার',
-        importance: 3,
-        visibility: 1,
-        vibration: false,
-      });
+      await ensureKidsChannel(native);
       await native.schedule({
         notifications: [
           {
-            id: isTest ? 4099 : 4001,
+            id: isTest ? 4099 : 4098,
             title,
             body,
-            channelId: 'noor_kids_daily_challenge',
+            channelId: KIDS_CHANNEL_ID,
+            sound: 'noor_gentle_bell.wav',
             smallIcon: 'ic_noor_notif',
             largeIcon: 'noor_notif_logo',
             iconColor: '#D97706',
-            schedule: {at: new Date(Date.now() + 1500)},
+            schedule: {at: new Date(Date.now() + 1500), allowWhileIdle: true},
             extra: {
               targetTab: 'kids' as AppTab,
               kidsQuery,
@@ -451,7 +456,8 @@ async function dispatchKidsNotification(
         ],
       });
       return true;
-    } catch {
+    } catch (err) {
+      console.warn('[NoorNotif] Failed to dispatch kids notification:', err);
       return false;
     }
   }
@@ -534,6 +540,7 @@ export async function checkAndTriggerWebKidsReminder(
 
   const smartConfig = loadSmartNotificationConfig();
   const resolvedCtx = resolveFallbackContext(context);
+  const effectiveTz = timeZone || resolvedCtx.city.timeZone;
   const schedule =
     context?.todaySchedule ||
     calculatePrayerSchedule(
@@ -544,33 +551,21 @@ export async function checkAndTriggerWebKidsReminder(
       resolvedCtx.use24Hour
     );
 
-  if (isWithinQuietHours(now, schedule.fajr, smartConfig, timeZone)) {
+  if (isWithinQuietHours(now, schedule.fajr, smartConfig, effectiveTz)) {
     return;
   }
 
-  const parts = getDatePartsInTimeZone(now, timeZone);
-  const nowMinutes = parts.hour * 60 + parts.minute;
-  const targetMinutes = config.hour * 60 + config.minute;
-  if (nowMinutes < targetMinutes) return;
-
-  if (smartConfig.smartMergeEnabled) {
-    const nowMs = now.getTime();
-    const upcomingAlarm = getNearbyUpcomingPrayerAlarmMs(
-      nowMs,
-      schedule,
-      resolvedCtx.alarmConfig,
-      resolvedCtx.ramadanAlarmConfig
-    );
-    const recentAlarm = getNearbyRecentPrayerAlarmMs(
-      nowMs,
-      schedule,
-      resolvedCtx.alarmConfig,
-      resolvedCtx.ramadanAlarmConfig
-    );
-    if (upcomingAlarm !== null || recentAlarm !== null) {
-      return;
-    }
-  }
+  const desiredToday = buildDateInTimeZone(now, config.hour, config.minute, effectiveTz);
+  const resolved = resolveSmartReminderDate(
+    desiredToday,
+    schedule,
+    smartConfig,
+    effectiveTz,
+    resolvedCtx.alarmConfig,
+    resolvedCtx.ramadanAlarmConfig,
+    {fallbackAfterFajr: true}
+  );
+  if (!resolved.date || now.getTime() < resolved.date.getTime()) return;
 
   try {
     localStorage.setItem(KIDS_REMINDER_WEB_FIRED_KEY, todayKey);

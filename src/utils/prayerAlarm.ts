@@ -164,18 +164,34 @@ export async function playPrayerAlarmSound(soundType: AlarmSoundType): Promise<b
   return playSynthChime(soundType === 'gentle-bell' ? 'gentle-bell' : 'azan-chime');
 }
 
-export function showBrowserPrayerNotification(title: string, body: string): void {
+export function showBrowserPrayerNotification(
+  title: string,
+  body: string,
+  targetTab: 'prayers' | 'ramadan' = 'prayers'
+): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
+  const navData = {targetTab};
   const showFallback = () => {
     try {
-      new Notification(title, {
+      const notif = new Notification(title, {
         body,
         icon: '/pwa-192x192.png',
         badge: '/pwa-notif-badge.png',
-        tag: 'noor-prayer-alarm',
+        tag: `noor-${targetTab}-alarm`,
       });
+      notif.onclick = () => {
+        try {
+          window.focus();
+          window.dispatchEvent(
+            new CustomEvent('noor-web-notif-navigate', {detail: navData})
+          );
+          notif.close();
+        } catch {
+          // ignore
+        }
+      };
     } catch {
       // Ignore notification errors in restricted contexts
     }
@@ -190,7 +206,8 @@ export function showBrowserPrayerNotification(title: string, body: string): void
             body,
             icon: '/pwa-192x192.png',
             badge: '/pwa-notif-badge.png',
-            tag: 'noor-prayer-alarm',
+            tag: `noor-${targetTab}-alarm`,
+            data: navData,
           });
         }
         showFallback();

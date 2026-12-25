@@ -16,43 +16,25 @@ import {
 } from './dailyAmalReminder';
 import {FARD_PRAYER_POSSESSIVE_BN, FardPrayerKey} from './prayerAlarm';
 import {calculatePrayerSchedule} from './prayerTimes';
+import {
+  CapacitorLocalNotifPluginLike,
+  addCalendarDaysInTimeZone,
+  getCapacitorLocalNotifPlugin,
+} from './smartNotifications';
 
 export const PRAYER_CHANNEL_AZAN = 'noor_prayer_alarm_azan_v1';
 export const PRAYER_CHANNEL_BELL = 'noor_prayer_alarm_bell_v1';
 export const PRAYER_CHANNEL_SILENT = 'noor_prayer_alarm_silent_v1';
 
-// Notification ID range reserved exclusively for 7-day Prayer + Sehri/Iftar alarms: 5000..5199
+// Notification ID range reserved exclusively for 14-day Prayer + Sehri/Iftar alarms: 5000..5149
 const PRAYER_NOTIFICATION_BASE_ID = 5000;
-const PRAYER_NOTIFICATION_MAX_MANAGED_OFFSET = 99;
+const PRAYER_NOTIFICATION_HORIZON_DAYS = 14;
+const PRAYER_NOTIFICATION_MAX_MANAGED_OFFSET = 149;
 const PRAYER_TEST_NOTIFICATION_ID = 5198;
 const RAMADAN_TEST_NOTIFICATION_ID = 5199;
 
-interface CapacitorLocalNotificationsPlugin {
-  checkPermissions?: () => Promise<{display?: string}>;
-  requestPermissions?: () => Promise<{display?: string}>;
-  createChannel?: (channel: Record<string, unknown>) => Promise<void>;
-  cancel?: (options: {notifications: Array<{id: number}>}) => Promise<void>;
-  schedule?: (options: {notifications: Array<Record<string, unknown>>}) => Promise<void>;
-}
-
-function getNativeLocalNotifications(): CapacitorLocalNotificationsPlugin | null {
-  if (typeof window === 'undefined') return null;
-  const cap = window.Capacitor;
-  if (!cap?.isNativePlatform?.()) return null;
-  const plugins = cap.Plugins as Record<string, unknown> | undefined;
-  const plugin = plugins?.LocalNotifications as CapacitorLocalNotificationsPlugin | undefined;
-  if (plugin && typeof plugin.schedule === 'function') {
-    return plugin;
-  }
-  const hasHeader = cap.PluginHeaders?.some((h) => h.name === 'LocalNotifications');
-  if (hasHeader && typeof cap.registerPlugin === 'function') {
-    return cap.registerPlugin<CapacitorLocalNotificationsPlugin>('LocalNotifications');
-  }
-  return null;
-}
-
 export function isNativePrayerAlarmSupported(): boolean {
-  return Boolean(getNativeLocalNotifications());
+  return Boolean(getCapacitorLocalNotifPlugin());
 }
 
 function resolveChannelAndSound(soundType: AlarmSoundType): {
@@ -69,7 +51,7 @@ function resolveChannelAndSound(soundType: AlarmSoundType): {
 }
 
 async function ensurePrayerNotificationChannels(
-  native: CapacitorLocalNotificationsPlugin
+  native: CapacitorLocalNotifPluginLike
 ): Promise<void> {
   if (!native.createChannel) return;
   const channels: Array<Record<string, unknown>> = [
@@ -141,6 +123,7 @@ export interface PrayerAlarmSyncResult {
   supported: boolean;
   permissionGranted: boolean;
   scheduledCount: number;
+  exactAlarmAllowed?: boolean;
 }
 
 export async function syncNativePrayerAndRamadanAlarms({
@@ -151,12 +134,12 @@ export async function syncNativePrayerAndRamadanAlarms({
   alarmConfig,
   ramadanAlarmConfig,
 }: SyncPrayerAndRamadanAlarmsParams): Promise<PrayerAlarmSyncResult> {
-  const native = getNativeLocalNotifications();
+  const native = getCapacitorLocalNotifPlugin();
   if (!native?.schedule) {
     return {supported: false, permissionGranted: false, scheduledCount: 0};
   }
 
-  // Cancel all previously scheduled IDs in 5000..5099 before rescheduling cleanly
+  // Cancel all previously scheduled IDs in 5000..5149 before rescheduling cleanly
   const idsToClear = Array.from(
     {length: PRAYER_NOTIFICATION_MAX_MANAGED_OFFSET + 1},
     (_, idx) => ({id: PRAYER_NOTIFICATION_BASE_ID + idx})
@@ -188,14 +171,24 @@ export async function syncNativePrayerAndRamadanAlarms({
   try {
     await ensurePrayerNotificationChannels(native);
 
-    const nowMs = Date.now();
-    const minFutureMs = nowMs + 5000;
+    const nowDate = new Date();
+    const minFutureMs = nowDate.getTime() + 5000;
     const fardKeys: FardPrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
     const notifications: Array<Record<string, unknown>> = [];
 
-    // Schedule next 7 days (49 slots max: 7 days * 7 slots)
-    for (let dayIdx = 0; dayIdx < 7; dayIdx++) {
-      const refDate = new Date(nowMs + dayIdx * 86400000);
+    let exactAlarmAllowed: boolean | undefined;
+    try {
+      const exact = await native.checkExactNotificationSetting?.();
+      if (exact?.exact_alarm) {
+        exactAlarmAllowed = exact.exact_alarm === 'granted';
+      }
+    } catch {
+      // ignore on older Android/plugin versions
+    }
+
+    // Schedule next 14 days (98 slots max: 14 days * 7 slots) using DST-safe calendar dates
+    for (let dayIdx = 0; dayIdx < PRAYER_NOTIFICATION_HORIZON_DAYS; dayIdx++) {
+      const refDate = addCalendarDaysInTimeZone(nowDate, dayIdx, city.timeZone);
       const daySchedule = calculatePrayerSchedule(
         city,
         refDate,
@@ -306,8 +299,10 @@ export async function syncNativePrayerAndRamadanAlarms({
       supported: true,
       permissionGranted: true,
       scheduledCount: notifications.length,
+      exactAlarmAllowed,
     };
-  } catch {
+  } catch (err) {
+    console.warn('[NoorNotif] Failed to sync prayer/ramadan alarms:', err);
     return {supported: true, permissionGranted: false, scheduledCount: 0};
   }
 }
@@ -323,7 +318,7 @@ export async function sendTestNativePrayerAlarmNotification({
   soundType: AlarmSoundType;
   targetTab: Extract<AppTab, 'prayers' | 'ramadan'>;
 }): Promise<boolean> {
-  const native = getNativeLocalNotifications();
+  const native = getCapacitorLocalNotifPlugin();
   if (!native?.schedule) return false;
   try {
     const perm = await requestDailyReminderPermission();

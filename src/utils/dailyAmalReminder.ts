@@ -13,17 +13,19 @@ import {
   RamadanAlarmConfig,
   SurahInfo,
 } from '../types/islamic';
-import {getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+import {buildDateInTimeZone, getDatePartsInTimeZone, toBengaliDigits} from './bengali';
 import {PRESET_CITIES, calculatePrayerSchedule} from './prayerTimes';
 import {
   DAILY_AMAL_WEB_FIRED_KEY,
   SMART_NOTIF_UPDATED_EVENT,
-  getNearbyRecentPrayerAlarmMs,
-  getNearbyUpcomingPrayerAlarmMs,
+  WEB_NOTIF_NAV_EVENT,
+  addCalendarDaysInTimeZone,
+  getCapacitorLocalNotifPlugin,
   getPaddedDateKey,
   isWithinQuietHours,
   loadSmartNotificationConfig,
   resolveSmartReminderDate,
+  safeDeleteLegacyChannel,
 } from './smartNotifications';
 
 const DUA_FAVORITES_KEY = 'noor_dua_favorites';
@@ -34,6 +36,10 @@ const REMINDER_CONFIG_STORAGE_KEY = 'noor_daily_amal_reminder_v1';
 const WEB_FIRED_STORAGE_KEY = DAILY_AMAL_WEB_FIRED_KEY;
 const JUMUAH_CONFIG_STORAGE_KEY = 'noor_jumuah_reminder_v1';
 
+export const DAILY_AMAL_CHANNEL_ID = 'noor_daily_amal_v2';
+const LEGACY_DAILY_AMAL_CHANNEL_ID = 'noor_daily_amal';
+const DAILY_AMAL_HORIZON_DAYS = 14;
+
 const DEFAULT_FAVORITES = ['morning-2', 'forgiveness-1', 'salah-4'];
 
 export const DEFAULT_REMINDER_CONFIG: DailyAmalReminderConfig = {
@@ -43,48 +49,13 @@ export const DEFAULT_REMINDER_CONFIG: DailyAmalReminderConfig = {
   type: 'both',
 };
 
-interface CapacitorLocalNotificationsPlugin {
-  checkPermissions?: () => Promise<{display?: string}>;
-  requestPermissions?: () => Promise<{display?: string}>;
-  createChannel?: (channel: Record<string, unknown>) => Promise<void>;
-  getPending?: () => Promise<{notifications?: Array<{id: number}>}>;
-  cancel?: (options: {notifications: Array<{id: number}>}) => Promise<void>;
-  schedule?: (options: {notifications: Array<Record<string, unknown>>}) => Promise<void>;
-  addListener?: (
-    eventName: string,
-    listenerFunc: (event: {notification?: {extra?: Record<string, unknown>}}) => void
-  ) => Promise<{remove: () => Promise<void>}>;
-}
-
-function getCapacitorLocalNotifications(): CapacitorLocalNotificationsPlugin | null {
-  if (typeof window === 'undefined') return null;
-  const cap = window.Capacitor;
-  if (!cap?.isNativePlatform?.()) return null;
-  const plugins = cap.Plugins as Record<string, unknown> | undefined;
-  const plugin = plugins?.LocalNotifications as CapacitorLocalNotificationsPlugin | undefined;
-  if (plugin && typeof plugin.schedule === 'function') {
-    return plugin;
-  }
-  const hasHeader = cap.PluginHeaders?.some((h) => h.name === 'LocalNotifications');
-  if (hasHeader && typeof cap.registerPlugin === 'function') {
-    return cap.registerPlugin<CapacitorLocalNotificationsPlugin>('LocalNotifications');
-  }
-  return null;
-}
-
 export function isNativeNotificationPluginAvailable(): boolean {
-  return Boolean(getCapacitorLocalNotifications());
+  return Boolean(getCapacitorLocalNotifPlugin());
 }
 
 export function getDateKeyForTimeZone(date: Date = new Date(), timeZone?: string): string {
   const {year, month, day} = getDatePartsInTimeZone(date, timeZone);
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-function shiftDate(date: Date, deltaDays: number): Date {
-  const copy = new Date(date.getTime());
-  copy.setDate(copy.getDate() + deltaDays);
-  return copy;
 }
 
 function hashString(str: string): number {
@@ -275,7 +246,7 @@ function isJumuahReminderActive(): boolean {
 export type NotificationPermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
 export async function getReminderPermissionStatus(): Promise<NotificationPermissionState> {
-  const native = getCapacitorLocalNotifications();
+  const native = getCapacitorLocalNotifPlugin();
   if (native?.checkPermissions) {
     try {
       const res = await native.checkPermissions();
@@ -295,7 +266,7 @@ export async function getReminderPermissionStatus(): Promise<NotificationPermiss
 }
 
 export async function requestDailyReminderPermission(): Promise<NotificationPermissionState> {
-  const native = getCapacitorLocalNotifications();
+  const native = getCapacitorLocalNotifPlugin();
   if (native?.requestPermissions) {
     try {
       const res = await native.requestPermissions();
@@ -355,15 +326,32 @@ function buildNotificationPayload(
   };
 }
 
+async function ensureDailyAmalChannel(
+  native: NonNullable<ReturnType<typeof getCapacitorLocalNotifPlugin>>
+): Promise<void> {
+  await safeDeleteLegacyChannel(native, LEGACY_DAILY_AMAL_CHANNEL_ID);
+  await native.createChannel?.({
+    id: DAILY_AMAL_CHANNEL_ID,
+    name: 'দৈনিক দোয়া ও সূরা আমল',
+    description: 'প্রতিদিন একটি দোয়া বা সূরা আমলের রিমাইন্ডার',
+    importance: 4,
+    visibility: 1,
+    vibration: true,
+    lights: true,
+    lightColor: '#10B981',
+    sound: 'noor_gentle_bell.wav',
+  });
+}
+
 export async function syncNativeDailyAmalSchedule(
   config: DailyAmalReminderConfig,
   timeZone?: string,
   context?: SmartScheduleContext
 ): Promise<boolean> {
-  const native = getCapacitorLocalNotifications();
+  const native = getCapacitorLocalNotifPlugin();
   if (!native?.schedule) return false;
 
-  const idsToManage = Array.from({length: 10}, (_, i) => ({id: 1001 + i}));
+  const idsToManage = Array.from({length: 16}, (_, i) => ({id: 1001 + i}));
   try {
     await native.cancel?.({notifications: idsToManage});
   } catch {
@@ -376,26 +364,20 @@ export async function syncNativeDailyAmalSchedule(
   if (perm !== 'granted') return false;
 
   try {
-    await native.createChannel?.({
-      id: 'noor_daily_amal',
-      name: 'দৈনিক দোয়া ও সূরা আমল',
-      description: 'প্রতিদিন একটি দোয়া বা সূরা আমলের রিমাইন্ডার',
-      importance: 3,
-      visibility: 1,
-      vibration: false,
-    });
+    await ensureDailyAmalChannel(native);
 
     const now = new Date();
     const smartConfig = loadSmartNotificationConfig();
     const resolvedCtx = resolveFallbackContext(context);
+    const effectiveTz = timeZone || resolvedCtx.city.timeZone;
     const jumuahActive = isJumuahReminderActive();
     const notifications: Array<Record<string, unknown>> = [];
 
-    for (let i = 0; i < 7; i++) {
-      const targetDate = shiftDate(now, i);
-      targetDate.setHours(config.hour, config.minute, 0, 0);
+    for (let i = 0; i < DAILY_AMAL_HORIZON_DAYS; i++) {
+      const targetDay = addCalendarDaysInTimeZone(now, i, effectiveTz);
+      const targetDate = buildDateInTimeZone(targetDay, config.hour, config.minute, effectiveTz);
 
-      const dayParts = getDatePartsInTimeZone(targetDate, timeZone);
+      const dayParts = getDatePartsInTimeZone(targetDate, effectiveTz);
       const isFriday = dayParts.weekday === 5;
 
       // On Friday, if separate Jumu'ah reminder is enabled and Smart Merge is on,
@@ -416,7 +398,7 @@ export async function syncNativeDailyAmalSchedule(
         targetDate,
         daySchedule,
         smartConfig,
-        timeZone || resolvedCtx.city.timeZone,
+        effectiveTz,
         resolvedCtx.alarmConfig,
         resolvedCtx.ramadanAlarmConfig,
         {fallbackAfterFajr: true}
@@ -426,16 +408,16 @@ export async function syncNativeDailyAmalSchedule(
         continue;
       }
 
-      const dateKey = getDateKeyForTimeZone(resolvedTime.date, timeZone);
-      const {dua, surah} =
-        i === 0 ? getDailyFeaturedContent(dateKey) : getScheduledItemForDate(dateKey);
+      const dateKey = getDateKeyForTimeZone(resolvedTime.date, effectiveTz);
+      const {dua, surah} = getScheduledItemForDate(dateKey);
       const payload = buildNotificationPayload(dua, surah, config.type, i, {isFriday});
 
       notifications.push({
         id: 1001 + i,
         title: payload.title,
         body: payload.body,
-        channelId: 'noor_daily_amal',
+        channelId: DAILY_AMAL_CHANNEL_ID,
+        sound: 'noor_gentle_bell.wav',
         smallIcon: 'ic_noor_notif',
         largeIcon: 'noor_notif_logo',
         iconColor: '#065F46',
@@ -452,49 +434,79 @@ export async function syncNativeDailyAmalSchedule(
       await native.schedule({notifications});
     }
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[NoorNotif] Failed to sync daily amal schedule:', err);
     return false;
   }
+}
+
+export interface ImmediateNotificationOptions {
+  channelId?: string;
+  channelName?: string;
+  channelDescription?: string;
+  notificationId?: number;
+  sound?: string;
+  tag?: string;
+  iconColor?: string;
 }
 
 export async function showImmediateNotification(
   title: string,
   body: string,
   extra?: {
-    targetTab?: Extract<AppTab, 'duas' | 'quran' | 'adhkar' | 'dashboard' | 'prayers'>;
+    targetTab?: Extract<AppTab, 'duas' | 'quran' | 'adhkar' | 'dashboard' | 'prayers' | 'ramadan' | 'kids'>;
     surahId?: number;
-  }
+    kidsQuery?: string;
+  },
+  options?: ImmediateNotificationOptions
 ): Promise<boolean> {
-  const native = getCapacitorLocalNotifications();
+  const channelId = options?.channelId || DAILY_AMAL_CHANNEL_ID;
+  const channelName = options?.channelName || 'দৈনিক দোয়া ও সূরা আমল';
+  const channelDescription =
+    options?.channelDescription || 'প্রতিদিন একটি দোয়া বা সূরা আমলের রিমাইন্ডার';
+  const notificationId = options?.notificationId ?? 1099;
+  const sound = options?.sound ?? 'noor_gentle_bell.wav';
+  const tag = options?.tag || 'noor-daily-amal';
+  const iconColor = options?.iconColor || '#065F46';
+
+  const native = getCapacitorLocalNotifPlugin();
   if (native?.schedule) {
     try {
       const perm = await requestDailyReminderPermission();
       if (perm !== 'granted') return false;
+      if (channelId === DAILY_AMAL_CHANNEL_ID) {
+        await safeDeleteLegacyChannel(native, LEGACY_DAILY_AMAL_CHANNEL_ID);
+      }
       await native.createChannel?.({
-        id: 'noor_daily_amal',
-        name: 'দৈনিক দোয়া ও সূরা আমল',
-        description: 'প্রতিদিন একটি দোয়া বা সূরা আমলের রিমাইন্ডার',
-        importance: 3,
+        id: channelId,
+        name: channelName,
+        description: channelDescription,
+        importance: 4,
         visibility: 1,
-        vibration: false,
+        vibration: true,
+        lights: true,
+        lightColor: '#10B981',
+        ...(sound ? {sound} : {}),
       });
       await native.schedule({
         notifications: [
           {
-            id: 1099,
+            id: notificationId,
             title,
             body,
-            channelId: 'noor_daily_amal',
+            channelId,
+            ...(sound ? {sound} : {}),
             smallIcon: 'ic_noor_notif',
             largeIcon: 'noor_notif_logo',
-            iconColor: '#065F46',
-            schedule: {at: new Date(Date.now() + 1500)},
+            iconColor,
+            schedule: {at: new Date(Date.now() + 1500), allowWhileIdle: true},
             extra: extra || {targetTab: 'duas'},
           },
         ],
       });
       return true;
-    } catch {
+    } catch (err) {
+      console.warn('[NoorNotif] Failed to show immediate native notification:', err);
       return false;
     }
   }
@@ -503,6 +515,7 @@ export async function showImmediateNotification(
   const perm = await requestDailyReminderPermission();
   if (perm !== 'granted') return false;
 
+  const navData = extra || {targetTab: 'duas'};
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
@@ -511,18 +524,30 @@ export async function showImmediateNotification(
           body,
           icon: '/pwa-192x192.png',
           badge: '/pwa-notif-badge.png',
-          tag: 'noor-daily-amal',
+          tag,
+          data: navData,
         });
         return true;
       }
     }
-    new Notification(title, {
+    const notif = new Notification(title, {
       body,
       icon: '/pwa-192x192.png',
       badge: '/pwa-notif-badge.png',
+      tag,
     });
+    notif.onclick = () => {
+      try {
+        window.focus();
+        window.dispatchEvent(new CustomEvent(WEB_NOTIF_NAV_EVENT, {detail: navData}));
+        notif.close();
+      } catch {
+        // ignore
+      }
+    };
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[NoorNotif] Failed to show web notification:', err);
     return false;
   }
 }
@@ -533,10 +558,19 @@ export async function sendTestDailyAmalNotification(
   type: DailyAmalReminderType
 ): Promise<boolean> {
   const payload = buildNotificationPayload(dua, surah, type, 0);
-  return showImmediateNotification(payload.title, payload.body, {
-    targetTab: payload.targetTab,
-    surahId: payload.surahId,
-  });
+  return showImmediateNotification(
+    payload.title,
+    payload.body,
+    {
+      targetTab: payload.targetTab,
+      surahId: payload.surahId,
+    },
+    {
+      channelId: DAILY_AMAL_CHANNEL_ID,
+      notificationId: 1099,
+      tag: 'noor-daily-amal-test',
+    }
+  );
 }
 
 export async function checkAndTriggerWebDailyReminder(
@@ -551,7 +585,9 @@ export async function checkAndTriggerWebDailyReminder(
   if (Notification.permission !== 'granted') return;
 
   const smartConfig = loadSmartNotificationConfig();
-  const todayKey = getPaddedDateKey(now, timeZone);
+  const resolvedCtx = resolveFallbackContext(context);
+  const effectiveTz = timeZone || resolvedCtx.city.timeZone;
+  const todayKey = getPaddedDateKey(now, effectiveTz);
 
   try {
     if (localStorage.getItem(WEB_FIRED_STORAGE_KEY) === todayKey) return;
@@ -559,7 +595,7 @@ export async function checkAndTriggerWebDailyReminder(
     return;
   }
 
-  const parts = getDatePartsInTimeZone(now, timeZone);
+  const parts = getDatePartsInTimeZone(now, effectiveTz);
   const isFriday = parts.weekday === 5;
   const jumuahActive = isJumuahReminderActive();
 
@@ -568,7 +604,6 @@ export async function checkAndTriggerWebDailyReminder(
     return;
   }
 
-  const resolvedCtx = resolveFallbackContext(context);
   const schedule =
     context?.todaySchedule ||
     calculatePrayerSchedule(
@@ -580,33 +615,21 @@ export async function checkAndTriggerWebDailyReminder(
     );
 
   // Quiet Hours guard (22:30 -> Fajr)
-  if (isWithinQuietHours(now, schedule.fajr, smartConfig, timeZone)) {
+  if (isWithinQuietHours(now, schedule.fajr, smartConfig, effectiveTz)) {
     return;
   }
 
-  const nowMinutes = parts.hour * 60 + parts.minute;
-  const targetMinutes = config.hour * 60 + config.minute;
-  if (nowMinutes < targetMinutes) return;
-
-  // Smart Merge / Spacing guard: wait if within 30m of an upcoming prayer alarm or 25m after a recent one
-  if (smartConfig.smartMergeEnabled) {
-    const nowMs = now.getTime();
-    const upcomingAlarm = getNearbyUpcomingPrayerAlarmMs(
-      nowMs,
-      schedule,
-      resolvedCtx.alarmConfig,
-      resolvedCtx.ramadanAlarmConfig
-    );
-    const recentAlarm = getNearbyRecentPrayerAlarmMs(
-      nowMs,
-      schedule,
-      resolvedCtx.alarmConfig,
-      resolvedCtx.ramadanAlarmConfig
-    );
-    if (upcomingAlarm !== null || recentAlarm !== null) {
-      return;
-    }
-  }
+  const desiredToday = buildDateInTimeZone(now, config.hour, config.minute, effectiveTz);
+  const resolved = resolveSmartReminderDate(
+    desiredToday,
+    schedule,
+    smartConfig,
+    effectiveTz,
+    resolvedCtx.alarmConfig,
+    resolvedCtx.ramadanAlarmConfig,
+    {fallbackAfterFajr: true}
+  );
+  if (!resolved.date || now.getTime() < resolved.date.getTime()) return;
 
   try {
     localStorage.setItem(WEB_FIRED_STORAGE_KEY, todayKey);
@@ -616,10 +639,19 @@ export async function checkAndTriggerWebDailyReminder(
   const {dua, surah} = getDailyFeaturedContent(todayKey);
   const dayNum = Number(todayKey.slice(-2)) || 0;
   const payload = buildNotificationPayload(dua, surah, config.type, dayNum, {isFriday});
-  await showImmediateNotification(payload.title, payload.body, {
-    targetTab: payload.targetTab,
-    surahId: payload.surahId,
-  });
+  await showImmediateNotification(
+    payload.title,
+    payload.body,
+    {
+      targetTab: payload.targetTab,
+      surahId: payload.surahId,
+    },
+    {
+      channelId: DAILY_AMAL_CHANNEL_ID,
+      notificationId: 1099,
+      tag: 'noor-daily-amal',
+    }
+  );
 }
 
 export function formatReminderTimeBn(hour: number, minute: number): string {
@@ -653,7 +685,7 @@ const ALLOWED_TAP_TABS = new Set<AppTab>([
 export async function registerNativeNotificationTapListener(
   onNavigate: (tab: AppTab, surahId?: number, kidsQuery?: string) => void
 ): Promise<() => void> {
-  const native = getCapacitorLocalNotifications();
+  const native = getCapacitorLocalNotifPlugin();
   if (!native?.addListener) return () => {};
   try {
     const handle = await native.addListener('localNotificationActionPerformed', (event) => {

@@ -11,13 +11,18 @@ import {
   RamadanAlarmConfig,
   SmartNotificationConfig,
 } from '../types/islamic';
-import {getDatePartsInTimeZone, toBengaliDigits} from './bengali';
+import {buildDateInTimeZone, getDatePartsInTimeZone, toBengaliDigits} from './bengali';
 import {calculatePrayerSchedule} from './prayerTimes';
 import {loadTasbihHistory} from './tasbihHistory';
 
 export const SMART_NOTIF_CONFIG_KEY = 'noor_smart_notif_config_v1';
 export const SMART_NOTIF_UPDATED_EVENT = 'noor-smart-notif-updated';
 export const DAILY_AMAL_WEB_FIRED_KEY = 'noor_daily_amal_web_fired_date';
+export const WEB_NOTIF_NAV_EVENT = 'noor-web-notif-navigate';
+
+export const GENTLE_SMART_CHANNEL_ID = 'noor_gentle_silent_v2';
+const LEGACY_GENTLE_SMART_CHANNEL_ID = 'noor_gentle_silent';
+const SCHEDULE_HORIZON_DAYS = 14;
 
 const NIGHT_CHECKIN_WEB_FIRED_KEY = 'noor_night_checkin_web_fired_v1';
 const MORNING_ADHKAR_WEB_FIRED_KEY = 'noor_morning_adhkar_web_fired_v1';
@@ -57,11 +62,19 @@ export const DEFAULT_SMART_NOTIFICATION_CONFIG: SmartNotificationConfig = {
   eveningAdhkarEnabled: false,
 };
 
-interface CapacitorLocalNotifPluginLike {
+export interface CapacitorLocalNotifPluginLike {
   checkPermissions?: () => Promise<{display?: string}>;
+  requestPermissions?: () => Promise<{display?: string}>;
+  checkExactNotificationSetting?: () => Promise<{exact_alarm?: string}>;
   createChannel?: (channel: Record<string, unknown>) => Promise<void>;
+  deleteChannel?: (channel: {id: string}) => Promise<void>;
+  getPending?: () => Promise<{notifications?: Array<{id: number}>}>;
   cancel?: (options: {notifications: Array<{id: number}>}) => Promise<void>;
   schedule?: (options: {notifications: Array<Record<string, unknown>>}) => Promise<void>;
+  addListener?: (
+    eventName: string,
+    listenerFunc: (event: {notification?: {extra?: Record<string, unknown>}}) => void
+  ) => Promise<{remove: () => Promise<void>}>;
 }
 
 export function getCapacitorLocalNotifPlugin(): CapacitorLocalNotifPluginLike | null {
@@ -76,6 +89,31 @@ export function getCapacitorLocalNotifPlugin(): CapacitorLocalNotifPluginLike | 
     return cap.registerPlugin<CapacitorLocalNotifPluginLike>('LocalNotifications');
   }
   return null;
+}
+
+/**
+ * Adds deltaDays in the target city's calendar using UTC noon arithmetic
+ * so DST transitions never duplicate or skip a calendar date.
+ */
+export function addCalendarDaysInTimeZone(
+  baseDate: Date,
+  deltaDays: number,
+  timeZone?: string
+): Date {
+  const {year, month, day} = getDatePartsInTimeZone(baseDate, timeZone);
+  return new Date(Date.UTC(year, month - 1, day + deltaDays, 12, 0, 0));
+}
+
+export async function safeDeleteLegacyChannel(
+  native: CapacitorLocalNotifPluginLike,
+  legacyChannelId: string
+): Promise<void> {
+  if (!native.deleteChannel) return;
+  try {
+    await native.deleteChannel({id: legacyChannelId});
+  } catch {
+    // ignore if channel does not exist or unsupported
+  }
 }
 
 export function loadSmartNotificationConfig(): SmartNotificationConfig {
@@ -283,9 +321,7 @@ export function resolveSmartReminderDate(
       const afterFajrMs = schedule.fajr.getTime() + 35 * 60 * 1000;
       const fallback = new Date(afterFajrMs);
       if (isWithinQuietHours(fallback, schedule.fajr, smartConfig, timeZone)) {
-        const morning = new Date(candidateDate.getTime());
-        morning.setHours(8, 30, 0, 0);
-        candidateDate = morning;
+        candidateDate = buildDateInTimeZone(candidateDate, 8, 30, timeZone);
       } else {
         candidateDate = fallback;
       }
@@ -319,8 +355,18 @@ export function tryMergeDailyAmalIntoPrayerAlert(
     return null;
   }
 
-  const desiredToday = new Date(now.getTime());
-  desiredToday.setHours(dailyConfig.hour, dailyConfig.minute, 0, 0);
+  const parts = getDatePartsInTimeZone(now, timeZone);
+  if (parts.weekday === 5) {
+    // On Friday, keep Jumu'ah reminder distinct so it never swallows Jumu'ah silently
+    return null;
+  }
+
+  const desiredToday = buildDateInTimeZone(
+    now,
+    dailyConfig.hour,
+    dailyConfig.minute,
+    timeZone
+  );
   if (Math.abs(desiredToday.getTime() - alarmTimestampMs) > THIRTY_MIN_MS) {
     return null;
   }
@@ -331,10 +377,6 @@ export function tryMergeDailyAmalIntoPrayerAlert(
     // ignore
   }
 
-  const parts = getDatePartsInTimeZone(now, timeZone);
-  if (parts.weekday === 5) {
-    return 'জুমুআর প্রস্তুতি (সূরা আল-কাহফ ও দরূদ) ও আজকের আমল দেখুন।';
-  }
   return 'সাথে আজকের দোয়া ও আমল রিমাইন্ডারও দেখুন।';
 }
 
@@ -364,15 +406,18 @@ export function getNearbyRecentPrayerAlarmMs(
   return recent ?? null;
 }
 
-async function ensureGentleSilentChannel(native: CapacitorLocalNotifPluginLike): Promise<void> {
+async function ensureGentleReminderChannel(native: CapacitorLocalNotifPluginLike): Promise<void> {
   try {
+    await safeDeleteLegacyChannel(native, LEGACY_GENTLE_SMART_CHANNEL_ID);
     await native.createChannel?.({
-      id: 'noor_gentle_silent',
-      name: 'নীরব স্মার্ট রিমাইন্ডার',
-      description: 'শব্দহীন আমল চেক-ইন ও সকাল-সন্ধ্যার আযকার রিমাইন্ডার',
-      importance: 3, // Default without forced high-priority sound popup
+      id: GENTLE_SMART_CHANNEL_ID,
+      name: 'স্মার্ট আমল ও আযকার রিমাইন্ডার',
+      description: 'রাতের আমল চেক-ইন ও সকাল-সন্ধ্যার আযকার রিমাইন্ডার',
+      importance: 4,
       visibility: 1,
-      vibration: false,
+      vibration: true,
+      lights: true,
+      lightColor: '#10B981',
     });
   } catch {
     // ignore channel errors on unsupported versions
@@ -382,7 +427,8 @@ async function ensureGentleSilentChannel(native: CapacitorLocalNotifPluginLike):
 async function showGentleWebNotification(
   title: string,
   body: string,
-  tag: string
+  tag: string,
+  targetTab: AppTab = 'dashboard'
 ): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
@@ -395,18 +441,28 @@ async function showGentleWebNotification(
           icon: '/pwa-192x192.png',
           badge: '/pwa-notif-badge.png',
           tag,
-          silent: true,
+          data: {targetTab},
         });
         return true;
       }
     }
-    new Notification(title, {
+    const notif = new Notification(title, {
       body,
       icon: '/pwa-192x192.png',
       badge: '/pwa-notif-badge.png',
       tag,
-      silent: true,
     });
+    notif.onclick = () => {
+      try {
+        window.focus();
+        window.dispatchEvent(
+          new CustomEvent(WEB_NOTIF_NAV_EVENT, {detail: {targetTab}})
+        );
+        notif.close();
+      } catch {
+        // ignore
+      }
+    };
     return true;
   } catch {
     return false;
@@ -432,10 +488,10 @@ export async function cancelTodayNightCheckInIfRecorded(
 }
 
 /**
- * Schedules native silent supplemental notifications for the next 7 days:
- * - Night Amal Check-In: IDs 3001..3007 (today skipped if amal/tasbih already recorded)
- * - Morning Adhkar (optional): IDs 3101..3107 (25 min after Fajr)
- * - Evening Adhkar (optional): IDs 3201..3207 (25 min after Asr)
+ * Schedules native supplemental notifications for the next 14 days:
+ * - Night Amal Check-In: IDs 3001..3014 (today skipped if amal/tasbih already recorded)
+ * - Morning Adhkar (optional): IDs 3101..3114 (25 min after Fajr)
+ * - Evening Adhkar (optional): IDs 3201..3214 (25 min after Asr)
  */
 export async function syncSmartSupplementalSchedules(params: {
   city: CityLocation;
@@ -450,7 +506,7 @@ export async function syncSmartSupplementalSchedules(params: {
   if (!native?.schedule) return false;
 
   const idsToManage: Array<{id: number}> = [];
-  for (let i = 0; i < 7; i += 1) {
+  for (let i = 0; i < SCHEDULE_HORIZON_DAYS; i += 1) {
     idsToManage.push({id: 3001 + i}, {id: 3101 + i}, {id: 3201 + i});
   }
   try {
@@ -476,12 +532,12 @@ export async function syncSmartSupplementalSchedules(params: {
   }
 
   try {
-    await ensureGentleSilentChannel(native);
+    await ensureGentleReminderChannel(native);
     const now = new Date();
     const notifications: Array<Record<string, unknown>> = [];
 
-    for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
-      const targetDay = new Date(now.getTime() + dayOffset * 86400000);
+    for (let dayOffset = 0; dayOffset < SCHEDULE_HORIZON_DAYS; dayOffset += 1) {
+      const targetDay = addCalendarDaysInTimeZone(now, dayOffset, params.city.timeZone);
       const daySchedule = calculatePrayerSchedule(
         params.city,
         targetDay,
@@ -496,12 +552,11 @@ export async function syncSmartSupplementalSchedules(params: {
         const shouldSkipToday =
           dayOffset === 0 && hasAnyAmalOrTasbihToday(now, params.city.timeZone);
         if (!shouldSkipToday) {
-          const checkInDesired = new Date(targetDay.getTime());
-          checkInDesired.setHours(
+          const checkInDesired = buildDateInTimeZone(
+            targetDay,
             smartConfig.nightAmalCheckInHour,
             smartConfig.nightAmalCheckInMinute,
-            0,
-            0
+            params.city.timeZone
           );
           const resolved = resolveSmartReminderDate(
             checkInDesired,
@@ -517,7 +572,7 @@ export async function syncSmartSupplementalSchedules(params: {
               id: 3001 + dayOffset,
               title: msg.title,
               body: msg.body,
-              channelId: 'noor_gentle_silent',
+              channelId: GENTLE_SMART_CHANNEL_ID,
               smallIcon: 'ic_noor_notif',
               largeIcon: 'noor_notif_logo',
               iconColor: '#065F46',
@@ -539,7 +594,7 @@ export async function syncSmartSupplementalSchedules(params: {
             id: 3101 + dayOffset,
             title: 'সকালের আযকারের সময়',
             body: 'দিনব্যাপী সুরক্ষা ও বরকতের জন্য সকালের মাসনূন যিকর ও দোয়াগুলো পাঠ করুন।',
-            channelId: 'noor_gentle_silent',
+            channelId: GENTLE_SMART_CHANNEL_ID,
             smallIcon: 'ic_noor_notif',
             largeIcon: 'noor_notif_logo',
             iconColor: '#065F46',
@@ -562,7 +617,7 @@ export async function syncSmartSupplementalSchedules(params: {
         ) {
           const jumuahAsr = getJumuahAsrDuaTargetDate(daySchedule.asr, daySchedule.maghrib);
           if (Math.abs(eveningAtMs - jumuahAsr.getTime()) <= THIRTY_MIN_MS) {
-            eveningAtMs = jumuahAsr.getTime() - 25 * 60 * 1000;
+            eveningAtMs = Math.max(daySchedule.asr.getTime() + 5 * 60 * 1000, jumuahAsr.getTime() - 25 * 60 * 1000);
           }
         }
         const eveningAt = new Date(eveningAtMs);
@@ -574,7 +629,7 @@ export async function syncSmartSupplementalSchedules(params: {
             id: 3201 + dayOffset,
             title: 'সন্ধ্যার আযকারের সময়',
             body: 'প্রশান্তি ও নিরাপত্তার জন্য আসরের পর সন্ধ্যার মাসনূন আযকারগুলো পড়ে নিন।',
-            channelId: 'noor_gentle_silent',
+            channelId: GENTLE_SMART_CHANNEL_ID,
             smallIcon: 'ic_noor_notif',
             largeIcon: 'noor_notif_logo',
             iconColor: '#065F46',
@@ -589,7 +644,8 @@ export async function syncSmartSupplementalSchedules(params: {
       await native.schedule({notifications});
     }
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[NoorNotif] Failed to sync smart supplemental schedules:', err);
     return false;
   }
 }
@@ -641,19 +697,31 @@ export async function checkAndTriggerSmartWebReminders(params: {
 
   // 1) Conditional Night Amal Check-In (between configured time and quiet hours, ONLY if no amal/tasbih recorded today)
   if (smartConfig.nightAmalCheckInEnabled && !hasAnyAmalOrTasbihToday(now, timeZone)) {
-    const checkInTarget = new Date(now.getTime());
-    checkInTarget.setHours(
+    const checkInDesired = buildDateInTimeZone(
+      now,
       smartConfig.nightAmalCheckInHour,
       smartConfig.nightAmalCheckInMinute,
-      0,
-      0
+      timeZone
     );
-    if (nowMs >= checkInTarget.getTime()) {
+    const resolvedCheckIn = resolveSmartReminderDate(
+      checkInDesired,
+      schedule,
+      smartConfig,
+      timeZone,
+      alarmConfig,
+      ramadanAlarmConfig
+    );
+    if (resolvedCheckIn.date && nowMs >= resolvedCheckIn.date.getTime()) {
       try {
         if (localStorage.getItem(NIGHT_CHECKIN_WEB_FIRED_KEY) !== todayKey) {
           localStorage.setItem(NIGHT_CHECKIN_WEB_FIRED_KEY, todayKey);
           const msg = getNightAmalCheckInMessage(todayKey);
-          await showGentleWebNotification(msg.title, msg.body, 'noor-night-amal-checkin');
+          await showGentleWebNotification(
+            msg.title,
+            msg.body,
+            'noor-night-amal-checkin',
+            'dashboard'
+          );
         }
       } catch {
         // ignore
@@ -661,11 +729,10 @@ export async function checkAndTriggerSmartWebReminders(params: {
     }
   }
 
-  // 2) Optional Morning Adhkar (window: 25m after Fajr until 11:30 AM)
+  // 2) Optional Morning Adhkar (window: 25m after Fajr until 11:30 AM in city timezone)
   if (smartConfig.morningAdhkarEnabled) {
     const morningStartMs = schedule.fajr.getTime() + 25 * 60 * 1000;
-    const morningCutoff = new Date(now.getTime());
-    morningCutoff.setHours(11, 30, 0, 0);
+    const morningCutoff = buildDateInTimeZone(now, 11, 30, timeZone);
     if (nowMs >= morningStartMs && nowMs <= morningCutoff.getTime()) {
       try {
         if (localStorage.getItem(MORNING_ADHKAR_WEB_FIRED_KEY) !== todayKey) {
@@ -673,7 +740,8 @@ export async function checkAndTriggerSmartWebReminders(params: {
           await showGentleWebNotification(
             'সকালের আযকারের সময়',
             'দিনব্যাপী বরকতের জন্য সকালের মাসনূন যিকর ও দোয়াগুলো পড়ে নিন।',
-            'noor-morning-adhkar'
+            'noor-morning-adhkar',
+            'adhkar'
           );
         }
       } catch {
@@ -693,7 +761,8 @@ export async function checkAndTriggerSmartWebReminders(params: {
           await showGentleWebNotification(
             'সন্ধ্যার আযকারের সময়',
             'আসরের পর প্রশান্তির জন্য সন্ধ্যার মাসনূন আযকারগুলো পাঠ করুন।',
-            'noor-evening-adhkar'
+            'noor-evening-adhkar',
+            'adhkar'
           );
         }
       } catch {

@@ -26,6 +26,7 @@ export default defineConfig(({mode}) => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'pwa-notif-badge.png',
+          'sw-notif-handler.js',
         ],
         manifest: {
           id: '/',
@@ -63,6 +64,7 @@ export default defineConfig(({mode}) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          importScripts: ['/sw-notif-handler.js'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
