@@ -42,6 +42,7 @@ const JUMUAH_CHANNEL_NAME = 'জুমুআর আমল রিমাইন্�
 const JUMUAH_CHANNEL_DESC = 'জুমুআর দিনে সূরা কাহফ, দরূদ ও আসরের দোয়ার রিমাইন্ডার';
 const JUMUAH_TEST_NOTIFICATION_ID = 2099;
 const JUMUAH_FRIDAYS_AHEAD = 8;
+const inFlightJumuahWebReminders = new Set<string>();
 
 export interface JumuahChecklistItem {
   id: string;
@@ -392,28 +393,38 @@ export async function checkAndTriggerWebJumuahReminder(
   );
 
   if (resolvedMorning.date && nowMs >= resolvedMorning.date.getTime() && nowMs < schedule.asr.getTime()) {
-    let shouldFireMorning = false;
+    let alreadyFiredMorning = false;
     try {
-      if (localStorage.getItem(JUMUAH_WEB_FIRED_KEY) !== todayKey) {
-        localStorage.setItem(JUMUAH_WEB_FIRED_KEY, todayKey);
-        shouldFireMorning = true;
-      }
+      alreadyFiredMorning = localStorage.getItem(JUMUAH_WEB_FIRED_KEY) === todayKey;
     } catch {
-      shouldFireMorning = false;
+      alreadyFiredMorning = true;
     }
-    if (shouldFireMorning) {
-      await showImmediateNotification(
-        'জুমুআ মোবারক! আজকের বিশেষ আমল',
-        buildFridayMorningBody(todayKey),
-        {targetTab: 'quran', surahId: 18},
-        {
-          channelId: JUMUAH_CHANNEL_ID,
-          channelName: JUMUAH_CHANNEL_NAME,
-          channelDescription: JUMUAH_CHANNEL_DESC,
-          notificationId: 2098,
-          tag: 'noor-jumuah-morning',
+    const morningLockKey = `morning:${todayKey}`;
+    if (!alreadyFiredMorning && !inFlightJumuahWebReminders.has(morningLockKey)) {
+      inFlightJumuahWebReminders.add(morningLockKey);
+      try {
+        const sent = await showImmediateNotification(
+          'জুমুআ মোবারক! আজকের বিশেষ আমল',
+          buildFridayMorningBody(todayKey),
+          {targetTab: 'quran', surahId: 18},
+          {
+            channelId: JUMUAH_CHANNEL_ID,
+            channelName: JUMUAH_CHANNEL_NAME,
+            channelDescription: JUMUAH_CHANNEL_DESC,
+            notificationId: 2098,
+            tag: 'noor-jumuah-morning',
+          }
+        );
+        if (sent) {
+          try {
+            localStorage.setItem(JUMUAH_WEB_FIRED_KEY, todayKey);
+          } catch {
+            // ignore
+          }
         }
-      );
+      } finally {
+        inFlightJumuahWebReminders.delete(morningLockKey);
+      }
     }
   }
 
@@ -434,28 +445,38 @@ export async function checkAndTriggerWebJumuahReminder(
       nowMs >= resolvedAsr.date.getTime() &&
       nowMs < schedule.maghrib.getTime()
     ) {
-      let shouldFireAsr = false;
+      let alreadyFiredAsr = false;
       try {
-        if (localStorage.getItem(JUMUAH_ASR_WEB_FIRED_KEY) !== todayKey) {
-          localStorage.setItem(JUMUAH_ASR_WEB_FIRED_KEY, todayKey);
-          shouldFireAsr = true;
-        }
+        alreadyFiredAsr = localStorage.getItem(JUMUAH_ASR_WEB_FIRED_KEY) === todayKey;
       } catch {
-        shouldFireAsr = false;
+        alreadyFiredAsr = true;
       }
-      if (shouldFireAsr) {
-        await showImmediateNotification(
-          'জুমুআর দোয়া কবুলের মুহূর্ত',
-          'আসরের পর সূর্যাস্তের পূর্বে বিশেষ দোয়া ও ইস্তিগফারে মশগুল থাকুন।',
-          {targetTab: 'duas'},
-          {
-            channelId: JUMUAH_CHANNEL_ID,
-            channelName: JUMUAH_CHANNEL_NAME,
-            channelDescription: JUMUAH_CHANNEL_DESC,
-            notificationId: 2097,
-            tag: 'noor-jumuah-asr-dua',
+      const asrLockKey = `asr:${todayKey}`;
+      if (!alreadyFiredAsr && !inFlightJumuahWebReminders.has(asrLockKey)) {
+        inFlightJumuahWebReminders.add(asrLockKey);
+        try {
+          const sent = await showImmediateNotification(
+            'জুমুআর দোয়া কবুলের মুহূর্ত',
+            'আসরের পর সূর্যাস্তের পূর্বে বিশেষ দোয়া ও ইস্তিগফারে মশগুল থাকুন।',
+            {targetTab: 'duas'},
+            {
+              channelId: JUMUAH_CHANNEL_ID,
+              channelName: JUMUAH_CHANNEL_NAME,
+              channelDescription: JUMUAH_CHANNEL_DESC,
+              notificationId: 2097,
+              tag: 'noor-jumuah-asr-dua',
+            }
+          );
+          if (sent) {
+            try {
+              localStorage.setItem(JUMUAH_ASR_WEB_FIRED_KEY, todayKey);
+            } catch {
+              // ignore
+            }
           }
-        );
+        } finally {
+          inFlightJumuahWebReminders.delete(asrLockKey);
+        }
       }
     }
   }

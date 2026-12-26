@@ -15,6 +15,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  Users,
   Volume2,
 } from 'lucide-react';
 import {
@@ -23,6 +24,8 @@ import {
   CityLocation,
   ComputedPrayerSchedule,
   CustomAlarmSound,
+  JamaatMinutesBefore,
+  JamaatReminderConfig,
   MazhabType,
   PrayerAlarmConfig,
 } from '../types/islamic';
@@ -49,6 +52,9 @@ import {
   requestDailyReminderPermission,
 } from '../utils/dailyAmalReminder';
 import {
+  SUGGESTED_JAMAAT_OFFSETS_MIN,
+  computeSuggestedJamaatTime,
+  formatJamaatClockBn,
   isNativePrayerAlarmSupported,
   togglePrayerOrRamadanNotificationsWithPermission,
 } from '../utils/prayerNotifications';
@@ -63,13 +69,16 @@ interface PrayerTimesViewProps {
   use24Hour: boolean;
   schedule: ComputedPrayerSchedule;
   alarmConfig: PrayerAlarmConfig;
+  jamaatConfig: JamaatReminderConfig;
   customSounds: CustomAlarmSound[];
   onUpdateAlarmConfig: (updater: (prev: PrayerAlarmConfig) => PrayerAlarmConfig) => void;
+  onUpdateJamaatConfig: (updater: (prev: JamaatReminderConfig) => JamaatReminderConfig) => void;
   onUploadCustomSound: (file: File) => Promise<void>;
   onDeleteCustomSound: (id: string) => Promise<void>;
   onPreviewSound: (soundType: AlarmSoundType) => void;
   onStopSound: () => void;
   onTestAlarm: () => void;
+  onTestJamaatAlarm: (prayerKey: FardPrayerKey) => void;
   onChangeCity: (cityId: string) => void;
   onChangeMazhab: (mazhab: MazhabType) => void;
   onChangeMethod: (method: CalculationMethodKey) => void;
@@ -88,13 +97,16 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
   use24Hour,
   schedule,
   alarmConfig,
+  jamaatConfig,
   customSounds,
   onUpdateAlarmConfig,
+  onUpdateJamaatConfig,
   onUploadCustomSound,
   onDeleteCustomSound,
   onPreviewSound,
   onStopSound,
   onTestAlarm,
+  onTestJamaatAlarm,
   onChangeCity,
   onChangeMazhab,
   onChangeMethod,
@@ -109,6 +121,7 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
   const [isUploading, setIsUploading] = useState(false);
   const [widgetNotice, setWidgetNotice] = useState<string | null>(null);
   const [alarmPermNotice, setAlarmPermNotice] = useState<string | null>(null);
+  const [jamaatNotice, setJamaatNotice] = useState<string | null>(null);
   const [isPinningWidget, setIsPinningWidget] = useState(false);
   const todayDateKey = getDateKeyForTimeZone(now, city.timeZone);
   const nextSevenDays = useMemo(
@@ -146,6 +159,55 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
         'নোটিফিকেশন অনুমতি বন্ধ আছে — অ্যাপ বন্ধ থাকলে এলার্ম পেতে ফোনের সেটিংস থেকে অনুমতি দিন।'
       );
     }
+  };
+
+  const ensureJamaatPermissionOnEnable = async () => {
+    const perm = await getReminderPermissionStatus();
+    if (perm === 'granted') {
+      onUpdateJamaatConfig((prev) =>
+        prev.browserNotifications ? prev : {...prev, browserNotifications: true}
+      );
+      return;
+    }
+    if (perm === 'prompt') {
+      const nextPerm = await requestDailyReminderPermission();
+      if (nextPerm === 'granted') {
+        onUpdateJamaatConfig((prev) => ({...prev, browserNotifications: true}));
+        setJamaatNotice(
+          isNativeAlarm
+            ? 'জামাতের রিমাইন্ডার আগামী ১৪ দিনের জন্য শিডিউল হয়েছে (অ্যাপ বন্ধ থাকলেও বাজবে)।'
+            : 'জামাত রিমাইন্ডারের নোটিফিকেশন অনুমতি চালু হয়েছে।'
+        );
+      } else {
+        setJamaatNotice(
+          'অ্যাপ বন্ধ থাকলেও জামাত রিমাইন্ডার পেতে নোটিফিকেশন অনুমতি দিন।'
+        );
+      }
+    } else if (perm === 'denied') {
+      setJamaatNotice(
+        'নোটিফিকেশন অনুমতি বন্ধ আছে — ফোনের/ব্রাউজারের সেটিংস থেকে অনুমতি দিন।'
+      );
+    }
+  };
+
+  const handleAutoFillJamaatTimes = () => {
+    onUpdateJamaatConfig((prev) => {
+      const nextPrayers = {...prev.prayers};
+      (['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as FardPrayerKey[]).forEach((k) => {
+        nextPrayers[k] = {
+          ...nextPrayers[k],
+          time: computeSuggestedJamaatTime(
+            schedule[k],
+            SUGGESTED_JAMAAT_OFFSETS_MIN[k],
+            city.timeZone
+          ),
+        };
+      });
+      return {...prev, prayers: nextPrayers};
+    });
+    setJamaatNotice(
+      'আজকের ওয়াক্ত অনুযায়ী ৫ ওয়াক্তের সম্ভাব্য জামাতের সময় (ফজর +২৫মি., যোহর +৩০মি., আসর +২০মি., মাগরিব +৫মি., ইশা +২০মি.) সেট হয়েছে।'
+    );
   };
 
   const handleToggleStatusBar = async () => {
@@ -345,6 +407,20 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
                 <p className={`text-xs mt-1 ${isActive ? 'text-emerald-100' : 'text-stone-500 dark:text-stone-400'}`}>
                   {isActive ? 'চলমান ওয়াক্ত' : p.isPrayer ? 'ফরজ নামাজ' : 'নফল / বিরতি'}
                 </p>
+                {isFardPrayer && jamaatConfig.enabled && jamaatConfig.prayers[fardKey]?.enabled && (
+                  <p
+                    className={`text-[11px] font-medium mt-1.5 tabular-nums flex items-center gap-1 ${
+                      isActive
+                        ? 'text-amber-200'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    <Users className="w-3 h-3 shrink-0" />
+                    <span>
+                      জামাত: {formatJamaatClockBn(jamaatConfig.prayers[fardKey].time, use24Hour)}
+                    </span>
+                  </p>
+                )}
               </div>
             );
           })}
@@ -514,7 +590,7 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
         {(alarmPermNotice || (isNativeAlarm && alarmConfig.enabled)) && (
           <p className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900/60 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200">
             {alarmPermNotice ||
-              'অ্যান্ড্রয়েড অ্যাপে নামাজের এলার্ম আগামী ৭ দিনের জন্য শিডিউল থাকে — অ্যাপ সম্পূর্ণ বন্ধ থাকলেও নির্ধারিত সময়ে আজান/এলার্ম নোটিফিকেশন বাজবে।'}
+              'অ্যান্ড্রয়েড অ্যাপে নামাজের এলার্ম আগামী ১৪ দিনের জন্য শিডিউল থাকে — অ্যাপ সম্পূর্ণ বন্ধ থাকলেও নির্ধারিত সময়ে আজান/এলার্ম নোটিফিকেশন বাজবে।'}
           </p>
         )}
 
@@ -807,6 +883,298 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = React.memo(({
               );
             })}
           </div>
+        </div>
+      </div>
+
+      {/* Custom Jama'at Time Reminders */}
+      <div className="rounded-2xl border border-stone-200/90 dark:border-emerald-950/70 bg-white dark:bg-[#121C19] p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-emerald-950/60">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                জামাতের সময় রিমাইন্ডার
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                প্রতিটি ওয়াক্তে মসজিদের নির্ধারিত জামাতের সময়, কত মিনিট আগে জানাবে এবং আলাদা নোটিফিকেশন সাউন্ড সেট করুন
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleAutoFillJamaatTimes}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+            >
+              <Clock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              <span>ওয়াক্ত থেকে অটো-সেট</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextEnabled = !jamaatConfig.enabled;
+                if (nextEnabled) {
+                  void ensureJamaatPermissionOnEnable();
+                }
+                onUpdateJamaatConfig((prev) => ({...prev, enabled: nextEnabled}));
+              }}
+              className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors ${
+                jamaatConfig.enabled
+                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+              }`}
+            >
+              {jamaatConfig.enabled ? 'জামাত রিমাইন্ডার চালু' : 'চালু করুন'}
+            </button>
+          </div>
+        </div>
+
+        {(jamaatNotice || (isNativeAlarm && jamaatConfig.enabled)) && (
+          <p className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900/60 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+            {jamaatNotice ||
+              'অ্যান্ড্রয়েড অ্যাপে জামাতের রিমাইন্ডার আগামী ১৪ দিনের জন্য শিডিউল থাকে। শুক্রবার যোহরের জায়গায় “জুমুআর জামাত” হিসেবে দেখাবে।'}
+          </p>
+        )}
+
+        {jamaatConfig.enabled && !alarmConfig.enabled && <NativeAlarmReliabilityGuide compact />}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                setJamaatNotice(null);
+                const {permission, nextEnabled} =
+                  await togglePrayerOrRamadanNotificationsWithPermission(
+                    jamaatConfig.browserNotifications
+                  );
+                onUpdateJamaatConfig((prev) => ({
+                  ...prev,
+                  browserNotifications: nextEnabled,
+                }));
+                if (!nextEnabled && permission !== 'granted' && !jamaatConfig.browserNotifications) {
+                  setJamaatNotice(
+                    permission === 'unsupported'
+                      ? 'এই ব্রাউজারে সিস্টেম নোটিফিকেশন সমর্থিত নয়।'
+                      : 'নোটিফিকেশন অনুমতি দেওয়া হয়নি — ফোনের/ব্রাউজারের সেটিংস থেকে চালু করুন।'
+                  );
+                } else if (nextEnabled) {
+                  setJamaatNotice('জামাতের সিস্টেম নোটিফিকেশন সক্রিয় হয়েছে।');
+                }
+              }}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl border font-medium transition-colors ${
+                jamaatConfig.browserNotifications
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-stone-50 dark:bg-[#0F1815] border-stone-200 dark:border-emerald-900/70 text-stone-700 dark:text-stone-300'
+              }`}
+            >
+              {jamaatConfig.browserNotifications ? (
+                <Bell className="w-3.5 h-3.5" />
+              ) : (
+                <BellOff className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {jamaatConfig.browserNotifications
+                  ? 'জামাত নোটিফিকেশন চালু'
+                  : 'জামাত নোটিফিকেশন চালু করুন'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-stone-200 dark:border-emerald-900/70 bg-stone-50 dark:bg-[#0F1815] text-stone-700 dark:text-stone-200 font-medium hover:bg-stone-100 dark:hover:bg-emerald-950/50 transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              <span>কাস্টম অডিও আপলোড</span>
+            </button>
+          </div>
+          <span className="text-[11px] text-stone-500 dark:text-stone-400">
+            টাইমজোন: {city.nameBn} · শুক্রবারে যোহর = জুমুআর জামাত
+          </span>
+        </div>
+
+        <div className="space-y-2.5">
+          {(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as FardPrayerKey[]).map((key) => {
+            const setting = jamaatConfig.prayers[key];
+            const isRowActive = jamaatConfig.enabled && setting.enabled;
+            const waqtTimeFormatted = formatShortTimeBn(
+              schedule[key],
+              use24Hour,
+              city.timeZone
+            );
+            const prayerLabel =
+              key === 'dhuhr' ? 'যোহর / জুমুআ' : FARD_PRAYER_NAMES_BN[key];
+
+            return (
+              <div
+                key={key}
+                className={`rounded-xl border p-3.5 transition-colors grid grid-cols-1 lg:grid-cols-12 gap-3 items-center ${
+                  isRowActive
+                    ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/25'
+                    : 'border-stone-200 dark:border-emerald-950/60 bg-stone-50/60 dark:bg-[#0F1815] opacity-80'
+                }`}
+              >
+                {/* Name, Waqt & Enable Toggle */}
+                <div className="lg:col-span-3 flex items-center justify-between lg:justify-start gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                      {prayerLabel}
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                      ওয়াক্ত শুরু: {waqtTimeFormatted}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!setting.enabled) {
+                        void ensureJamaatPermissionOnEnable();
+                      }
+                      onUpdateJamaatConfig((prev) => ({
+                        ...prev,
+                        enabled: !setting.enabled ? true : prev.enabled,
+                        prayers: {
+                          ...prev.prayers,
+                          [key]: {...prev.prayers[key], enabled: !setting.enabled},
+                        },
+                      }));
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors ${
+                      setting.enabled
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                    }`}
+                  >
+                    {setting.enabled ? 'চালু' : 'বন্ধ'}
+                  </button>
+                </div>
+
+                {/* Custom Mosque Jama'at Clock Time + Quick Offset Buttons */}
+                <div className="lg:col-span-3 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="time"
+                      value={setting.time}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        if (!nextVal) return;
+                        onUpdateJamaatConfig((prev) => ({
+                          ...prev,
+                          prayers: {
+                            ...prev.prayers,
+                            [key]: {...prev.prayers[key], time: nextVal},
+                          },
+                        }));
+                      }}
+                      aria-label={`${prayerLabel} জামাতের সময়`}
+                      className="min-h-[38px] rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-2.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-stone-100"
+                    />
+                    <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300 tabular-nums whitespace-nowrap">
+                      {formatJamaatClockBn(setting.time, use24Hour)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {[10, 20, 30].map((offset) => (
+                      <button
+                        key={offset}
+                        type="button"
+                        onClick={() => {
+                          const suggested = computeSuggestedJamaatTime(
+                            schedule[key],
+                            offset,
+                            city.timeZone
+                          );
+                          onUpdateJamaatConfig((prev) => ({
+                            ...prev,
+                            prayers: {
+                              ...prev.prayers,
+                              [key]: {...prev.prayers[key], time: suggested},
+                            },
+                          }));
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-white dark:bg-[#121C19] border border-stone-200 dark:border-emerald-900/60 text-[10px] font-medium text-stone-600 dark:text-stone-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 tabular-nums"
+                        title={`ওয়াক্ত শুরুর ${toBengaliDigits(offset)} মিনিট পর সেট করুন`}
+                      >
+                        +{toBengaliDigits(offset)}মি
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Lead Time Before Jama'at */}
+                <div className="lg:col-span-2">
+                  <select
+                    value={setting.minutesBefore}
+                    onChange={(e) =>
+                      onUpdateJamaatConfig((prev) => ({
+                        ...prev,
+                        prayers: {
+                          ...prev.prayers,
+                          [key]: {
+                            ...prev.prayers[key],
+                            minutesBefore: Number(e.target.value) as JamaatMinutesBefore,
+                          },
+                        },
+                      }))
+                    }
+                    aria-label={`${prayerLabel} জামাতের কত মিনিট আগে রিমাইন্ডার`}
+                    className="w-full min-h-[38px] rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-2 text-xs text-stone-800 dark:text-stone-100"
+                  >
+                    <option value={0}>ঠিক জামাতে</option>
+                    <option value={5}>{toBengaliDigits(5)} মি. আগে</option>
+                    <option value={10}>{toBengaliDigits(10)} মি. আগে</option>
+                    <option value={15}>{toBengaliDigits(15)} মি. আগে</option>
+                    <option value={20}>{toBengaliDigits(20)} মি. আগে</option>
+                    <option value={30}>{toBengaliDigits(30)} মি. আগে</option>
+                  </select>
+                </div>
+
+                {/* Custom Sound Picker & Test Button */}
+                <div className="lg:col-span-4 flex items-center gap-2">
+                  <select
+                    value={setting.soundType}
+                    onChange={(e) =>
+                      onUpdateJamaatConfig((prev) => ({
+                        ...prev,
+                        prayers: {
+                          ...prev.prayers,
+                          [key]: {
+                            ...prev.prayers[key],
+                            soundType: e.target.value as AlarmSoundType,
+                          },
+                        },
+                      }))
+                    }
+                    aria-label={`${prayerLabel} জামাত রিমাইন্ডার সাউন্ড`}
+                    className="flex-1 min-w-0 min-h-[38px] rounded-lg border border-stone-200 dark:border-emerald-900/70 bg-white dark:bg-[#121C19] px-2 text-xs text-stone-800 dark:text-stone-100"
+                  >
+                    <option value="azan-chime">আজান সুরেলা চাইম</option>
+                    <option value="gentle-bell">হালকা ঘণ্টা ধ্বনি</option>
+                    <option value="silent">নীরব (শুধু বার্তা ও ভাইব্রেশন)</option>
+                    {customSounds.map((snd) => (
+                      <option key={snd.id} value={`custom:${snd.id}`}>
+                        কাস্টম: {snd.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onTestJamaatAlarm(key)}
+                    className="min-h-[38px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-[#121C19] text-emerald-700 dark:text-emerald-300 text-xs font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/50 shrink-0 transition-colors"
+                    aria-label={`${prayerLabel} জামাত রিমাইন্ডার টেস্ট করুন`}
+                    title="টেস্ট ও সাউন্ড শুনুন"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">টেস্ট</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

@@ -1361,6 +1361,22 @@ export async function resetAdminAdOverrides(): Promise<PublisherAdsConfig> {
   return getEffectiveAdsConfig();
 }
 
+function stableSerializeJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableSerializeJson(item)).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const sortedKeys = Object.keys(obj)
+    .filter((key) => obj[key] !== undefined)
+    .sort();
+  return `{${sortedKeys
+    .map((key) => `${JSON.stringify(key)}:${stableSerializeJson(obj[key])}`)
+    .join(',')}}`;
+}
+
 export async function syncAdminAdOverridesFromServer(): Promise<void> {
   if (typeof window === 'undefined') return;
   if (!canReachAdsServerApi()) return;
@@ -1373,24 +1389,27 @@ export async function syncAdminAdOverridesFromServer(): Promise<void> {
     if (data.overrides) {
       const sanitized = sanitizeAdminAdOverrides(data.overrides);
       if (sanitized) {
-        const prevRaw = localStorage.getItem(ADMIN_AD_STORAGE_KEY);
+        const prevOverrides = readStoredAdminAdOverrides();
+        const prevSerialized = prevOverrides ? stableSerializeJson(prevOverrides) : '';
+        const nextSerialized = stableSerializeJson(sanitized);
+        if (prevSerialized === nextSerialized) {
+          syncWindowAdMobGlobals(getEffectiveAdsConfig());
+          return;
+        }
         const nextPayload = JSON.stringify({
           version: 1,
           updatedAt: Date.now(),
           settings: sanitized,
         });
         localStorage.setItem(ADMIN_AD_STORAGE_KEY, nextPayload);
-        if (prevRaw !== nextPayload) {
-          initialized = false;
-          initInFlight = null;
-          interstitialPrepared = false;
-          appOpenPrepared = false;
-          rewardedPrepared = false;
-          notifyAdsConfigUpdated();
-          void initializePublisherAds();
-        } else {
-          notifyAdsConfigUpdated();
-        }
+        initialized = false;
+        initInFlight = null;
+        interstitialPrepared = false;
+        appOpenPrepared = false;
+        rewardedPrepared = false;
+        notifyAdsConfigUpdated();
+        await initializePublisherAds();
+        void refreshNativeBanner();
       }
     }
   } catch {

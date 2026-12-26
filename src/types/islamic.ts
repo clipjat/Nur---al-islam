@@ -244,6 +244,30 @@ export interface PrayerAlarmConfig {
   };
 }
 
+export type JamaatMinutesBefore = 0 | 5 | 10 | 15 | 20 | 30;
+
+export interface PrayerJamaatSetting {
+  enabled: boolean;
+  /** Custom mosque Jama'at clock time in 24-hour HH:mm (city timezone), e.g. "05:45" */
+  time: string;
+  /** Minutes before Jama'at time to trigger the reminder */
+  minutesBefore: JamaatMinutesBefore;
+  /** Custom notification sound for this prayer's Jama'at reminder */
+  soundType: AlarmSoundType;
+}
+
+export interface JamaatReminderConfig {
+  enabled: boolean;
+  browserNotifications: boolean;
+  prayers: {
+    fajr: PrayerJamaatSetting;
+    dhuhr: PrayerJamaatSetting;
+    asr: PrayerJamaatSetting;
+    maghrib: PrayerJamaatSetting;
+    isha: PrayerJamaatSetting;
+  };
+}
+
 export type RamadanEventKey = 'sehri' | 'iftar';
 
 export interface RamadanEventAlarmSetting {
@@ -313,6 +337,7 @@ export interface UserPreferences {
   statusBarPrayerEnabled?: boolean;
   widgets: DashboardWidgetsConfig;
   alarmConfig: PrayerAlarmConfig;
+  jamaatConfig?: JamaatReminderConfig;
   ramadanAlarmConfig: RamadanAlarmConfig;
 }
 

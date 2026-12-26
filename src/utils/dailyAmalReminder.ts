@@ -39,6 +39,7 @@ const JUMUAH_CONFIG_STORAGE_KEY = 'noor_jumuah_reminder_v1';
 export const DAILY_AMAL_CHANNEL_ID = 'noor_daily_amal_v2';
 const LEGACY_DAILY_AMAL_CHANNEL_ID = 'noor_daily_amal';
 const DAILY_AMAL_HORIZON_DAYS = 14;
+const inFlightDailyWebReminders = new Set<string>();
 
 const DEFAULT_FAVORITES = ['morning-2', 'forgiveness-1', 'salah-4'];
 
@@ -631,27 +632,36 @@ export async function checkAndTriggerWebDailyReminder(
   );
   if (!resolved.date || now.getTime() < resolved.date.getTime()) return;
 
+  const inFlightKey = `daily:${todayKey}`;
+  if (inFlightDailyWebReminders.has(inFlightKey)) return;
+  inFlightDailyWebReminders.add(inFlightKey);
   try {
-    localStorage.setItem(WEB_FIRED_STORAGE_KEY, todayKey);
-  } catch {
-    // ignore
-  }
-  const {dua, surah} = getDailyFeaturedContent(todayKey);
-  const dayNum = Number(todayKey.slice(-2)) || 0;
-  const payload = buildNotificationPayload(dua, surah, config.type, dayNum, {isFriday});
-  await showImmediateNotification(
-    payload.title,
-    payload.body,
-    {
-      targetTab: payload.targetTab,
-      surahId: payload.surahId,
-    },
-    {
-      channelId: DAILY_AMAL_CHANNEL_ID,
-      notificationId: 1099,
-      tag: 'noor-daily-amal',
+    const {dua, surah} = getDailyFeaturedContent(todayKey);
+    const dayNum = Number(todayKey.slice(-2)) || 0;
+    const payload = buildNotificationPayload(dua, surah, config.type, dayNum, {isFriday});
+    const sent = await showImmediateNotification(
+      payload.title,
+      payload.body,
+      {
+        targetTab: payload.targetTab,
+        surahId: payload.surahId,
+      },
+      {
+        channelId: DAILY_AMAL_CHANNEL_ID,
+        notificationId: 1099,
+        tag: 'noor-daily-amal',
+      }
+    );
+    if (sent) {
+      try {
+        localStorage.setItem(WEB_FIRED_STORAGE_KEY, todayKey);
+      } catch {
+        // ignore
+      }
     }
-  );
+  } finally {
+    inFlightDailyWebReminders.delete(inFlightKey);
+  }
 }
 
 export function formatReminderTimeBn(hour: number, minute: number): string {

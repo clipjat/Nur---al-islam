@@ -27,6 +27,7 @@ const SCHEDULE_HORIZON_DAYS = 14;
 const NIGHT_CHECKIN_WEB_FIRED_KEY = 'noor_night_checkin_web_fired_v1';
 const MORNING_ADHKAR_WEB_FIRED_KEY = 'noor_morning_adhkar_web_fired_v1';
 const EVENING_ADHKAR_WEB_FIRED_KEY = 'noor_evening_adhkar_web_fired_v1';
+const inFlightSmartWebReminders = new Set<string>();
 
 /**
  * Computes the Jumu'ah Asr-to-Maghrib dua acceptance reminder time strictly
@@ -712,19 +713,33 @@ export async function checkAndTriggerSmartWebReminders(params: {
       ramadanAlarmConfig
     );
     if (resolvedCheckIn.date && nowMs >= resolvedCheckIn.date.getTime()) {
+      let alreadyFired = false;
       try {
-        if (localStorage.getItem(NIGHT_CHECKIN_WEB_FIRED_KEY) !== todayKey) {
-          localStorage.setItem(NIGHT_CHECKIN_WEB_FIRED_KEY, todayKey);
+        alreadyFired = localStorage.getItem(NIGHT_CHECKIN_WEB_FIRED_KEY) === todayKey;
+      } catch {
+        alreadyFired = true;
+      }
+      const lockKey = `night:${todayKey}`;
+      if (!alreadyFired && !inFlightSmartWebReminders.has(lockKey)) {
+        inFlightSmartWebReminders.add(lockKey);
+        try {
           const msg = getNightAmalCheckInMessage(todayKey);
-          await showGentleWebNotification(
+          const sent = await showGentleWebNotification(
             msg.title,
             msg.body,
             'noor-night-amal-checkin',
             'dashboard'
           );
+          if (sent) {
+            try {
+              localStorage.setItem(NIGHT_CHECKIN_WEB_FIRED_KEY, todayKey);
+            } catch {
+              // ignore
+            }
+          }
+        } finally {
+          inFlightSmartWebReminders.delete(lockKey);
         }
-      } catch {
-        // ignore
       }
     }
   }
@@ -734,18 +749,32 @@ export async function checkAndTriggerSmartWebReminders(params: {
     const morningStartMs = schedule.fajr.getTime() + 25 * 60 * 1000;
     const morningCutoff = buildDateInTimeZone(now, 11, 30, timeZone);
     if (nowMs >= morningStartMs && nowMs <= morningCutoff.getTime()) {
+      let alreadyFired = false;
       try {
-        if (localStorage.getItem(MORNING_ADHKAR_WEB_FIRED_KEY) !== todayKey) {
-          localStorage.setItem(MORNING_ADHKAR_WEB_FIRED_KEY, todayKey);
-          await showGentleWebNotification(
+        alreadyFired = localStorage.getItem(MORNING_ADHKAR_WEB_FIRED_KEY) === todayKey;
+      } catch {
+        alreadyFired = true;
+      }
+      const lockKey = `morning-adhkar:${todayKey}`;
+      if (!alreadyFired && !inFlightSmartWebReminders.has(lockKey)) {
+        inFlightSmartWebReminders.add(lockKey);
+        try {
+          const sent = await showGentleWebNotification(
             'সকালের আযকারের সময়',
             'দিনব্যাপী বরকতের জন্য সকালের মাসনূন যিকর ও দোয়াগুলো পড়ে নিন।',
             'noor-morning-adhkar',
             'adhkar'
           );
+          if (sent) {
+            try {
+              localStorage.setItem(MORNING_ADHKAR_WEB_FIRED_KEY, todayKey);
+            } catch {
+              // ignore
+            }
+          }
+        } finally {
+          inFlightSmartWebReminders.delete(lockKey);
         }
-      } catch {
-        // ignore
       }
     }
   }
@@ -755,18 +784,32 @@ export async function checkAndTriggerSmartWebReminders(params: {
     const eveningStartMs = schedule.asr.getTime() + 25 * 60 * 1000;
     const eveningCutoffMs = schedule.maghrib.getTime() + 60 * 60 * 1000;
     if (nowMs >= eveningStartMs && nowMs <= eveningCutoffMs) {
+      let alreadyFired = false;
       try {
-        if (localStorage.getItem(EVENING_ADHKAR_WEB_FIRED_KEY) !== todayKey) {
-          localStorage.setItem(EVENING_ADHKAR_WEB_FIRED_KEY, todayKey);
-          await showGentleWebNotification(
+        alreadyFired = localStorage.getItem(EVENING_ADHKAR_WEB_FIRED_KEY) === todayKey;
+      } catch {
+        alreadyFired = true;
+      }
+      const lockKey = `evening-adhkar:${todayKey}`;
+      if (!alreadyFired && !inFlightSmartWebReminders.has(lockKey)) {
+        inFlightSmartWebReminders.add(lockKey);
+        try {
+          const sent = await showGentleWebNotification(
             'সন্ধ্যার আযকারের সময়',
             'আসরের পর প্রশান্তির জন্য সন্ধ্যার মাসনূন আযকারগুলো পাঠ করুন।',
             'noor-evening-adhkar',
             'adhkar'
           );
+          if (sent) {
+            try {
+              localStorage.setItem(EVENING_ADHKAR_WEB_FIRED_KEY, todayKey);
+            } catch {
+              // ignore
+            }
+          }
+        } finally {
+          inFlightSmartWebReminders.delete(lockKey);
         }
-      } catch {
-        // ignore
       }
     }
   }

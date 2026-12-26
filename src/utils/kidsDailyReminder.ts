@@ -49,6 +49,7 @@ export const KIDS_NOTIFICATION_NAV_EVENT = 'noor-kids-notif-navigate';
 export const KIDS_CHANNEL_ID = 'noor_kids_daily_challenge_v2';
 const LEGACY_KIDS_CHANNEL_ID = 'noor_kids_daily_challenge';
 const KIDS_HORIZON_DAYS = 14;
+const inFlightKidsWebReminders = new Set<string>();
 
 export const DEFAULT_KIDS_REMINDER_CONFIG: KidsDailyReminderConfig = {
   enabled: false,
@@ -567,15 +568,23 @@ export async function checkAndTriggerWebKidsReminder(
   );
   if (!resolved.date || now.getTime() < resolved.date.getTime()) return;
 
+  const lockKey = `kids:${todayKey}`;
+  if (inFlightKidsWebReminders.has(lockKey)) return;
+  inFlightKidsWebReminders.add(lockKey);
   try {
-    localStorage.setItem(KIDS_REMINDER_WEB_FIRED_KEY, todayKey);
-  } catch {
-    // ignore
+    const dayNum = Number(todayKey.slice(-2)) || 0;
+    const payload = buildKidsReminderPayload(todayKey, config.focus, dayNum);
+    const sent = await dispatchKidsNotification(payload.title, payload.body, payload.kidsQuery, false);
+    if (sent) {
+      try {
+        localStorage.setItem(KIDS_REMINDER_WEB_FIRED_KEY, todayKey);
+      } catch {
+        // ignore
+      }
+    }
+  } finally {
+    inFlightKidsWebReminders.delete(lockKey);
   }
-
-  const dayNum = Number(todayKey.slice(-2)) || 0;
-  const payload = buildKidsReminderPayload(todayKey, config.focus, dayNum);
-  await dispatchKidsNotification(payload.title, payload.body, payload.kidsQuery, false);
 }
 
 export function formatKidsReminderTimeBn(hour: number, minute: number): string {

@@ -169,6 +169,7 @@ import {
 } from './utils/alarmAudioStore';
 import {
   HIJRI_OFFSET_UPDATED_EVENT,
+  buildDateInTimeZone,
   formatShortGregorianBn,
   getDatePartsInTimeZone,
   loadHijriDayOffset,
@@ -192,6 +193,10 @@ import {
   syncNativeDailyAmalSchedule,
 } from './utils/dailyAmalReminder';
 import {
+  DEFAULT_JAMAAT_CONFIG,
+  buildJamaatNotificationText,
+  parseJamaatTimeHHMM,
+  sendTestNativeJamaatNotification,
   sendTestNativePrayerAlarmNotification,
   syncNativePrayerAndRamadanAlarms,
 } from './utils/prayerNotifications';
@@ -292,6 +297,7 @@ const DEFAULT_PREFS: UserPreferences = {
     prayerSounds: {},
     prayerMinutesBefore: {},
   },
+  jamaatConfig: DEFAULT_JAMAAT_CONFIG,
   ramadanAlarmConfig: {
     enabled: true,
     browserNotifications: false,
@@ -431,6 +437,32 @@ export default function App() {
             prayerMinutesBefore: {
               ...(DEFAULT_PREFS.alarmConfig.prayerMinutesBefore || {}),
               ...(safeParsed.alarmConfig?.prayerMinutesBefore || {}),
+            },
+          },
+          jamaatConfig: {
+            ...DEFAULT_JAMAAT_CONFIG,
+            ...(safeParsed.jamaatConfig || {}),
+            prayers: {
+              fajr: {
+                ...DEFAULT_JAMAAT_CONFIG.prayers.fajr,
+                ...(safeParsed.jamaatConfig?.prayers?.fajr || {}),
+              },
+              dhuhr: {
+                ...DEFAULT_JAMAAT_CONFIG.prayers.dhuhr,
+                ...(safeParsed.jamaatConfig?.prayers?.dhuhr || {}),
+              },
+              asr: {
+                ...DEFAULT_JAMAAT_CONFIG.prayers.asr,
+                ...(safeParsed.jamaatConfig?.prayers?.asr || {}),
+              },
+              maghrib: {
+                ...DEFAULT_JAMAAT_CONFIG.prayers.maghrib,
+                ...(safeParsed.jamaatConfig?.prayers?.maghrib || {}),
+              },
+              isha: {
+                ...DEFAULT_JAMAAT_CONFIG.prayers.isha,
+                ...(safeParsed.jamaatConfig?.prayers?.isha || {}),
+              },
             },
           },
           ramadanAlarmConfig: {
@@ -777,12 +809,15 @@ export default function App() {
   todayKeyRef.current = todayKey;
   const todayAmal = amalByDate[todayKey] || EMPTY_AMAL;
 
+  const activeJamaatConfig = prefs.jamaatConfig || DEFAULT_JAMAAT_CONFIG;
   const alarmRuntimeRef = useRef({
     schedule,
     todayKey,
     cityNameBn: currentCity.nameBn,
     timeZone: currentCity.timeZone,
+    use24Hour: prefs.use24Hour,
     alarmConfig: prefs.alarmConfig,
+    jamaatConfig: activeJamaatConfig,
     ramadanAlarmConfig: prefs.ramadanAlarmConfig,
   });
   alarmRuntimeRef.current = {
@@ -790,7 +825,9 @@ export default function App() {
     todayKey,
     cityNameBn: currentCity.nameBn,
     timeZone: currentCity.timeZone,
+    use24Hour: prefs.use24Hour,
     alarmConfig: prefs.alarmConfig,
+    jamaatConfig: activeJamaatConfig,
     ramadanAlarmConfig: prefs.ramadanAlarmConfig,
   };
 
@@ -905,6 +942,55 @@ export default function App() {
           }
         }
       }
+
+      if (state.jamaatConfig?.enabled) {
+        const fardKeys: FardPrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+        const isFriday = getDatePartsInTimeZone(nowDate, state.timeZone).weekday === 5;
+        for (const key of fardKeys) {
+          const jSetting = state.jamaatConfig.prayers[key];
+          if (!jSetting?.enabled) continue;
+          const parsedTime = parseJamaatTimeHHMM(jSetting.time);
+          if (!parsedTime) continue;
+
+          const jamaatAt = buildDateInTimeZone(
+            nowDate,
+            parsedTime.hour,
+            parsedTime.minute,
+            state.timeZone
+          );
+          const targetMs = jamaatAt.getTime() - jSetting.minutesBefore * 60000;
+          const alarmId = `jamaat-${state.todayKey}-${key}-${jSetting.time}-${jSetting.minutesBefore}`;
+
+          if (
+            nowMs >= targetMs &&
+            nowMs < targetMs + 180000 &&
+            !triggeredAlarmsRef.current.has(alarmId)
+          ) {
+            triggeredAlarmsRef.current.add(alarmId);
+            const {title, body: message} = buildJamaatNotificationText({
+              prayerKey: key,
+              cityNameBn: state.cityNameBn,
+              timeStr: jSetting.time,
+              minutesBefore: jSetting.minutesBefore,
+              use24Hour: state.use24Hour,
+              isFriday,
+            });
+            const isNativePlatform = isNativeNotificationPluginAvailable();
+            if (
+              !isNativePlatform ||
+              !nativeAlarmPermGrantedRef.current ||
+              jSetting.soundType.startsWith('custom:')
+            ) {
+              void playPrayerAlarmSound(jSetting.soundType);
+            }
+            setActiveAlarmBanner({title, message});
+
+            if (state.jamaatConfig.browserNotifications && !isNativePlatform) {
+              showBrowserPrayerNotification(title, message, 'prayers');
+            }
+          }
+        }
+      }
     };
 
     evaluateAlarmsAndWaqt();
@@ -933,6 +1019,7 @@ export default function App() {
         use24Hour: prefs.use24Hour,
         alarmConfig: prefs.alarmConfig,
         ramadanAlarmConfig: prefs.ramadanAlarmConfig,
+        jamaatConfig: prefs.jamaatConfig || DEFAULT_JAMAAT_CONFIG,
       }).then((res) => {
         nativeAlarmPermGrantedRef.current = res.supported && res.permissionGranted;
       });
@@ -1086,6 +1173,7 @@ export default function App() {
     prefs.method,
     prefs.use24Hour,
     prefs.alarmConfig,
+    prefs.jamaatConfig,
     prefs.ramadanAlarmConfig,
   ]);
 
@@ -1226,6 +1314,44 @@ export default function App() {
     }
   }, [currentCity.nameBn, prefs.alarmConfig.soundType, prefs.alarmConfig.browserNotifications]);
 
+  const handleTestJamaatAlarm = useCallback(
+    async (prayerKey: FardPrayerKey) => {
+      await unlockAlarmAudio();
+      const jCfg = prefs.jamaatConfig || DEFAULT_JAMAAT_CONFIG;
+      const setting = jCfg.prayers[prayerKey];
+      const isFriday = getDatePartsInTimeZone(new Date(), currentCity.timeZone).weekday === 5;
+      const {title, body: message} = buildJamaatNotificationText({
+        prayerKey,
+        cityNameBn: currentCity.nameBn,
+        timeStr: setting.time,
+        minutesBefore: setting.minutesBefore,
+        use24Hour: prefs.use24Hour,
+        isFriday,
+      });
+      setActiveAlarmBanner({title, message});
+      if (isNativeNotificationPluginAvailable()) {
+        const nativeSound = setting.soundType.startsWith('custom:')
+          ? ('silent' as const)
+          : setting.soundType;
+        const sent = await sendTestNativeJamaatNotification({
+          title,
+          body: message,
+          soundType: nativeSound,
+          prayerKey,
+        });
+        if (!sent || setting.soundType.startsWith('custom:')) {
+          void playPrayerAlarmSound(setting.soundType);
+        }
+      } else {
+        void playPrayerAlarmSound(setting.soundType);
+        if (jCfg.browserNotifications) {
+          showBrowserPrayerNotification(title, message, 'prayers');
+        }
+      }
+    },
+    [currentCity.nameBn, currentCity.timeZone, prefs.jamaatConfig, prefs.use24Hour]
+  );
+
   const handleTestRamadanAlarm = useCallback(
     async (event: RamadanEventKey) => {
       await unlockAlarmAudio();
@@ -1277,6 +1403,16 @@ export default function App() {
           delete nextPrayerSounds[k];
         }
       });
+      const currentJamaat = prev.jamaatConfig || DEFAULT_JAMAAT_CONFIG;
+      const nextJamaatPrayers = {...currentJamaat.prayers};
+      (Object.keys(nextJamaatPrayers) as FardPrayerKey[]).forEach((k) => {
+        if (nextJamaatPrayers[k].soundType === targetVal) {
+          nextJamaatPrayers[k] = {
+            ...nextJamaatPrayers[k],
+            soundType: k === 'maghrib' ? 'azan-chime' : 'gentle-bell',
+          };
+        }
+      });
       return {
         ...prev,
         alarmConfig: {
@@ -1286,6 +1422,10 @@ export default function App() {
               ? 'azan-chime'
               : prev.alarmConfig.soundType,
           prayerSounds: nextPrayerSounds,
+        },
+        jamaatConfig: {
+          ...currentJamaat,
+          prayers: nextJamaatPrayers,
         },
         ramadanAlarmConfig: {
           ...prev.ramadanAlarmConfig,
@@ -1959,15 +2099,23 @@ export default function App() {
                   use24Hour={prefs.use24Hour}
                   schedule={schedule}
                   alarmConfig={prefs.alarmConfig}
+                  jamaatConfig={activeJamaatConfig}
                   customSounds={customSounds}
                   onUpdateAlarmConfig={(updater) =>
                     setPrefs((p) => ({...p, alarmConfig: updater(p.alarmConfig)}))
+                  }
+                  onUpdateJamaatConfig={(updater) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      jamaatConfig: updater(p.jamaatConfig || DEFAULT_JAMAAT_CONFIG),
+                    }))
                   }
                   onUploadCustomSound={handleUploadCustomSound}
                   onDeleteCustomSound={handleDeleteCustomSound}
                   onPreviewSound={handlePreviewSound}
                   onStopSound={stopPrayerAlarmSound}
                   onTestAlarm={handleTestAlarm}
+                  onTestJamaatAlarm={(prayerKey) => void handleTestJamaatAlarm(prayerKey)}
                   onChangeCity={(cityId) => {
                     setLocationAccuracyM(null);
                     setPrefs((p) => ({...p, cityId, customGpsCity: null}));
